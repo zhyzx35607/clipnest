@@ -125,7 +125,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     def complete_clip(
         clip_id: int, store: CollectionStore = Depends(get_store)
     ) -> dict:
-        return store.complete_clip(clip_id)
+        store.complete_clip(clip_id)
+        clips = store.list_inbox()
+        return {"count": len(clips), "next": clips[0] if clips else None}
 
     @app.get("/api/collections")
     def list_collections(

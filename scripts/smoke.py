@@ -202,7 +202,9 @@ def main() -> None:
                 clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
             }
 
-            search_results = request(base_url, f"/api/clips?{urlencode({'q': 'SQLite'})}")
+            search_results = request(
+                base_url, f"/api/clips?{urlencode({'q': '持久化指南'})}"
+            )
             assert [clip["id"] for clip in search_results] == [first_clip["id"]]
             collection_clips = request(
                 base_url, f"/api/clips?collection={collection_id}"
