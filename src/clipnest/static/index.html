@@ -533,10 +533,16 @@
       event.preventDefault();
       const form = event.currentTarget;
       const values = new FormData(form);
-      const tags = String(values.get("tags") || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
+      const url = String(values.get("url") || "").trim();
+      const content = String(values.get("content") || "").trim();
       try {
         const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
-          url: values.get("url"), title: values.get("title") || null, tags
+          url: url || null,
+          content,
+          source_type: url ? "web" : "text",
+          title: String(values.get("title") || "").trim() || null,
+          tags: parseTags(values.get("tags")),
+          send_to_inbox: document.querySelector("#sendToInbox").checked
         }) });
         if (state.selectedCollection !== null) {
           await request(`/api/collections/${state.selectedCollection}/clips/${clip.id}`, { method: "PUT" });
@@ -546,14 +552,55 @@
       } catch (error) { showError(error); }
     });
 
+    async function saveReview(complete = false) {
+      const clip = state.inboxClips[0];
+      const form = document.querySelector("#reviewForm");
+      if (!clip || !form.reportValidity()) return;
+      const saveButton = document.querySelector("#saveReview");
+      const completeButton = form.querySelector('button[type="submit"]');
+      saveButton.disabled = true;
+      completeButton.disabled = true;
+      document.querySelector("#reviewStatus").textContent = "正在保存…";
+      try {
+        const collectionValue = document.querySelector("#reviewCollection").value;
+        await request(`/api/clips/${clip.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            title: document.querySelector("#reviewTitle").value.trim(),
+            tags: parseTags(document.querySelector("#reviewTags").value),
+            notes: document.querySelector("#reviewNotes").value,
+            collection_id: collectionValue ? Number(collectionValue) : null
+          })
+        });
+        if (complete) {
+          await request(`/api/clips/${clip.id}/complete`, { method: "POST", body: "{}" });
+        }
+        await refresh();
+      } catch (error) {
+        showError(error);
+        document.querySelector("#reviewStatus").textContent = "保存失败，请检查后重试。";
+      } finally {
+        saveButton.disabled = false;
+        completeButton.disabled = false;
+      }
+    }
+
+    document.querySelector("#saveReview").addEventListener("click", () => saveReview());
+    document.querySelector("#reviewForm").addEventListener("submit", event => {
+      event.preventDefault();
+      saveReview(true);
+    });
+
     document.querySelector("#filterForm").addEventListener("submit", event => {
       event.preventDefault();
+      state.query = document.querySelector("#queryFilter").value.trim();
       state.tag = document.querySelector("#tagFilter").value.trim();
       state.source = document.querySelector("#sourceFilter").value.trim();
       refresh();
     });
     document.querySelector("#clearFilters").addEventListener("click", () => {
       document.querySelector("#filterForm").reset();
+      state.query = "";
       state.tag = "";
       state.source = "";
       refresh();
