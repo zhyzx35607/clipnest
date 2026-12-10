@@ -723,12 +723,23 @@ def main() -> None:
                     clip["id"] for clip in request(base_url, "/api/clips")
                 }
                 persisted_shared = request(
-                    base_url, f"/api/shared/{shared['share_id']}"
+                    base_url, f"/api/shared-collections/{shared['id']}"
                 )
                 assert persisted_shared["title"] == shared["title"]
-                assert [clip["id"] for clip in persisted_shared["clips"]] == [
-                    captured_clip["id"],
-                    first_clip["id"],
+                assert [
+                    (clip["id"], clip["position"])
+                    for clip in persisted_shared["clips"]
+                ] == [
+                    (captured_clip["id"], 0),
+                    (first_clip["id"], 1),
+                ]
+                persisted_reader = request(
+                    base_url, f"/api/shared/{shared['share_id']}"
+                )
+                assert persisted_reader["title"] == shared["title"]
+                assert [clip["title"] for clip in persisted_reader["clips"]] == [
+                    captured_clip["title"],
+                    first_clip["title"],
                 ]
                 assert request(
                     base_url,
