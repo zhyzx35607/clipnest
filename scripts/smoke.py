@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""通过真实 FastAPI 进程与 SQLite 验证剪藏、收件箱和收藏集。"""
+"""通过真实 FastAPI 进程、浏览器与 SQLite 验证剪藏流程。"""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -88,6 +89,18 @@ def page(base_url: str, path: str) -> str:
         return response.read().decode("utf-8")
 
 
+def post_form_page(base_url: str, path: str, fields: dict[str, str]) -> str:
+    data = urlencode(fields).encode("utf-8")
+    req = Request(
+        f"{base_url}{path}",
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    with urlopen(req, timeout=15) as response:
+        return response.read().decode("utf-8")
+
+
 def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
     port = free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -152,6 +165,101 @@ def next_clip_id(result: dict[str, Any]) -> int | None:
     return next_clip
 
 
+def browser_smoke(base_url: str, collection_name: str) -> None:
+    """Exercise the generated bookmarklet in Chromium using Playwright."""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("浏览器冒烟检查需要 Node.js 20 或更高版本")
+
+    environment = os.environ.copy()
+    playwright_module = environment.get("CLIPNEST_PLAYWRIGHT_MODULE", "playwright")
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = playwright_module
+    available = subprocess.run(
+        [node, "-e", "require.resolve(process.env.CLIPNEST_PLAYWRIGHT_MODULE)"],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if available.returncode != 0:
+        raise RuntimeError("缺少 Playwright 浏览器测试依赖，请先运行 npm ci")
+
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, collectionName] = process.argv.slice(1);
+const title = '浏览器实际页面标题';
+const selectedText = '浏览器实际选中的重点段落。';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext();
+    const settings = await context.newPage();
+    await settings.goto(`${baseUrl}/?settings=1`);
+    const bookmarklet = await settings.locator('#bookmarkletLink').getAttribute('href');
+    assert.ok(bookmarklet && bookmarklet.startsWith('javascript:'), '设置页应提供可运行的书签脚本');
+
+    const source = await context.newPage();
+    await source.goto(`${baseUrl}/`);
+    await source.evaluate(({ title, selectedText, bookmarklet }) => {
+      document.title = title;
+      const article = document.createElement('p');
+      article.textContent = selectedText;
+      document.body.replaceChildren(article);
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(article);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const run = document.createElement('a');
+      run.id = 'runBookmarklet';
+      run.href = bookmarklet;
+      run.textContent = '运行书签按钮';
+      document.body.append(run);
+    }, { title, selectedText, bookmarklet });
+
+    const popupPromise = source.waitForEvent('popup');
+    await source.locator('#runBookmarklet').click();
+    const capture = await popupPromise;
+    await capture.locator('#captureUrl').waitFor();
+    assert.equal(await capture.locator('#captureTitle').inputValue(), title);
+    assert.equal(await capture.locator('#captureUrl').inputValue(), `${baseUrl}/`);
+    assert.equal(await capture.locator('#captureContent').inputValue(), selectedText);
+
+    await capture.locator('#captureTags').fill('浏览器, 自动保存');
+    await capture.locator('#captureNotes').fill('由真实浏览器执行书签按钮保存。');
+    await capture.locator('#captureCollection').selectOption({ label: collectionName });
+    await capture.locator('#quickCaptureForm button[type="submit"]').click();
+    await capture.locator('#successNotice').waitFor({ state: 'visible' });
+    assert.match(await capture.locator('#successNotice').textContent(), /已保存到收件箱，并加入/);
+
+    await capture.goto(`${baseUrl}/inbox`);
+    await capture.locator('#reviewTitle').waitFor();
+    assert.equal(await capture.locator('#reviewTitle').inputValue(), title);
+    assert.equal(await capture.locator('#reviewContent').textContent(), selectedText);
+    assert.equal(await capture.locator('#reviewCounter').textContent(), '1 条待整理');
+    console.log('真实浏览器书签按钮检查通过');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    result = subprocess.run(
+        [node, "-e", browser_script, base_url, collection_name],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("真实浏览器冒烟检查失败")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
@@ -159,9 +267,54 @@ def main() -> None:
         try:
             server, base_url = start_server(database_path)
             try:
-                assert "Clipnest" in page(base_url, "/")
-                assert "快速剪藏" in page(base_url, "/quick-capture")
+                assert "ClipNest" in page(base_url, "/")
                 assert "收件箱" in page(base_url, "/inbox")
+
+                # GET keeps the local preview form; POST returns the bookmarklet-filled SPA.
+                preview_page = page(base_url, "/quick-capture")
+                assert 'id="captureForm"' in preview_page
+                assert 'fetch("/api/quick-capture/preview"' in preview_page
+                selected_text = "浏览器实际选中的重点段落。"
+                posted_fields = {
+                    "url": "https://example.net/article?from=bookmarklet",
+                    "title": "从浏览器一键剪藏",
+                    "content": selected_text,
+                }
+                prefilled_page = post_form_page(base_url, "/quick-capture", posted_fields)
+                embedded_capture = json.dumps(posted_fields, ensure_ascii=False)
+                assert f'<script id="quickCaptureData" type="application/json">{embedded_capture}</script>' in prefilled_page
+                assert 'id="quickCaptureForm"' in prefilled_page
+
+                settings_page = page(base_url, "/?settings=1")
+                assert 'id="bookmarkletLink"' in settings_page
+                assert 'f.method="post"' in settings_page
+                assert "URLSearchParams({url:location.href" not in settings_page
+
+                collection = request(
+                    base_url, "/api/collections", "POST", {"name": "整理后的资料"}
+                )
+                collection_id = collection["id"]
+
+                # The browser check starts with an empty inbox and verifies its first save.
+                browser_smoke(base_url, collection["name"])
+                captured_source_url = f"{base_url}/"
+                browser_capture_results = request(
+                    base_url,
+                    f"/api/clips?{urlencode({'q': '浏览器实际页面标题'})}",
+                )
+                assert len(browser_capture_results) == 1
+                captured_clip = request(
+                    base_url, f"/api/clips/{browser_capture_results[0]['id']}"
+                )
+                assert captured_clip["content"] == selected_text
+                assert captured_clip["url"] == captured_source_url
+                assert captured_clip["title"] == "浏览器实际页面标题"
+                assert set(captured_clip["tags"]) == {"浏览器", "自动保存"}
+                assert captured_clip["notes"] == "由真实浏览器执行书签按钮保存。"
+                assert captured_clip["collection_id"] == collection_id
+                assert captured_clip["id"] in {
+                    clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
+                }
 
                 preview = request(
                     base_url, "/api/quick-capture/preview", "POST", {"url": fixture_url}
@@ -224,21 +377,20 @@ def main() -> None:
                     },
                 )
 
-                collection = request(
-                    base_url, "/api/collections", "POST", {"name": "整理后的资料"}
-                )
-                collection_id = collection["id"]
                 inbox = request(base_url, "/api/inbox")
-                assert inbox["count"] == 3
-                assert {clip["id"] for clip in inbox["clips"]} == {
-                    first_clip["id"],
-                    second_clip["id"],
-                    text_clip["id"],
+                api_clip_ids = {first_clip["id"], text_clip["id"], second_clip["id"]}
+                assert inbox["count"] == 4
+                assert {clip["id"] for clip in inbox["clips"]} == api_clip_ids | {
+                    captured_clip["id"]
                 }
 
-                ordered_ids = [clip["id"] for clip in inbox["clips"]]
-                for index, clip_id in enumerate(ordered_ids):
-                    is_first = index == 0
+                # Complete just the three API-created clips, leaving the browser save in inbox.
+                api_order = [
+                    clip["id"] for clip in inbox["clips"] if clip["id"] in api_clip_ids
+                ]
+                completed_ids: set[int] = set()
+                for clip_id in api_order:
+                    is_first = clip_id == first_clip["id"]
                     updated_title = "SQLite 持久化指南" if is_first else f"已整理剪藏 {clip_id}"
                     request(
                         base_url,
@@ -254,13 +406,20 @@ def main() -> None:
                     completed = request(
                         base_url, f"/api/clips/{clip_id}/complete", "POST", {}
                     )
-                    expected_next = ordered_ids[index + 1] if index + 1 < len(ordered_ids) else None
-                    assert completed["count"] == len(ordered_ids) - index - 1
-                    assert next_clip_id(completed) == expected_next
+                    completed_ids.add(clip_id)
+                    remaining_ids = [
+                        clip["id"]
+                        for clip in inbox["clips"]
+                        if clip["id"] not in completed_ids
+                    ]
+                    assert completed["count"] == len(remaining_ids)
+                    assert next_clip_id(completed) == (remaining_ids[0] if remaining_ids else None)
 
-                assert request(base_url, "/api/inbox")["count"] == 0
+                remaining_inbox = request(base_url, "/api/inbox")
+                assert remaining_inbox["count"] == 1
+                assert remaining_inbox["clips"][0]["id"] == captured_clip["id"]
                 assert outside_inbox["id"] not in {
-                    clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
+                    clip["id"] for clip in remaining_inbox["clips"]
                 }
 
                 search_results = request(
@@ -270,27 +429,48 @@ def main() -> None:
                 collection_clips = request(
                     base_url, f"/api/clips?collection={collection_id}"
                 )
-                assert [clip["id"] for clip in collection_clips] == [first_clip["id"]]
+                assert {clip["id"] for clip in collection_clips} == {
+                    first_clip["id"],
+                    captured_clip["id"],
+                }
                 collection_list = request(base_url, "/api/collections")
-                assert next(item for item in collection_list if item["id"] == collection_id)[
-                    "clip_count"
-                ] == 1
+                assert next(
+                    item for item in collection_list if item["id"] == collection_id
+                )["clip_count"] == 2
             finally:
                 stop_server(server)
 
             server, base_url = start_server(database_path)
             try:
                 assert "收件箱" in page(base_url, "/inbox")
-                assert request(base_url, "/api/inbox")["count"] == 0
+                inbox = request(base_url, "/api/inbox")
+                assert inbox["count"] == 1
+                assert inbox["clips"][0]["id"] == captured_clip["id"]
 
                 saved_clip = request(base_url, f"/api/clips/{first_clip['id']}")
                 assert saved_clip["title"] == "SQLite 持久化指南"
                 assert saved_clip["tags"] == ["数据库", "整理完成"]
                 assert saved_clip["notes"] == "已核对内容并归入收藏集。"
+                saved_text = request(base_url, f"/api/clips/{text_clip['id']}")
+                assert saved_text["content"] == "保留一段稍后要归档的文字。"
+                assert saved_text["in_inbox"] is False
+                saved_second = request(base_url, f"/api/clips/{second_clip['id']}")
+                assert saved_second["tags"] == ["数据库", "整理完成"]
+                assert saved_second["in_inbox"] is False
+
                 saved_collection_clips = request(
                     base_url, f"/api/clips?collection={collection_id}"
                 )
-                assert [clip["id"] for clip in saved_collection_clips] == [first_clip["id"]]
+                assert {clip["id"] for clip in saved_collection_clips} == {
+                    first_clip["id"],
+                    captured_clip["id"],
+                }
+                saved_capture = request(base_url, f"/api/clips/{captured_clip['id']}")
+                assert saved_capture["url"] == captured_source_url
+                assert saved_capture["title"] == "浏览器实际页面标题"
+                assert saved_capture["content"] == selected_text
+                assert set(saved_capture["tags"]) == {"浏览器", "自动保存"}
+                assert saved_capture["notes"] == "由真实浏览器执行书签按钮保存。"
                 assert outside_inbox["id"] in {
                     clip["id"] for clip in request(base_url, "/api/clips")
                 }

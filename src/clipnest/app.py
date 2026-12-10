@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.collections import CollectionStore
 from clipnest.quick_capture import create_router
 
@@ -21,6 +22,8 @@ class ClipInput(BaseModel):
     content: str | None = None
     source_type: str = "web"
     send_to_inbox: bool = False
+    notes: str = ""
+    collection_id: int | None = None
 
 
 class ClipUpdate(BaseModel):
@@ -36,7 +39,7 @@ class CollectionInput(BaseModel):
 
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
-    app = FastAPI(title="Clipnest", description="本地剪藏与收藏集管理")
+    app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
     static_dir = Path(__file__).parent / "static"
 
     def get_store(request: Request) -> CollectionStore:
@@ -66,7 +69,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         index_file = static_dir / "index.html"
         if index_file.is_file():
             return FileResponse(index_file, media_type="text/html")
-        return HTMLResponse("Clipnest 界面尚未安装", status_code=404)
+        return HTMLResponse("ClipNest 界面尚未安装", status_code=404)
 
     @app.get("/inbox", include_in_schema=False)
     def inbox_page() -> Response:
@@ -100,6 +103,8 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             content=payload.content,
             source_type=payload.source_type,
             send_to_inbox=payload.send_to_inbox,
+            notes=payload.notes,
+            collection_id=payload.collection_id,
         )
 
     @app.get("/api/clips/{clip_id}")
@@ -179,6 +184,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         StaticFiles(directory=static_dir, check_dir=False),
         name="static",
     )
+    # Bookmarklet submissions use POST /quick-capture; GET remains owned by
+    # the standalone quick-capture page above.
+    app.include_router(browser_capture_router)
     return app
 
 

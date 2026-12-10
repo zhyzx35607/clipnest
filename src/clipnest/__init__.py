@@ -1,1 +1,1 @@
-"""Clipnest local bookmark collection application."""
+"""ClipNest local bookmark collection application."""

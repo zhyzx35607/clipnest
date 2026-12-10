@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Clipnest · 剪藏</title>
+  <title>ClipNest · 剪藏</title>
   <style>
     :root {
       color-scheme: light;
@@ -85,6 +85,7 @@
     .clip-tools button { white-space: nowrap; }
     .empty, .loading { padding: 34px 18px; border: 1px dashed #c8d5cd; border-radius: 12px; color: var(--muted); text-align: center; }
     .notice { position: sticky; top: 12px; z-index: 5; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #ecc7c3; border-radius: 9px; background: #fff4f2; color: #80352f; }
+    .success-notice { margin-bottom: 14px; padding: 11px 14px; border: 1px solid #b9dcc5; border-radius: 9px; background: #edf8f0; color: #245f3d; }
     .notice[hidden] { display: none; }
     dialog { width: min(620px, calc(100% - 28px)); max-height: 85vh; padding: 0; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 80px #17271e40; color: var(--ink); }
     dialog::backdrop { background: #17271e80; }
@@ -106,6 +107,14 @@
     .review-form textarea { min-height: 100px; }
     .review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .review-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    .capture-form { display: grid; gap: 13px; max-width: 760px; }
+    .capture-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .capture-form input, .capture-form select, .capture-form textarea { width: 100%; color: var(--ink); font-size: 15px; }
+    .capture-form textarea { min-height: 95px; }
+    .bookmarklet-link { display: inline-flex; align-items: center; width: fit-content; border-radius: 8px; padding: 11px 15px; background: var(--green); color: white; font-weight: 700; text-decoration: none; cursor: grab; }
+    .bookmarklet-link:hover { background: var(--green-dark); }
+    .settings-instructions { margin: 14px 0 0; padding-left: 22px; color: var(--muted); line-height: 1.8; }
+    .bookmarklet-code { width: 100%; margin-top: 14px; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
     [hidden] { display: none !important; }
     .mobile-nav { display: none; }
     @media (max-width: 820px) {
@@ -139,13 +148,14 @@
 <body>
   <div class="shell">
     <aside class="sidebar" aria-label="收藏集导航">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">Clipnest</span></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">ClipNest</span></div>
       <nav aria-label="剪藏与收藏集">
         <a id="inboxLink" class="nav-item inbox-link" href="/inbox" aria-current="false">
           <span class="nav-name">待整理</span><span class="count" id="inboxCount">0</span>
         </a>
         <a class="nav-item" href="/quick-capture"><span class="nav-name">快速剪藏</span></a>
         <div class="nav-list" id="collectionList"></div>
+        <a class="nav-item" id="settingsLink" href="/?settings=1"><span class="nav-name">设置</span></a>
       </nav>
       <p class="nav-title">新建收藏集</p>
       <form class="new-collection" id="collectionForm">
@@ -157,6 +167,7 @@
 
     <main>
       <div id="notice" class="notice" role="alert" hidden></div>
+      <div id="successNotice" class="success-notice" role="status" aria-live="polite" hidden></div>
       <header class="page-heading">
         <div>
           <h1 id="pageTitle">全部剪藏</h1>
@@ -234,6 +245,36 @@
           </div>
         </section>
       </section>
+
+      <section id="quickCaptureView" hidden>
+        <section class="section" aria-labelledby="quickCaptureHeading">
+          <h2 id="quickCaptureHeading">保存网页</h2>
+          <form class="capture-form" id="quickCaptureForm">
+            <label for="captureTitle">标题<input id="captureTitle" name="title" maxlength="300" placeholder="留空时使用网页地址"></label>
+            <label for="captureUrl">网页地址<input id="captureUrl" name="url" type="url" required></label>
+            <label for="captureContent">选中的文字<textarea id="captureContent" name="content" rows="5" placeholder="可以补充页面中的文字"></textarea></label>
+            <label for="captureTags">标签<input id="captureTags" name="tags" placeholder="用逗号分隔"></label>
+            <label for="captureNotes">备注<textarea id="captureNotes" name="notes" rows="3"></textarea></label>
+            <label for="captureCollection">收藏集<select id="captureCollection" name="collection_id"><option value="">保存到收件箱</option></select></label>
+            <div><button class="primary-button" type="submit">保存剪藏</button></div>
+          </form>
+        </section>
+      </section>
+
+      <section id="settingsView" hidden>
+        <section class="section" aria-labelledby="bookmarkletHeading">
+          <h2 id="bookmarkletHeading">浏览器一键剪藏</h2>
+          <p>将下面的按钮拖到浏览器书签栏。浏览网页时点击它，即可把页面和选中文字发送到当前 ClipNest。</p>
+          <a class="bookmarklet-link" id="bookmarkletLink" draggable="true">保存到 ClipNest</a>
+          <ol class="settings-instructions">
+            <li>先启动本地 ClipNest，再打开此设置页。</li>
+            <li>将“保存到 ClipNest”拖入书签栏；如果书签栏未显示，请在浏览器菜单中启用。</li>
+            <li>浏览网页时选中需要保存的文字，再点击书签按钮。</li>
+          </ol>
+          <label class="sr-only" for="bookmarkletCode">书签按钮代码</label>
+          <input class="bookmarklet-code" id="bookmarkletCode" readonly aria-label="书签按钮代码">
+        </section>
+      </section>
     </main>
   </div>
 
@@ -247,10 +288,14 @@
     </div>
   </dialog>
 
+  <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
       collections: [], selectedCollection: null, tag: "", source: "", query: "",
-      clips: [], inboxClips: [], inboxCount: 0, isInbox: window.location.pathname === "/inbox"
+      clips: [], inboxClips: [], inboxCount: 0,
+      isInbox: window.location.pathname === "/inbox",
+      isQuickCapture: window.location.pathname === "/quick-capture",
+      isSettings: new URLSearchParams(window.location.search).get("settings") === "1"
     };
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
@@ -258,6 +303,8 @@
     const detailDialog = document.querySelector("#detailDialog");
     const homeView = document.querySelector("#homeView");
     const inboxView = document.querySelector("#inboxView");
+    const quickCaptureView = document.querySelector("#quickCaptureView");
+    const settingsView = document.querySelector("#settingsView");
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -286,27 +333,62 @@
       notice.textContent = "";
     }
 
+    function showSuccess(message) {
+      const successNotice = document.querySelector("#successNotice");
+      successNotice.textContent = message;
+      successNotice.hidden = false;
+    }
+
     function parseTags(value) {
       return String(value || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
     }
 
     function renderPageMode() {
-      homeView.hidden = state.isInbox;
-      inboxView.hidden = !state.isInbox;
-      document.querySelector("#pageTitle").textContent = state.isInbox
-        ? "待整理收件箱"
-        : state.selectedCollection === null
-          ? "全部剪藏"
-          : state.collections.find(item => item.id === state.selectedCollection)?.name || "收藏集";
-      document.querySelector(".subtitle").textContent = state.isInbox
-        ? "逐条补全标题、标签和备注，再归入收藏集。"
-        : "保存链接或文字，按来源与标签快速找回。";
+      homeView.hidden = state.isInbox || state.isQuickCapture || state.isSettings;
+      inboxView.hidden = !state.isInbox || state.isQuickCapture || state.isSettings;
+      quickCaptureView.hidden = !state.isQuickCapture;
+      settingsView.hidden = !state.isSettings;
+      document.querySelector("#pageTitle").textContent = state.isQuickCapture
+        ? "保存网页"
+        : state.isSettings
+          ? "设置"
+          : state.isInbox
+            ? "待整理收件箱"
+            : state.selectedCollection === null
+              ? "全部剪藏"
+              : state.collections.find(item => item.id === state.selectedCollection)?.name || "收藏集";
+      document.querySelector(".subtitle").textContent = state.isQuickCapture
+        ? "检查页面信息，补充标签和备注后保存。"
+        : state.isSettings
+          ? "配置浏览器一键剪藏。"
+          : state.isInbox
+            ? "逐条补全标题、标签和备注，再归入收藏集。"
+            : "保存链接或文字，按来源与标签快速找回。";
       document.querySelector("#inboxShortcut").textContent = state.isInbox
         ? "返回全部剪藏"
         : `待整理 · ${state.inboxCount} 条`;
       document.querySelector("#inboxShortcut").href = state.isInbox ? "/" : "/inbox";
-      document.querySelector("#inboxShortcut").hidden = state.isInbox;
+      document.querySelector("#inboxShortcut").hidden = state.isInbox || state.isQuickCapture || state.isSettings;
       document.querySelector("#inboxLink").setAttribute("aria-current", state.isInbox ? "page" : "false");
+      document.querySelector("#settingsLink").setAttribute("aria-current", state.isSettings ? "page" : "false");
+    }
+
+    function renderCaptureFields() {
+      const captureData = JSON.parse(document.querySelector("#quickCaptureData").textContent);
+      document.querySelector("#captureUrl").value = captureData.url || "";
+      document.querySelector("#captureTitle").value = captureData.title || "";
+      document.querySelector("#captureContent").value = captureData.content || "";
+      const collection = document.querySelector("#captureCollection");
+      collection.replaceChildren(new Option("保存到收件箱", ""));
+      for (const item of state.collections) collection.add(new Option(item.name, item.id));
+    }
+
+    function renderBookmarklet() {
+      const target = new URL("/quick-capture", window.location.origin).href;
+      const script = `(()=>{const f=document.createElement("form");f.method="post";f.action=${JSON.stringify(target)};f.target="_blank";for(const [name,value] of [["url",location.href],["title",document.title],["content",String(window.getSelection()||"").trim()]]){const input=document.createElement("input");input.type="hidden";input.name=name;input.value=value;f.append(input)}document.body.append(f);f.submit();f.remove()})();void(0);`;
+      const bookmarklet = `javascript:${script}`;
+      document.querySelector("#bookmarkletLink").href = bookmarklet;
+      document.querySelector("#bookmarkletCode").value = bookmarklet;
     }
 
     function renderReview() {
@@ -481,6 +563,7 @@
         state.inboxClips = inbox.clips;
         state.inboxCount = inbox.count;
         renderCollections();
+        renderCaptureFields();
         renderFacets();
         renderClips();
         renderReview();
@@ -499,6 +582,8 @@
         if (control.dataset.action === "select-collection") state.selectedCollection = id;
         if (control.dataset.action === "select-all" || control.dataset.action === "select-collection") {
           state.isInbox = false;
+          state.isQuickCapture = false;
+          state.isSettings = false;
           if (window.location.pathname !== "/") history.pushState({}, "", "/");
         }
         if (control.dataset.action === "rename-collection") {
@@ -592,6 +677,41 @@
       saveReview(true);
     });
 
+    document.querySelector("#quickCaptureForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const values = new FormData(form);
+      const title = String(values.get("title") || "").trim();
+      const url = String(values.get("url") || "").trim();
+      const content = String(values.get("content") || "").trim();
+      const tags = parseTags(values.get("tags"));
+      const notes = String(values.get("notes") || "").trim();
+      const collectionValue = String(values.get("collection_id") || "");
+      const collectionId = collectionValue ? Number(collectionValue) : null;
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      clearError();
+      try {
+        await request("/api/clips", { method: "POST", body: JSON.stringify({
+          url, title, content, tags, notes, collection_id: collectionId,
+          source_type: "web", send_to_inbox: true
+        }) });
+        state.isQuickCapture = false;
+        state.isSettings = false;
+        state.isInbox = true;
+        state.selectedCollection = null;
+        history.replaceState({}, "", "/inbox");
+        showSuccess(collectionId === null
+          ? "已保存到收件箱。"
+          : `已保存到收件箱，并加入“${state.collections.find(item => item.id === collectionId)?.name || "收藏集"}”。`);
+        await refresh();
+      } catch (error) {
+        showError(error);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
     document.querySelector("#filterForm").addEventListener("submit", event => {
       event.preventDefault();
       state.query = document.querySelector("#queryFilter").value.trim();
@@ -645,6 +765,8 @@
     detailDialog.addEventListener("click", event => {
       if (event.target === detailDialog) detailDialog.close();
     });
+    renderBookmarklet();
+    renderCaptureFields();
     refresh();
   </script>
 </body>

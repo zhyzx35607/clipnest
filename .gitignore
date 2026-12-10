@@ -2,3 +2,7 @@ __pycache__/
 *.py[cod]
 *.sqlite3
 *.db
+node_modules/
+.playwright-browsers/
+.browser-check/
+.ci-python/

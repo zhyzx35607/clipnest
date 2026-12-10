@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 
 class CollectionStore:
-    """Store Clipnest data in a local SQLite database."""
+    """Store ClipNest data in a local SQLite database."""
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = str(database_path)
@@ -42,6 +42,7 @@ class CollectionStore:
         source_type: str = "web",
         send_to_inbox: bool = False,
         notes: str = "",
+        collection_id: int | str | None = None,
     ) -> dict[str, object]:
         source_type = source_type.strip().lower() if isinstance(source_type, str) else ""
         if source_type not in {"web", "link", "text"}:
@@ -64,10 +65,16 @@ class CollectionStore:
         else:
             raise ValueError("请提供有效的 http 或 https 链接，或文字内容")
         normalized_tags = self._normalize_tags(tags)
+        normalized_notes = notes.strip()
+        normalized_collection_id = (
+            self._normalize_id(collection_id) if collection_id is not None else None
+        )
         display_title = (title or "").strip() or normalized_url
         created_at = self._now()
 
         with self._lock, self._connection:
+            if normalized_collection_id is not None:
+                self._require_collection(normalized_collection_id)
             cursor = self._connection.execute(
                 "INSERT INTO clips (url, title, source_domain, created_at, content, source_type, "
                 "notes, updated_at, in_inbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -78,7 +85,7 @@ class CollectionStore:
                     created_at,
                     normalized_content,
                     source_type,
-                    notes.strip(),
+                    normalized_notes,
                     created_at,
                     int(bool(send_to_inbox)),
                 ),
@@ -88,6 +95,15 @@ class CollectionStore:
                 "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)",
                 ((clip_id, tag) for tag in normalized_tags),
             )
+            if normalized_collection_id is not None:
+                self._connection.execute(
+                    "INSERT INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
+                    (normalized_collection_id, clip_id),
+                )
+                self._connection.execute(
+                    "UPDATE collections SET updated_at = ? WHERE id = ?",
+                    (self._now(), normalized_collection_id),
+                )
             return self._get_clip(clip_id)
 
     def list_inbox(self) -> list[dict[str, object]]:
