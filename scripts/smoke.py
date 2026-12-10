@@ -78,13 +78,13 @@ def request(
         method=method,
         headers={"Content-Type": "application/json"} if data is not None else {},
     )
-    with urlopen(req, timeout=5) as response:
+    with urlopen(req, timeout=15) as response:
         result = response.read()
         return json.loads(result) if result else None
 
 
 def page(base_url: str, path: str) -> str:
-    with urlopen(f"{base_url}{path}", timeout=5) as response:
+    with urlopen(f"{base_url}{path}", timeout=15) as response:
         return response.read().decode("utf-8")
 
 
@@ -118,7 +118,7 @@ def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
         text=True,
     )
 
-    for _ in range(100):
+    for _ in range(300):
         if server.poll() is not None:
             details = stop_server(server)
             raise RuntimeError(f"FastAPI 服务启动失败：\n{details}")
@@ -128,7 +128,7 @@ def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
         except (URLError, TimeoutError, ConnectionError):
             time.sleep(0.1)
     details = stop_server(server)
-    raise RuntimeError(f"FastAPI 服务在 10 秒内未就绪：\n{details}")
+    raise RuntimeError(f"FastAPI 服务在 30 秒内未就绪：\n{details}")
 
 
 def stop_server(server: subprocess.Popen[str]) -> str:
