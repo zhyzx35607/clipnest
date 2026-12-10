@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Clipnest · 剪藏</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #18231f;
+      --muted: #68756f;
+      --line: #dce5df;
+      --paper: #f4f7f3;
+      --panel: #fff;
+      --green: #176c4b;
+      --green-dark: #10563b;
+      --soft-green: #e7f2eb;
+      --danger: #a63e36;
+      font-family: Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+    .sidebar { background: #edf3ed; border-right: 1px solid var(--line); padding: 28px 18px; }
+    .brand { display: flex; gap: 10px; align-items: center; padding: 0 10px; margin-bottom: 34px; }
+    .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--green); color: white; font-weight: 800; }
+    .brand-name { font-size: 18px; font-weight: 750; letter-spacing: -.04em; }
+    .nav-title { margin: 24px 10px 9px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+    .nav-list { display: grid; gap: 4px; }
+    .nav-item { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; border-radius: 9px; padding: 10px; background: transparent; color: var(--ink); text-align: left; }
+    .nav-item:hover, .nav-item[aria-current="page"] { background: var(--panel); }
+    .nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .count { min-width: 24px; color: var(--muted); font-size: 12px; text-align: right; }
+    .collection-actions { display: flex; gap: 2px; margin-left: 8px; opacity: .65; }
+    .collection-actions button { border: 0; background: transparent; border-radius: 5px; color: var(--muted); padding: 3px 5px; font-size: 12px; }
+    .collection-actions button:hover { background: var(--soft-green); color: var(--green-dark); opacity: 1; }
+    .collection-line { display: flex; align-items: center; }
+    .collection-line > .nav-item { min-width: 0; }
+    .new-collection { display: flex; gap: 7px; margin: 13px 5px 0; }
+    input, select { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 10px 11px; color: var(--ink); }
+    input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px solid #92c8a6; outline-offset: 2px; }
+    .new-collection input { flex: 1; width: 100%; padding: 8px; }
+    .icon-button, .primary-button, .quiet-button, .danger-button { border-radius: 8px; padding: 9px 12px; font-weight: 650; }
+    .icon-button { border: 1px solid var(--line); background: var(--panel); color: var(--green-dark); }
+    .primary-button { border: 1px solid var(--green); background: var(--green); color: white; }
+    .primary-button:hover { background: var(--green-dark); }
+    .quiet-button { border: 1px solid var(--line); background: white; color: var(--ink); }
+    .quiet-button:hover, .icon-button:hover { background: var(--soft-green); }
+    .danger-button { border: 1px solid #efd4d1; background: #fff8f7; color: var(--danger); }
+    main { width: min(100%, 1060px); margin: 0 auto; padding: 44px 48px 72px; }
+    .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 28px; }
+    h1 { margin: 0; font-size: clamp(27px, 4vw, 36px); letter-spacing: -.05em; }
+    .subtitle { margin: 7px 0 0; color: var(--muted); }
+    .section { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 20px; margin-bottom: 17px; }
+    .section h2 { margin: 0 0 15px; font-size: 15px; }
+    .save-grid { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr) auto; gap: 9px; align-items: center; }
+    .save-grid input { width: 100%; }
+    .filter-row { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+    .filter-row input { width: min(220px, 100%); }
+    .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
+    .results-heading h2 { margin: 0; font-size: 18px; }
+    .result-count { color: var(--muted); font-size: 13px; }
+    .clip-list { display: grid; gap: 11px; }
+    .clip-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 18px 19px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .clip-title { border: 0; padding: 0; background: transparent; color: var(--ink); text-align: left; font-size: 16px; font-weight: 700; line-height: 1.45; }
+    .clip-title:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+    .clip-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; color: var(--muted); font-size: 12px; }
+    .source { color: var(--green-dark); font-weight: 600; }
+    .tag { border-radius: 20px; padding: 3px 8px; background: var(--soft-green); color: #285d41; }
+    .clip-tools { display: flex; justify-content: flex-end; gap: 7px; align-items: center; }
+    .clip-tools select { max-width: 160px; padding: 8px; font-size: 13px; }
+    .clip-tools button { white-space: nowrap; }
+    .empty, .loading { padding: 34px 18px; border: 1px dashed #c8d5cd; border-radius: 12px; color: var(--muted); text-align: center; }
+    .notice { position: sticky; top: 12px; z-index: 5; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #ecc7c3; border-radius: 9px; background: #fff4f2; color: #80352f; }
+    .notice[hidden] { display: none; }
+    dialog { width: min(620px, calc(100% - 28px)); max-height: 85vh; padding: 0; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 80px #17271e40; color: var(--ink); }
+    dialog::backdrop { background: #17271e80; }
+    .dialog-content { padding: 25px; }
+    .dialog-head { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
+    .dialog-head h2 { margin: 0; font-size: 22px; line-height: 1.4; }
+    .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
+    .detail-label { color: var(--muted); font-size: 12px; }
+    .detail-row { margin-top: 16px; }
+    .detail-url { color: var(--green-dark); }
+    .mobile-nav { display: none; }
+    @media (max-width: 820px) {
+      .shell { grid-template-columns: 210px minmax(0, 1fr); }
+      main { padding: 34px 24px 56px; }
+      .save-grid { grid-template-columns: 1fr 1fr; }
+      .save-grid .url-field { grid-column: span 2; }
+    }
+    @media (max-width: 620px) {
+      .shell { display: block; }
+      .sidebar { padding: 13px 15px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .brand { margin: 0 0 12px; padding: 0 3px; }
+      .nav-title { display: none; }
+      .new-collection { display: flex; margin: 10px 0 0; }
+      .nav-list { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; }
+      .nav-item { width: auto; gap: 10px; white-space: nowrap; padding: 8px 10px; }
+      .collection-line { flex: 0 0 auto; }
+      .collection-actions { display: flex; opacity: 1; }
+      main { padding: 26px 16px 48px; }
+      .page-heading { margin-bottom: 20px; }
+      .section { padding: 16px; }
+      .save-grid { grid-template-columns: 1fr; }
+      .save-grid .url-field { grid-column: auto; }
+      .clip-card { grid-template-columns: 1fr; }
+      .clip-tools { justify-content: start; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="收藏集导航">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">Clipnest</span></div>
+      <nav aria-label="剪藏与收藏集">
+        <div class="nav-list" id="collectionList"></div>
+      </nav>
+      <p class="nav-title">新建收藏集</p>
+      <form class="new-collection" id="collectionForm">
+        <label class="sr-only" for="collectionName">收藏集名称</label>
+        <input id="collectionName" name="name" placeholder="收藏集名称" maxlength="80" required>
+        <button class="icon-button" type="submit" aria-label="创建收藏集">+</button>
+      </form>
+    </aside>
+
+    <main>
+      <div id="notice" class="notice" role="alert" hidden></div>
+      <header class="page-heading">
+        <div>
+          <h1 id="pageTitle">全部剪藏</h1>
+          <p class="subtitle">保存链接，按来源与标签快速找回。</p>
+        </div>
+      </header>
+
+      <section class="section" aria-labelledby="saveHeading">
+        <h2 id="saveHeading">保存剪藏</h2>
+        <form id="clipForm" class="save-grid">
+          <label class="sr-only" for="clipUrl">链接地址</label>
+          <input class="url-field" id="clipUrl" name="url" type="url" placeholder="粘贴网页链接" required>
+          <label class="sr-only" for="clipTitle">标题</label>
+          <input id="clipTitle" name="title" placeholder="标题（可选）" maxlength="300">
+          <label class="sr-only" for="clipTags">标签</label>
+          <input id="clipTags" name="tags" placeholder="标签，用逗号分隔">
+          <button class="primary-button" type="submit">保存</button>
+        </form>
+      </section>
+
+      <section class="section" aria-labelledby="filterHeading">
+        <h2 id="filterHeading">筛选剪藏</h2>
+        <form id="filterForm" class="filter-row">
+          <label class="sr-only" for="tagFilter">按标签筛选</label>
+          <input id="tagFilter" name="tag" list="tagOptions" placeholder="输入标签">
+          <datalist id="tagOptions"></datalist>
+          <label class="sr-only" for="sourceFilter">按来源域名筛选</label>
+          <input id="sourceFilter" name="source" list="sourceOptions" placeholder="输入来源域名">
+          <datalist id="sourceOptions"></datalist>
+          <button class="primary-button" type="submit">筛选</button>
+          <button class="quiet-button" id="clearFilters" type="button">清除筛选</button>
+        </form>
+      </section>
+
+      <div class="results-heading">
+        <h2>剪藏</h2>
+        <span class="result-count" id="resultCount"></span>
+      </div>
+      <div id="clipList" class="clip-list" aria-live="polite"><div class="loading">正在载入剪藏…</div></div>
+    </main>
+  </div>
+
+  <dialog id="detailDialog" aria-labelledby="detailTitle">
+    <div class="dialog-content">
+      <div class="dialog-head">
+        <h2 id="detailTitle">剪藏详情</h2>
+        <button class="quiet-button" id="closeDialog" type="button">关闭</button>
+      </div>
+      <div class="dialog-body" id="detailBody"></div>
+    </div>
+  </dialog>
+
+  <script>
+    const state = { collections: [], selectedCollection: null, tag: "", source: "", clips: [] };
+    const collectionList = document.querySelector("#collectionList");
+    const clipList = document.querySelector("#clipList");
+    const notice = document.querySelector("#notice");
+    const detailDialog = document.querySelector("#detailDialog");
+
+    async function request(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+      });
+      if (!response.ok) {
+        let message = `请求失败（${response.status}）`;
+        try {
+          const body = await response.json();
+          if (body.detail) message = typeof body.detail === "string" ? body.detail : message;
+        } catch {}
+        throw new Error(message);
+      }
+      if (response.status === 204) return null;
+      return response.json();
+    }
+
+    function showError(error) {
+      notice.textContent = error.message || "操作失败，请稍后重试。";
+      notice.hidden = false;
+    }
+
+    function clearError() {
+      notice.hidden = true;
+      notice.textContent = "";
+    }
+
+    function button(text, className, action, attributes = {}) {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = className;
+      element.textContent = text;
+      element.dataset.action = action;
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      return element;
+    }
+
+    function renderCollections() {
+      collectionList.replaceChildren();
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "nav-item";
+      all.setAttribute("aria-current", state.selectedCollection === null ? "page" : "false");
+      all.dataset.action = "select-all";
+      const allName = document.createElement("span");
+      allName.className = "nav-name";
+      allName.textContent = "全部剪藏";
+      const allCount = document.createElement("span");
+      allCount.className = "count";
+      allCount.textContent = state.allCount ?? "—";
+      all.append(allName, allCount);
+      collectionList.append(all);
+
+      const recent = [...state.collections].sort((a, b) => (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || ""));
+      for (const collection of recent) {
+        const line = document.createElement("div");
+        line.className = "collection-line";
+        const select = document.createElement("button");
+        select.type = "button";
+        select.className = "nav-item";
+        select.setAttribute("aria-current", String(state.selectedCollection === collection.id));
+        select.dataset.action = "select-collection";
+        select.dataset.id = collection.id;
+        const name = document.createElement("span");
+        name.className = "nav-name";
+        name.textContent = collection.name;
+        const count = document.createElement("span");
+        count.className = "count";
+        count.textContent = collection.clip_count;
+        select.append(name, count);
+        line.append(select);
+
+        const actions = document.createElement("div");
+        actions.className = "collection-actions";
+        actions.append(
+          button("改名", "", "rename-collection", { "aria-label": `重命名${collection.name}`, "data-id": collection.id }),
+          button("删除", "", "delete-collection", { "aria-label": `删除${collection.name}`, "data-id": collection.id })
+        );
+        line.append(actions);
+        collectionList.append(line);
+      }
+      document.querySelector("#pageTitle").textContent = state.selectedCollection === null
+        ? "全部剪藏"
+        : state.collections.find(item => item.id === state.selectedCollection)?.name || "收藏集";
+    }
+
+    function renderFacets() {
+      const tags = [...new Set(state.allClips.flatMap(clip => clip.tags || []))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+      const sources = [...new Set(state.allClips.map(clip => clip.source_domain).filter(Boolean))].sort();
+      document.querySelector("#tagOptions").replaceChildren(...tags.map(value => {
+        const option = document.createElement("option"); option.value = value; return option;
+      }));
+      document.querySelector("#sourceOptions").replaceChildren(...sources.map(value => {
+        const option = document.createElement("option"); option.value = value; return option;
+      }));
+    }
+
+    function clipDate(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("zh-CN");
+    }
+
+    function renderClips() {
+      clipList.replaceChildren();
+      document.querySelector("#resultCount").textContent = `${state.clips.length} 条`;
+      if (!state.clips.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "这里还没有剪藏。保存一个链接，或调整筛选条件。";
+        clipList.append(empty);
+        return;
+      }
+      for (const clip of state.clips) {
+        const card = document.createElement("article");
+        card.className = "clip-card";
+        const summary = document.createElement("div");
+        const title = button(clip.title || clip.url, "clip-title", "open-clip", { "data-id": clip.id });
+        const meta = document.createElement("div");
+        meta.className = "clip-meta";
+        const source = document.createElement("span");
+        source.className = "source";
+        source.textContent = clip.source_domain || "未知来源";
+        meta.append(source);
+        if (clip.created_at) {
+          const date = document.createElement("span"); date.textContent = clipDate(clip.created_at); meta.append(date);
+        }
+        for (const value of clip.tags || []) {
+          const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = value; meta.append(tag);
+        }
+        summary.append(title, meta);
+
+        const tools = document.createElement("div");
+        tools.className = "clip-tools";
+        if (state.selectedCollection !== null) {
+          tools.append(button("移出收藏集", "quiet-button", "remove-clip", {
+            "data-collection": state.selectedCollection, "data-id": clip.id
+          }));
+        } else if (state.collections.length) {
+          const select = document.createElement("select");
+          select.setAttribute("aria-label", `将“${clip.title || clip.url}”加入收藏集`);
+          select.dataset.clip = clip.id;
+          for (const collection of state.collections) {
+            const option = document.createElement("option"); option.value = collection.id; option.textContent = collection.name; select.append(option);
+          }
+          tools.append(select, button("加入收藏集", "quiet-button", "add-clip", { "data-id": clip.id }));
+        }
+        card.append(summary, tools);
+        clipList.append(card);
+      }
+    }
+
+    async function refresh() {
+      clearError();
+      clipList.innerHTML = '<div class="loading">正在载入剪藏…</div>';
+      try {
+        const params = new URLSearchParams();
+        if (state.selectedCollection !== null) params.set("collection", state.selectedCollection);
+        if (state.tag) params.set("tag", state.tag);
+        if (state.source) params.set("source", state.source);
+        const [collections, allClips, clips] = await Promise.all([
+          request("/api/collections"),
+          request("/api/clips"),
+          request(`/api/clips${params.size ? `?${params}` : ""}`)
+        ]);
+        state.collections = collections;
+        state.allClips = allClips;
+        state.allCount = allClips.length;
+        state.clips = clips;
+        renderCollections();
+        renderFacets();
+        renderClips();
+      } catch (error) {
+        clipList.replaceChildren();
+        showError(error);
+      }
+    }
+
+    collectionList.addEventListener("click", async event => {
+      const control = event.target.closest("button[data-action]");
+      if (!control) return;
+      const id = Number(control.dataset.id);
+      try {
+        if (control.dataset.action === "select-all") state.selectedCollection = null;
+        if (control.dataset.action === "select-collection") state.selectedCollection = id;
+        if (control.dataset.action === "rename-collection") {
+          const collection = state.collections.find(item => item.id === id);
+          const name = window.prompt("输入新的收藏集名称", collection?.name || "");
+          if (name === null || !name.trim()) return;
+          await request(`/api/collections/${id}`, { method: "PATCH", body: JSON.stringify({ name: name.trim() }) });
+        }
+        if (control.dataset.action === "delete-collection") {
+          const collection = state.collections.find(item => item.id === id);
+          if (!window.confirm(`删除收藏集“${collection?.name || ""}”？其中的剪藏会保留。`)) return;
+          await request(`/api/collections/${id}`, { method: "DELETE" });
+          if (state.selectedCollection === id) state.selectedCollection = null;
+        }
+        await refresh();
+      } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#collectionForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = document.querySelector("#collectionName");
+      const name = input.value.trim();
+      if (!name) return;
+      try {
+        const collection = await request("/api/collections", { method: "POST", body: JSON.stringify({ name }) });
+        state.selectedCollection = collection.id;
+        input.value = "";
+        await refresh();
+      } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#clipForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const values = new FormData(form);
+      const tags = String(values.get("tags") || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
+      try {
+        const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
+          url: values.get("url"), title: values.get("title") || null, tags
+        }) });
+        if (state.selectedCollection !== null) {
+          await request(`/api/collections/${state.selectedCollection}/clips/${clip.id}`, { method: "PUT" });
+        }
+        form.reset();
+        await refresh();
+      } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#filterForm").addEventListener("submit", event => {
+      event.preventDefault();
+      state.tag = document.querySelector("#tagFilter").value.trim();
+      state.source = document.querySelector("#sourceFilter").value.trim();
+      refresh();
+    });
+    document.querySelector("#clearFilters").addEventListener("click", () => {
+      document.querySelector("#filterForm").reset();
+      state.tag = "";
+      state.source = "";
+      refresh();
+    });
+
+    clipList.addEventListener("click", async event => {
+      const control = event.target.closest("button[data-action]");
+      if (!control) return;
+      const id = Number(control.dataset.id);
+      try {
+        if (control.dataset.action === "add-clip") {
+          const select = clipList.querySelector(`select[data-clip="${id}"]`);
+          await request(`/api/collections/${select.value}/clips/${id}`, { method: "PUT" });
+          await refresh();
+        } else if (control.dataset.action === "remove-clip") {
+          await request(`/api/collections/${control.dataset.collection}/clips/${id}`, { method: "DELETE" });
+          await refresh();
+        } else if (control.dataset.action === "open-clip") {
+          const clip = await request(`/api/clips/${id}`);
+          document.querySelector("#detailTitle").textContent = clip.title || clip.url;
+          const body = document.querySelector("#detailBody");
+          body.replaceChildren();
+          const addRow = (label, value, isLink = false) => {
+            const row = document.createElement("div"); row.className = "detail-row";
+            const heading = document.createElement("div"); heading.className = "detail-label"; heading.textContent = label;
+            const content = isLink ? document.createElement("a") : document.createElement("div");
+            content.textContent = value || "—";
+            if (isLink) { content.href = value; content.target = "_blank"; content.rel = "noopener noreferrer"; content.className = "detail-url"; }
+            row.append(heading, content); body.append(row);
+          };
+          addRow("链接", clip.url, true);
+          addRow("来源", clip.source_domain);
+          addRow("标签", (clip.tags || []).join("、"));
+          addRow("保存时间", clipDate(clip.created_at));
+          detailDialog.showModal();
+        }
+      } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
+    detailDialog.addEventListener("click", event => {
+      if (event.target === detailDialog) detailDialog.close();
+    });
+    refresh();
+  </script>
+</body>
+</html>
