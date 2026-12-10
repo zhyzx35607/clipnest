@@ -14,9 +14,19 @@ from clipnest.collections import CollectionStore
 
 
 class ClipInput(BaseModel):
-    url: str
+    url: str | None = None
     title: str | None = None
     tags: list[str] = Field(default_factory=list)
+    content: str | None = None
+    source_type: str = "web"
+    send_to_inbox: bool = False
+
+
+class ClipUpdate(BaseModel):
+    title: str
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+    collection_id: int | None = None
 
 
 class CollectionInput(BaseModel):
@@ -42,6 +52,10 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     async def invalid_input_handler(_: Request, exc: ValueError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
+    @app.exception_handler(TypeError)
+    async def invalid_type_handler(_: Request, exc: TypeError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
     @app.exception_handler(LookupError)
     async def missing_item_handler(_: Request, exc: LookupError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=404)
@@ -53,26 +67,65 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             return FileResponse(index_file, media_type="text/html")
         return HTMLResponse("Clipnest 界面尚未安装", status_code=404)
 
+    @app.get("/inbox", include_in_schema=False)
+    def inbox_page() -> Response:
+        return home()
+
     @app.get("/api/clips")
     def list_clips(
         store: CollectionStore = Depends(get_store),
         collection: int | None = None,
         tag: str | None = None,
         source: str | None = None,
+        q: str | None = None,
     ) -> list[dict]:
-        return store.list_clips(collection_id=collection, tag=tag, source=source)
+        return store.list_clips(
+            collection_id=collection, tag=tag, source=source, query=q
+        )
+
+    @app.get("/api/inbox")
+    def list_inbox(store: CollectionStore = Depends(get_store)) -> dict:
+        clips = store.list_inbox()
+        return {"count": len(clips), "clips": clips}
 
     @app.post("/api/clips", status_code=201)
     def create_clip(
         payload: ClipInput, store: CollectionStore = Depends(get_store)
     ) -> dict:
-        return store.create_clip(payload.url, payload.title, payload.tags)
+        return store.create_clip(
+            url=payload.url,
+            title=payload.title,
+            tags=payload.tags,
+            content=payload.content,
+            source_type=payload.source_type,
+            send_to_inbox=payload.send_to_inbox,
+        )
 
     @app.get("/api/clips/{clip_id}")
     def get_clip(
         clip_id: int, store: CollectionStore = Depends(get_store)
     ) -> dict:
         return store.get_clip(clip_id)
+
+    @app.patch("/api/clips/{clip_id}")
+    def update_clip(
+        clip_id: int,
+        payload: ClipUpdate,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        return store.update_clip(
+            clip_id,
+            title=payload.title,
+            tags=payload.tags,
+            notes=payload.notes,
+            collection_id=payload.collection_id,
+        )
+
+    @app.post("/api/clips/{clip_id}/complete")
+    def complete_clip(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> dict:
+        return store.complete_clip(clip_id)
 
     @app.get("/api/collections")
     def list_collections(

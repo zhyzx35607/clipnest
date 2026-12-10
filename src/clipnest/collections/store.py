@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -35,19 +35,49 @@ class CollectionStore:
 
     def create_clip(
         self,
-        url: str,
+        url: str | None = None,
         title: str | None = None,
         tags: list[str] | tuple[str, ...] | None = None,
+        content: str | None = None,
+        source_type: str = "web",
+        send_to_inbox: bool = False,
     ) -> dict[str, object]:
-        normalized_url, source_domain = self._normalize_url(url)
+        source_type = source_type.strip().lower() if isinstance(source_type, str) else ""
+        if source_type not in {"web", "link", "text"}:
+            raise ValueError("剪藏类型必须是 web、link 或 text")
+        normalized_content = content.strip() if isinstance(content, str) else ""
+        if content is not None and not isinstance(content, str):
+            raise ValueError("剪藏内容必须是字符串")
+        if title is not None and not isinstance(title, str):
+            raise ValueError("标题必须是字符串")
+        if not isinstance(send_to_inbox, bool):
+            raise ValueError("收件箱选项必须是布尔值")
+        if url is not None and not isinstance(url, str):
+            raise ValueError("链接必须是字符串")
+        if url and url.strip():
+            normalized_url, source_domain = self._normalize_url(url)
+        elif source_type == "text" and normalized_content:
+            normalized_url, source_domain = "", ""
+        else:
+            raise ValueError("请提供有效的 http 或 https 链接，或文字内容")
         normalized_tags = self._normalize_tags(tags)
         display_title = (title or "").strip() or normalized_url
         created_at = self._now()
 
         with self._lock, self._connection:
             cursor = self._connection.execute(
-                "INSERT INTO clips (url, title, source_domain, created_at) VALUES (?, ?, ?, ?)",
-                (normalized_url, display_title, source_domain, created_at),
+                "INSERT INTO clips (url, title, source_domain, created_at, content, source_type, "
+                "notes, updated_at, in_inbox) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)",
+                (
+                    normalized_url,
+                    display_title,
+                    source_domain,
+                    created_at,
+                    normalized_content,
+                    source_type,
+                    created_at,
+                    int(bool(send_to_inbox)),
+                ),
             )
             clip_id = cursor.lastrowid
             self._connection.executemany(
@@ -56,11 +86,81 @@ class CollectionStore:
             )
             return self._get_clip(clip_id)
 
+    def list_inbox(self) -> list[dict[str, object]]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM clips WHERE in_inbox = 1 AND completed_at IS NULL "
+                "ORDER BY created_at, id"
+            ).fetchall()
+            return [self._clip_dict(row) for row in rows]
+
+    def inbox_count(self) -> int:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT COUNT(*) FROM clips WHERE in_inbox = 1 AND completed_at IS NULL"
+            ).fetchone()
+            return row[0]
+
+    def update_clip(
+        self,
+        clip_id: int | str,
+        title: str,
+        tags: list[str] | tuple[str, ...] | None,
+        notes: str,
+        collection_id: int | str | None = None,
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        if not isinstance(title, str) or not isinstance(notes, str):
+            raise ValueError("标题和备注必须是字符串")
+        normalized_tags = self._normalize_tags(tags)
+        normalized_title = title.strip()
+        normalized_notes = notes.strip()
+        normalized_collection_id = (
+            self._normalize_id(collection_id) if collection_id is not None else None
+        )
+        with self._lock, self._connection:
+            self._require_clip(normalized_id)
+            if normalized_collection_id is not None:
+                self._require_collection(normalized_collection_id)
+            now = self._now()
+            self._connection.execute(
+                "UPDATE clips SET title = ?, notes = ?, updated_at = ? WHERE id = ?",
+                (normalized_title, normalized_notes, now, normalized_id),
+            )
+            self._connection.execute("DELETE FROM clip_tags WHERE clip_id = ?", (normalized_id,))
+            self._connection.executemany(
+                "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)",
+                ((normalized_id, tag) for tag in normalized_tags),
+            )
+            if normalized_collection_id is not None:
+                cursor = self._connection.execute(
+                    "INSERT OR IGNORE INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
+                    (normalized_collection_id, normalized_id),
+                )
+                if cursor.rowcount:
+                    self._connection.execute(
+                        "UPDATE collections SET updated_at = ? WHERE id = ?",
+                        (now, normalized_collection_id),
+                    )
+            return self._get_clip(normalized_id)
+
+    def complete_clip(self, clip_id: int | str) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        with self._lock, self._connection:
+            self._require_clip(normalized_id)
+            now = self._now()
+            self._connection.execute(
+                "UPDATE clips SET in_inbox = 0, completed_at = ?, updated_at = ? WHERE id = ?",
+                (now, now, normalized_id),
+            )
+            return self._get_clip(normalized_id)
+
     def list_clips(
         self,
         collection_id: int | str | None = None,
         tag: str | None = None,
         source: str | None = None,
+        query: str | None = None,
     ) -> list[dict[str, object]]:
         clauses: list[str] = []
         parameters: list[object] = []
@@ -85,6 +185,14 @@ class CollectionStore:
         if source is not None and source.strip():
             clauses.append("lower(source_domain) = lower(?)")
             parameters.append(self._normalize_source_filter(source))
+
+        if query is not None and query.strip():
+            search_pattern = f"%{query.strip()}%"
+            clauses.append(
+                "(title LIKE ? OR url LIKE ? OR content LIKE ? OR notes LIKE ? OR EXISTS ("
+                "SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id AND ct.tag LIKE ?))"
+            )
+            parameters.extend([search_pattern] * 5)
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
@@ -182,10 +290,16 @@ class CollectionStore:
                 """
                 CREATE TABLE IF NOT EXISTS clips (
                     id INTEGER PRIMARY KEY,
-                    url TEXT NOT NULL,
+                    url TEXT NOT NULL DEFAULT '',
                     title TEXT NOT NULL,
                     source_domain TEXT NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    source_type TEXT NOT NULL DEFAULT 'web',
+                    notes TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT,
+                    in_inbox INTEGER NOT NULL DEFAULT 0,
+                    completed_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS clips_created_at_idx ON clips(created_at DESC);
                 CREATE INDEX IF NOT EXISTS clips_source_domain_idx ON clips(source_domain);
@@ -212,6 +326,26 @@ class CollectionStore:
                 CREATE INDEX IF NOT EXISTS clip_collections_clip_idx ON clip_collections(clip_id);
                 """
             )
+            columns = {
+                row["name"]
+                for row in self._connection.execute("PRAGMA table_info(clips)").fetchall()
+            }
+            migrations = {
+                "content": "TEXT NOT NULL DEFAULT ''",
+                "source_type": "TEXT NOT NULL DEFAULT 'web'",
+                "notes": "TEXT NOT NULL DEFAULT ''",
+                "updated_at": "TEXT",
+                "in_inbox": "INTEGER NOT NULL DEFAULT 0",
+                "completed_at": "TEXT",
+            }
+            for name, definition in migrations.items():
+                if name not in columns:
+                    self._connection.execute(
+                        f"ALTER TABLE clips ADD COLUMN {name} {definition}"
+                    )
+            self._connection.execute(
+                "UPDATE clips SET updated_at = created_at WHERE updated_at IS NULL"
+            )
 
     def _get_clip(self, clip_id: int) -> dict[str, object]:
         row = self._connection.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
@@ -224,12 +358,26 @@ class CollectionStore:
             "SELECT tag FROM clip_tags WHERE clip_id = ? ORDER BY lower(tag), tag",
             (row["id"],),
         ).fetchall()
+        collection_ids = self._connection.execute(
+            "SELECT collection_id FROM clip_collections WHERE clip_id = ? ORDER BY collection_id",
+            (row["id"],),
+        ).fetchall()
+        collection_ids = [collection_row["collection_id"] for collection_row in collection_ids]
         return {
             "id": row["id"],
             "url": row["url"],
             "title": row["title"],
             "source_domain": row["source_domain"],
             "created_at": row["created_at"],
+            "content": row["content"],
+            "source_type": row["source_type"],
+            "notes": row["notes"],
+            "updated_at": row["updated_at"],
+            "in_inbox": bool(row["in_inbox"]),
+            "inbox": bool(row["in_inbox"]),
+            "completed_at": row["completed_at"],
+            "collection_id": collection_ids[0] if collection_ids else None,
+            "collection_ids": collection_ids,
             "tags": [tag_row["tag"] for tag_row in tags],
         }
 
@@ -315,4 +463,4 @@ class CollectionStore:
 
     @staticmethod
     def _now() -> str:
-        return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+        return datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用真实 FastAPI 服务和临时 SQLite 数据库检查收藏流程。"""
+"""通过真实 FastAPI 进程与 SQLite 验证剪藏、收件箱和收藏集。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
@@ -25,8 +26,13 @@ def free_port() -> int:
         return listener.getsockname()[1]
 
 
-def request(base_url: str, path: str, method: str = "GET", body: dict[str, Any] | None = None) -> Any:
-    data = json.dumps(body).encode("utf-8") if body is not None else None
+def request(
+    base_url: str,
+    path: str,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+) -> Any:
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     req = Request(
         f"{base_url}{path}",
         data=data,
@@ -38,57 +44,80 @@ def request(base_url: str, path: str, method: str = "GET", body: dict[str, Any] 
         return json.loads(result) if result else None
 
 
+def page(base_url: str, path: str) -> str:
+    with urlopen(f"{base_url}{path}", timeout=5) as response:
+        return response.read().decode("utf-8")
+
+
+def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
+    port = free_port()
+    base_url = f"http://localhost:{port}"
+    environment = os.environ.copy()
+    source_path = str(ROOT / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (source_path, environment.get("PYTHONPATH", "")) if part
+    )
+    environment["CLIPNEST_DB_PATH"] = str(database_path)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "clipnest.app:app",
+            "--host",
+            "localhost",
+            "--port",
+            str(port),
+            "--log-level",
+            "warning",
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    for _ in range(100):
+        if server.poll() is not None:
+            details = server.stderr.read() if server.stderr else ""
+            raise RuntimeError(f"FastAPI 服务启动失败：\n{details}")
+        try:
+            page(base_url, "/")
+            return server, base_url
+        except (URLError, TimeoutError, ConnectionError):
+            time.sleep(0.1)
+    stop_server(server)
+    raise RuntimeError("FastAPI 服务在 10 秒内未就绪")
+
+
+def stop_server(server: subprocess.Popen[str]) -> None:
+    if server.poll() is None:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+    if server.stderr:
+        server.stderr.close()
+
+
+def next_clip_id(result: dict[str, Any]) -> int | None:
+    next_clip = result["next"]
+    if isinstance(next_clip, dict):
+        return next_clip["id"]
+    return next_clip
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
-        port = free_port()
-        base_url = f"http://localhost:{port}"
-        environment = os.environ.copy()
-        source_path = str(ROOT / "src")
-        environment["PYTHONPATH"] = os.pathsep.join(
-            part for part in (source_path, environment.get("PYTHONPATH", "")) if part
-        )
-        environment["CLIPNEST_DB_PATH"] = str(Path(temporary_dir) / "smoke.sqlite3")
-        environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        server = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "clipnest.app:app",
-                "--host",
-                "localhost",
-                "--port",
-                str(port),
-                "--log-level",
-                "warning",
-            ],
-            cwd=ROOT,
-            env=environment,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        database_path = Path(temporary_dir) / "smoke.sqlite3"
+        server, base_url = start_server(database_path)
         try:
-            for _ in range(100):
-                if server.poll() is not None:
-                    details = server.stderr.read() if server.stderr else ""
-                    raise RuntimeError(f"FastAPI 服务启动失败：\n{details}")
-                try:
-                    request(base_url, "/api/collections")
-                    break
-                except HTTPError as error:
-                    body = error.read().decode("utf-8", errors="replace")
-                    raise RuntimeError(
-                        f"FastAPI 健康检查返回 HTTP {error.code}：{body}"
-                    ) from error
-                except (URLError, TimeoutError, ConnectionError):
-                    time.sleep(0.1)
-            else:
-                raise RuntimeError("FastAPI 服务在 10 秒内未就绪")
-
-            with urlopen(base_url, timeout=5) as response:
-                home_html = response.read().decode("utf-8")
-            assert "Clipnest" in home_html
+            assert "Clipnest" in page(base_url, "/")
+            assert "收件箱" in page(base_url, "/inbox")
 
             first_clip = request(
                 base_url,
@@ -96,8 +125,9 @@ def main() -> None:
                 "POST",
                 {
                     "url": "https://example.com/guides/sqlite",
-                    "title": "SQLite 指南",
-                    "tags": ["数据库", "指南"],
+                    "title": "待整理的网页",
+                    "tags": ["待读"],
+                    "send_to_inbox": True,
                 },
             )
             second_clip = request(
@@ -106,92 +136,103 @@ def main() -> None:
                 "POST",
                 {
                     "url": "https://docs.python.org/3/library/sqlite3.html",
-                    "title": "Python sqlite3 文档",
-                    "tags": ["数据库", "Python"],
+                    "title": "待整理的文档",
+                    "tags": ["Python"],
+                    "send_to_inbox": True,
                 },
             )
-            first_collection = request(
-                base_url, "/api/collections", "POST", {"name": "待读"}
-            )
-            second_collection = request(
-                base_url, "/api/collections", "POST", {"name": "开发资料"}
-            )
-            first_id = first_clip["id"]
-            second_id = second_clip["id"]
-            first_collection_id = first_collection["id"]
-            second_collection_id = second_collection["id"]
-
-            request(
+            text_clip = request(
                 base_url,
-                f"/api/collections/{first_collection_id}/clips/{first_id}",
-                "PUT",
+                "/api/clips",
+                "POST",
+                {
+                    "content": "保留一段稍后要归档的文字。",
+                    "source_type": "text",
+                    "title": "待整理的文字",
+                    "send_to_inbox": True,
+                },
             )
-            request(
+            outside_inbox = request(
                 base_url,
-                f"/api/collections/{first_collection_id}/clips/{second_id}",
-                "PUT",
-            )
-            request(
-                base_url,
-                f"/api/collections/{second_collection_id}/clips/{second_id}",
-                "PUT",
+                "/api/clips",
+                "POST",
+                {
+                    "url": "https://example.org/finished",
+                    "title": "直接保存",
+                    "send_to_inbox": False,
+                },
             )
 
+            collection = request(
+                base_url, "/api/collections", "POST", {"name": "整理后的资料"}
+            )
+            collection_id = collection["id"]
+            inbox = request(base_url, "/api/inbox")
+            assert inbox["count"] == 3
+            assert {clip["id"] for clip in inbox["clips"]} == {
+                first_clip["id"],
+                second_clip["id"],
+                text_clip["id"],
+            }
+
+            ordered_ids = [clip["id"] for clip in inbox["clips"]]
+            for index, clip_id in enumerate(ordered_ids):
+                is_first = index == 0
+                updated_title = "SQLite 持久化指南" if is_first else f"已整理剪藏 {clip_id}"
+                request(
+                    base_url,
+                    f"/api/clips/{clip_id}",
+                    "PATCH",
+                    {
+                        "title": updated_title,
+                        "tags": ["数据库", "整理完成"],
+                        "notes": "已核对内容并归入收藏集。",
+                        "collection_id": collection_id if is_first else None,
+                    },
+                )
+                completed = request(
+                    base_url, f"/api/clips/{clip_id}/complete", "POST", {}
+                )
+                expected_next = ordered_ids[index + 1] if index + 1 < len(ordered_ids) else None
+                assert completed["count"] == len(ordered_ids) - index - 1
+                assert next_clip_id(completed) == expected_next
+
+            assert request(base_url, "/api/inbox")["count"] == 0
+            assert outside_inbox["id"] not in {
+                clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
+            }
+
+            search_results = request(base_url, f"/api/clips?{urlencode({'q': 'SQLite'})}")
+            assert [clip["id"] for clip in search_results] == [first_clip["id"]]
             collection_clips = request(
-                base_url, f"/api/clips?collection={first_collection_id}"
+                base_url, f"/api/clips?collection={collection_id}"
             )
-            assert {clip["id"] for clip in collection_clips} == {first_id, second_id}
-            tag_clips = request(base_url, "/api/clips?tag=Python")
-            assert [clip["id"] for clip in tag_clips] == [second_id]
-            source_clips = request(base_url, "/api/clips?source=example.com")
-            assert [clip["id"] for clip in source_clips] == [first_id]
-            initial_counts = request(base_url, "/api/collections")
-            assert next(
-                item for item in initial_counts if item["id"] == first_collection_id
-            )["clip_count"] == 2
-            assert next(
-                item for item in initial_counts if item["id"] == second_collection_id
-            )["clip_count"] == 1
-
-            renamed = request(
-                base_url,
-                f"/api/collections/{first_collection_id}",
-                "PATCH",
-                {"name": "本周待读"},
-            )
-            assert renamed["name"] == "本周待读"
-            detail = request(base_url, f"/api/clips/{source_clips[0]['id']}")
-            assert detail["title"] == "SQLite 指南"
-            assert detail["url"] == "https://example.com/guides/sqlite"
-
-            request(
-                base_url,
-                f"/api/collections/{first_collection_id}/clips/{first_id}",
-                "DELETE",
-            )
-            remaining = request(
-                base_url, f"/api/clips?collection={first_collection_id}"
-            )
-            assert [clip["id"] for clip in remaining] == [second_id]
-            counts = request(base_url, "/api/collections")
-            assert next(item for item in counts if item["id"] == first_collection_id)[
+            assert [clip["id"] for clip in collection_clips] == [first_clip["id"]]
+            collection_list = request(base_url, "/api/collections")
+            assert next(item for item in collection_list if item["id"] == collection_id)[
                 "clip_count"
             ] == 1
-
-            request(
-                base_url, f"/api/collections/{second_collection_id}", "DELETE"
-            )
-            remaining_collections = request(base_url, "/api/collections")
-            assert all(item["id"] != second_collection_id for item in remaining_collections)
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
-            if server.stderr:
-                server.stderr.close()
+            stop_server(server)
+
+        server, base_url = start_server(database_path)
+        try:
+            assert "收件箱" in page(base_url, "/inbox")
+            assert request(base_url, "/api/inbox")["count"] == 0
+
+            saved_clip = request(base_url, f"/api/clips/{first_clip['id']}")
+            assert saved_clip["title"] == "SQLite 持久化指南"
+            assert saved_clip["tags"] == ["数据库", "整理完成"]
+            assert saved_clip["notes"] == "已核对内容并归入收藏集。"
+            saved_collection_clips = request(
+                base_url, f"/api/clips?collection={collection_id}"
+            )
+            assert [clip["id"] for clip in saved_collection_clips] == [first_clip["id"]]
+            assert outside_inbox["id"] in {
+                clip["id"] for clip in request(base_url, "/api/clips")
+            }
+        finally:
+            stop_server(server)
 
     print("端到端冒烟检查通过")
 

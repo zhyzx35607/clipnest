@@ -23,7 +23,7 @@
     * { box-sizing: border-box; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     body { margin: 0; background: var(--paper); color: var(--ink); }
-    button, input, select { font: inherit; }
+    button, input, select, textarea { font: inherit; }
     button { cursor: pointer; }
     .shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
     .sidebar { background: #edf3ed; border-right: 1px solid var(--line); padding: 28px 18px; }
@@ -34,6 +34,8 @@
     .nav-list { display: grid; gap: 4px; }
     .nav-item { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; border-radius: 9px; padding: 10px; background: transparent; color: var(--ink); text-align: left; }
     .nav-item:hover, .nav-item[aria-current="page"] { background: var(--panel); }
+    .inbox-link { margin-bottom: 8px; }
+    .inbox-shortcut { flex: 0 0 auto; text-decoration: none; }
     .nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .count { min-width: 24px; color: var(--muted); font-size: 12px; text-align: right; }
     .collection-actions { display: flex; gap: 2px; margin-left: 8px; opacity: .65; }
@@ -58,10 +60,16 @@
     .subtitle { margin: 7px 0 0; color: var(--muted); }
     .section { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 20px; margin-bottom: 17px; }
     .section h2 { margin: 0 0 15px; font-size: 15px; }
-    .save-grid { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr) auto; gap: 9px; align-items: center; }
-    .save-grid input { width: 100%; }
+    .save-grid { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(140px, 1fr) minmax(140px, 1fr) auto; gap: 9px; align-items: center; }
+    .save-grid input, .save-grid textarea { width: 100%; }
+    .save-grid .url-field, .save-grid textarea { grid-column: span 2; }
+    .save-grid textarea, textarea { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 10px 11px; color: var(--ink); resize: vertical; }
+    .save-grid .content-field { grid-column: span 3; }
+    .save-option { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+    .save-option input { width: auto; }
     .filter-row { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
     .filter-row input { width: min(220px, 100%); }
+    .filter-row .search-field { width: min(280px, 100%); }
     .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
     .results-heading h2 { margin: 0; font-size: 18px; }
     .result-count { color: var(--muted); font-size: 13px; }
@@ -87,12 +95,25 @@
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
     .detail-url { color: var(--green-dark); }
+    .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr); gap: 18px; align-items: start; }
+    .review-source { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+    .review-content { border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .review-content:empty { display: none; }
+    .review-link { display: inline-block; margin-bottom: 13px; color: var(--green-dark); overflow-wrap: anywhere; }
+    .review-form { display: grid; gap: 12px; }
+    .review-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .review-form input, .review-form select, .review-form textarea { width: 100%; color: var(--ink); font-size: 15px; }
+    .review-form textarea { min-height: 100px; }
+    .review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .review-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    [hidden] { display: none !important; }
     .mobile-nav { display: none; }
     @media (max-width: 820px) {
       .shell { grid-template-columns: 210px minmax(0, 1fr); }
       main { padding: 34px 24px 56px; }
       .save-grid { grid-template-columns: 1fr 1fr; }
-      .save-grid .url-field { grid-column: span 2; }
+      .save-grid .url-field, .save-grid .content-field, .save-grid textarea { grid-column: span 2; }
+      .save-grid .save-option { grid-column: span 2; }
     }
     @media (max-width: 620px) {
       .shell { display: block; }
@@ -108,9 +129,10 @@
       .page-heading { margin-bottom: 20px; }
       .section { padding: 16px; }
       .save-grid { grid-template-columns: 1fr; }
-      .save-grid .url-field { grid-column: auto; }
+      .save-grid .url-field, .save-grid .content-field, .save-grid textarea, .save-grid .save-option { grid-column: auto; }
       .clip-card { grid-template-columns: 1fr; }
       .clip-tools { justify-content: start; flex-wrap: wrap; }
+      .review-layout { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -119,6 +141,9 @@
     <aside class="sidebar" aria-label="收藏集导航">
       <div class="brand"><span class="brand-mark" aria-hidden="true">C</span><span class="brand-name">Clipnest</span></div>
       <nav aria-label="剪藏与收藏集">
+        <a id="inboxLink" class="nav-item inbox-link" href="/inbox" aria-current="false">
+          <span class="nav-name">待整理</span><span class="count" id="inboxCount">0</span>
+        </a>
         <div class="nav-list" id="collectionList"></div>
       </nav>
       <p class="nav-title">新建收藏集</p>
@@ -136,17 +161,22 @@
           <h1 id="pageTitle">全部剪藏</h1>
           <p class="subtitle">保存链接，按来源与标签快速找回。</p>
         </div>
+        <a class="quiet-button inbox-shortcut" href="/inbox" id="inboxShortcut">待整理 · 0 条</a>
       </header>
 
+      <div id="homeView">
       <section class="section" aria-labelledby="saveHeading">
         <h2 id="saveHeading">保存剪藏</h2>
         <form id="clipForm" class="save-grid">
           <label class="sr-only" for="clipUrl">链接地址</label>
-          <input class="url-field" id="clipUrl" name="url" type="url" placeholder="粘贴网页链接" required>
+          <input class="url-field" id="clipUrl" name="url" type="url" placeholder="粘贴网页链接（可选）">
+          <label class="sr-only" for="clipContent">文字内容</label>
+          <textarea class="content-field" id="clipContent" name="content" rows="2" placeholder="或粘贴一段文字内容"></textarea>
           <label class="sr-only" for="clipTitle">标题</label>
           <input id="clipTitle" name="title" placeholder="标题（可选）" maxlength="300">
           <label class="sr-only" for="clipTags">标签</label>
           <input id="clipTags" name="tags" placeholder="标签，用逗号分隔">
+          <label class="save-option"><input id="sendToInbox" name="send_to_inbox" type="checkbox" checked> 保存到收件箱</label>
           <button class="primary-button" type="submit">保存</button>
         </form>
       </section>
@@ -154,6 +184,8 @@
       <section class="section" aria-labelledby="filterHeading">
         <h2 id="filterHeading">筛选剪藏</h2>
         <form id="filterForm" class="filter-row">
+          <label class="sr-only" for="queryFilter">搜索剪藏</label>
+          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、内容、标签">
           <label class="sr-only" for="tagFilter">按标签筛选</label>
           <input id="tagFilter" name="tag" list="tagOptions" placeholder="输入标签">
           <datalist id="tagOptions"></datalist>
@@ -170,6 +202,37 @@
         <span class="result-count" id="resultCount"></span>
       </div>
       <div id="clipList" class="clip-list" aria-live="polite"><div class="loading">正在载入剪藏…</div></div>
+      </div>
+
+      <section id="inboxView" hidden>
+        <section class="section" aria-labelledby="reviewHeading">
+          <div class="results-heading" style="margin-top: 0">
+            <h2 id="reviewHeading">逐条整理</h2>
+            <span class="result-count" id="reviewCounter"></span>
+          </div>
+          <div id="reviewEmpty" class="empty" hidden>收件箱已整理完毕。</div>
+          <div id="reviewLayout" class="review-layout" hidden>
+            <article>
+              <p class="review-source" id="reviewSource"></p>
+              <a class="review-link" id="reviewLink" target="_blank" rel="noopener noreferrer"></a>
+              <div class="review-content" id="reviewContent"></div>
+            </article>
+            <form class="review-form" id="reviewForm">
+              <label for="reviewTitle">标题<input id="reviewTitle" name="title" maxlength="300" required></label>
+              <label for="reviewTags">标签<input id="reviewTags" name="tags" placeholder="用逗号分隔"></label>
+              <label for="reviewNotes">备注<textarea id="reviewNotes" name="notes" rows="4"></textarea></label>
+              <label for="reviewCollection">加入收藏集
+                <select id="reviewCollection" name="collection_id"><option value="">暂不加入</option></select>
+              </label>
+              <p class="review-status" id="reviewStatus" aria-live="polite"></p>
+              <div class="review-actions">
+                <button class="quiet-button" id="saveReview" type="button">保存修改</button>
+                <button class="primary-button" type="submit">完成并整理下一条</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </section>
     </main>
   </div>
 
@@ -184,11 +247,16 @@
   </dialog>
 
   <script>
-    const state = { collections: [], selectedCollection: null, tag: "", source: "", clips: [] };
+    const state = {
+      collections: [], selectedCollection: null, tag: "", source: "", query: "",
+      clips: [], inboxClips: [], inboxCount: 0, isInbox: window.location.pathname === "/inbox"
+    };
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
     const detailDialog = document.querySelector("#detailDialog");
+    const homeView = document.querySelector("#homeView");
+    const inboxView = document.querySelector("#inboxView");
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -217,6 +285,55 @@
       notice.textContent = "";
     }
 
+    function parseTags(value) {
+      return String(value || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
+    }
+
+    function renderPageMode() {
+      homeView.hidden = state.isInbox;
+      inboxView.hidden = !state.isInbox;
+      document.querySelector("#pageTitle").textContent = state.isInbox
+        ? "待整理收件箱"
+        : state.selectedCollection === null
+          ? "全部剪藏"
+          : state.collections.find(item => item.id === state.selectedCollection)?.name || "收藏集";
+      document.querySelector(".subtitle").textContent = state.isInbox
+        ? "逐条补全标题、标签和备注，再归入收藏集。"
+        : "保存链接或文字，按来源与标签快速找回。";
+      document.querySelector("#inboxShortcut").textContent = state.isInbox
+        ? "返回全部剪藏"
+        : `待整理 · ${state.inboxCount} 条`;
+      document.querySelector("#inboxShortcut").href = state.isInbox ? "/" : "/inbox";
+      document.querySelector("#inboxShortcut").hidden = state.isInbox;
+      document.querySelector("#inboxLink").setAttribute("aria-current", state.isInbox ? "page" : "false");
+    }
+
+    function renderReview() {
+      const clips = state.inboxClips;
+      const empty = document.querySelector("#reviewEmpty");
+      const layout = document.querySelector("#reviewLayout");
+      document.querySelector("#reviewCounter").textContent = `${state.inboxCount} 条待整理`;
+      empty.hidden = clips.length > 0;
+      layout.hidden = clips.length === 0;
+      if (!clips.length) return;
+
+      const clip = clips[0];
+      document.querySelector("#reviewSource").textContent = clip.source_domain || (clip.source_type === "text" ? "文字剪藏" : "链接剪藏");
+      const link = document.querySelector("#reviewLink");
+      link.hidden = !clip.url;
+      link.href = clip.url || "#";
+      link.textContent = clip.url || "";
+      document.querySelector("#reviewContent").textContent = clip.content || "";
+      document.querySelector("#reviewTitle").value = clip.title || "";
+      document.querySelector("#reviewTags").value = (clip.tags || []).join("，");
+      document.querySelector("#reviewNotes").value = clip.notes || "";
+      const collection = document.querySelector("#reviewCollection");
+      collection.replaceChildren(new Option("暂不加入", ""));
+      for (const item of state.collections) collection.add(new Option(item.name, item.id));
+      collection.value = clip.collection_id ?? "";
+      document.querySelector("#reviewStatus").textContent = `正在整理：${clip.title || clip.url || "文字剪藏"}`;
+    }
+
     function button(text, className, action, attributes = {}) {
       const element = document.createElement("button");
       element.type = "button";
@@ -229,10 +346,11 @@
 
     function renderCollections() {
       collectionList.replaceChildren();
+      document.querySelector("#inboxCount").textContent = state.inboxCount;
       const all = document.createElement("button");
       all.type = "button";
       all.className = "nav-item";
-      all.setAttribute("aria-current", state.selectedCollection === null ? "page" : "false");
+      all.setAttribute("aria-current", !state.isInbox && state.selectedCollection === null ? "page" : "false");
       all.dataset.action = "select-all";
       const allName = document.createElement("span");
       allName.className = "nav-name";
@@ -271,9 +389,7 @@
         line.append(actions);
         collectionList.append(line);
       }
-      document.querySelector("#pageTitle").textContent = state.selectedCollection === null
-        ? "全部剪藏"
-        : state.collections.find(item => item.id === state.selectedCollection)?.name || "收藏集";
+      renderPageMode();
     }
 
     function renderFacets() {
@@ -350,18 +466,23 @@
         if (state.selectedCollection !== null) params.set("collection", state.selectedCollection);
         if (state.tag) params.set("tag", state.tag);
         if (state.source) params.set("source", state.source);
-        const [collections, allClips, clips] = await Promise.all([
+        if (state.query) params.set("q", state.query);
+        const [collections, allClips, clips, inbox] = await Promise.all([
           request("/api/collections"),
           request("/api/clips"),
-          request(`/api/clips${params.size ? `?${params}` : ""}`)
+          request(`/api/clips${params.size ? `?${params}` : ""}`),
+          request("/api/inbox")
         ]);
         state.collections = collections;
         state.allClips = allClips;
         state.allCount = allClips.length;
         state.clips = clips;
+        state.inboxClips = inbox.clips;
+        state.inboxCount = inbox.count;
         renderCollections();
         renderFacets();
         renderClips();
+        renderReview();
       } catch (error) {
         clipList.replaceChildren();
         showError(error);
@@ -375,6 +496,10 @@
       try {
         if (control.dataset.action === "select-all") state.selectedCollection = null;
         if (control.dataset.action === "select-collection") state.selectedCollection = id;
+        if (control.dataset.action === "select-all" || control.dataset.action === "select-collection") {
+          state.isInbox = false;
+          if (window.location.pathname !== "/") history.pushState({}, "", "/");
+        }
         if (control.dataset.action === "rename-collection") {
           const collection = state.collections.find(item => item.id === id);
           const name = window.prompt("输入新的收藏集名称", collection?.name || "");
