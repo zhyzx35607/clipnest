@@ -41,6 +41,7 @@ class CollectionStore:
         content: str | None = None,
         source_type: str = "web",
         send_to_inbox: bool = False,
+        notes: str = "",
     ) -> dict[str, object]:
         source_type = source_type.strip().lower() if isinstance(source_type, str) else ""
         if source_type not in {"web", "link", "text"}:
@@ -50,6 +51,8 @@ class CollectionStore:
             raise ValueError("剪藏内容必须是字符串")
         if title is not None and not isinstance(title, str):
             raise ValueError("标题必须是字符串")
+        if not isinstance(notes, str):
+            raise ValueError("备注必须是字符串")
         if not isinstance(send_to_inbox, bool):
             raise ValueError("收件箱选项必须是布尔值")
         if url is not None and not isinstance(url, str):
@@ -67,7 +70,7 @@ class CollectionStore:
         with self._lock, self._connection:
             cursor = self._connection.execute(
                 "INSERT INTO clips (url, title, source_domain, created_at, content, source_type, "
-                "notes, updated_at, in_inbox) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)",
+                "notes, updated_at, in_inbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     normalized_url,
                     display_title,
@@ -75,6 +78,7 @@ class CollectionStore:
                     created_at,
                     normalized_content,
                     source_type,
+                    notes.strip(),
                     created_at,
                     int(bool(send_to_inbox)),
                 ),

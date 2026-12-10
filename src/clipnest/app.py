@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from clipnest.collections import CollectionStore
+from clipnest.quick_capture import create_router
 
 
 class ClipInput(BaseModel):
@@ -172,6 +173,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     ) -> dict:
         return store.remove_clip(collection_id, clip_id)
 
+    app.include_router(create_router(get_store))
     app.mount(
         "/static",
         StaticFiles(directory=static_dir, check_dir=False),

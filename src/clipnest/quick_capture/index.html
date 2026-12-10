@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>快速剪藏 · Clipnest</title>
+  <style>
+    :root {
+      font-family: "DM Sans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      color: #1d3028;
+      background: #f4f6f1;
+      font-synthesis: none;
+      --muted: #718078;
+      --line: #dce3dc;
+      --green: #246348;
+      --green-dark: #194b36;
+    }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; margin: 0; }
+    a { color: inherit; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; max-width: 980px; margin: auto; padding: 24px 28px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: -.03em; text-decoration: none; }
+    .brand-mark { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px; background: #246348; color: white; font-family: Georgia, serif; font-size: 19px; }
+    .top-link { color: var(--green-dark); font-size: 14px; font-weight: 650; text-decoration: none; }
+    main { width: min(680px, calc(100% - 32px)); margin: 58px auto 100px; }
+    h1 { margin: 0; font-size: clamp(30px, 5vw, 42px); letter-spacing: -.045em; line-height: 1.15; }
+    .intro { margin: 12px 0 30px; color: var(--muted); font-size: 15px; }
+    .capture-card { padding: clamp(20px, 4vw, 32px); border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: 0 16px 48px #243d2b0a; }
+    label { display: block; margin-bottom: 8px; color: #43534b; font-size: 13px; font-weight: 650; }
+    textarea, input { width: 100%; border: 1px solid #cbd6ce; border-radius: 10px; background: #fff; color: #1d3028; font: inherit; outline: none; }
+    textarea:focus, input:focus { border-color: #50846c; box-shadow: 0 0 0 3px #50846c1c; }
+    #entry { min-height: 150px; padding: 15px 16px; resize: vertical; line-height: 1.65; }
+    .field { margin-top: 20px; }
+    input { height: 46px; padding: 0 13px; }
+    .preview { display: flex; gap: 14px; align-items: flex-start; margin-top: 16px; padding: 15px 16px; border: 1px solid #d9e6dc; border-radius: 12px; background: #f5faf6; }
+    .preview-icon { flex: 0 0 34px; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; background: #e3efe6; color: var(--green); font-size: 16px; }
+    .preview-copy { min-width: 0; }
+    .preview-title { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
+    .preview-source { margin: 4px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .preview-description { margin: 8px 0 0; color: #4f6057; font-size: 13px; line-height: 1.55; }
+    .actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; }
+    .status { min-height: 20px; margin: 0; color: var(--muted); font-size: 13px; }
+    .status.error { color: #a43f35; }
+    button { min-height: 46px; padding: 0 22px; border: 0; border-radius: 10px; background: var(--green); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+    button:hover { background: var(--green-dark); }
+    button:disabled { opacity: .65; cursor: wait; }
+    [hidden] { display: none !important; }
+    @media (max-width: 540px) {
+      .topbar { padding: 18px 16px; }
+      main { margin-top: 38px; }
+      .actions { align-items: stretch; flex-direction: column-reverse; }
+      button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">C</span><span>Clipnest</span></a>
+    <a class="top-link" href="/inbox">打开收件箱 →</a>
+  </header>
+  <main>
+    <h1>快速剪藏</h1>
+    <p class="intro">粘贴网页链接或一段文字，补充备注后保存到待整理。</p>
+    <form class="capture-card" id="captureForm">
+      <label for="entry">网页链接或文字</label>
+      <textarea id="entry" name="entry" placeholder="粘贴网页链接或文字内容…" required></textarea>
+      <section class="preview" id="preview" aria-live="polite" hidden>
+        <span class="preview-icon" aria-hidden="true">↗</span>
+        <div class="preview-copy">
+          <p class="preview-title" id="previewTitle"></p>
+          <p class="preview-source" id="previewSource"></p>
+          <p class="preview-description" id="previewDescription" hidden></p>
+        </div>
+      </section>
+      <div class="field">
+        <label for="title">标题</label>
+        <input id="title" name="title" maxlength="300" placeholder="网页会自动带入标题">
+      </div>
+      <div class="field">
+        <label for="notes">备注</label>
+        <input id="notes" name="notes" maxlength="2000" placeholder="记下一句稍后整理时要看的内容">
+      </div>
+      <div class="actions">
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+        <button id="saveButton" type="submit">保存到待整理</button>
+      </div>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector("#captureForm");
+    const entry = document.querySelector("#entry");
+    const title = document.querySelector("#title");
+    const notes = document.querySelector("#notes");
+    const preview = document.querySelector("#preview");
+    const previewTitle = document.querySelector("#previewTitle");
+    const previewSource = document.querySelector("#previewSource");
+    const previewDescription = document.querySelector("#previewDescription");
+    const status = document.querySelector("#status");
+    const saveButton = document.querySelector("#saveButton");
+    let titleWasEdited = false;
+    let previewTimer;
+    let previewRequest;
+    let latestPreview = null;
+
+    title.addEventListener("input", () => { titleWasEdited = true; });
+
+    function captureUrl(value) {
+      const candidate = value.trim();
+      if (/^https?:\/\/\S+$/i.test(candidate)) return candidate;
+      if (/^(?:localhost|(?:[\w-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$/i.test(candidate)) return candidate;
+      return "";
+    }
+
+    function updatePreview() {
+      const value = entry.value.trim();
+      const url = captureUrl(value);
+      window.clearTimeout(previewTimer);
+      if (previewRequest) previewRequest.abort();
+      if (!url) {
+        latestPreview = null;
+        preview.hidden = true;
+        previewDescription.hidden = true;
+        if (!titleWasEdited) title.value = value.split("\n").map((line) => line.trim()).find(Boolean)?.slice(0, 120) || "";
+        return;
+      }
+      latestPreview = null;
+      preview.hidden = false;
+      previewTitle.textContent = "正在读取网页信息…";
+      previewSource.textContent = url;
+      previewDescription.hidden = true;
+      previewTimer = window.setTimeout(async () => {
+        previewRequest = new AbortController();
+        try {
+          const response = await fetch("/api/quick-capture/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+            signal: previewRequest.signal
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || "无法读取网页信息");
+          if (entry.value.trim() !== value) return;
+          latestPreview = { url, description: result.description || "" };
+          previewTitle.textContent = result.title;
+          previewSource.textContent = result.source_domain;
+          if (result.description) {
+            previewDescription.textContent = result.description;
+            previewDescription.hidden = false;
+          }
+          if (!titleWasEdited) title.value = result.title;
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          if (entry.value.trim() !== value) return;
+          latestPreview = { url, description: "" };
+          previewTitle.textContent = "网页信息暂时无法读取";
+          if (!titleWasEdited) title.value = "";
+        }
+      }, 350);
+    }
+
+    entry.addEventListener("input", updatePreview);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.classList.remove("error");
+      status.textContent = "正在保存…";
+      saveButton.disabled = true;
+      const value = entry.value.trim();
+      const url = captureUrl(value);
+      const currentPreview = latestPreview && latestPreview.url === url ? latestPreview : null;
+      const payload = url
+        ? { url, title: title.value.trim(), description: currentPreview?.description, notes: notes.value.trim() }
+        : { text: value, title: title.value.trim(), notes: notes.value.trim() };
+      try {
+        const response = await fetch("/api/quick-capture", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "保存失败，请重试");
+        window.location.assign(result.redirect || "/inbox");
+      } catch (error) {
+        status.classList.add("error");
+        status.textContent = error.message || "保存失败，请重试";
+        saveButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
