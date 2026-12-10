@@ -15,7 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -260,6 +260,154 @@ const selectedText = '浏览器实际选中的重点段落。';
         raise RuntimeError("真实浏览器冒烟检查失败")
 
 
+def topics_browser_smoke(
+    base_url: str,
+    collection_name: str,
+    first_title: str,
+    second_title: str,
+    first_url: str,
+    second_url: str,
+) -> None:
+    """在真实管理页创建主题、上移剪藏，并打开生成的分享链接。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("浏览器冒烟检查需要 Node.js 20 或更高版本")
+
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, collectionName, firstTitle, secondTitle, firstUrl, secondUrl] = process.argv.slice(1);
+const title = '浏览器创建的主题阅读';
+const description = '先读浏览器剪藏，再读 SQLite 指南。';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const manage = await browser.newPage();
+    await manage.goto(`${baseUrl}/topics`);
+    await manage.locator('#pageTitle').fill(title);
+    await manage.locator('#description').fill(description);
+    await manage.locator('#collection').selectOption({ label: collectionName });
+    await manage.locator('.clip-option').filter({ hasText: firstTitle }).locator('input').check();
+    await manage.locator('.clip-option').filter({ hasText: secondTitle }).locator('input').check();
+
+    const orderedTitles = manage.locator('#orderedClips .ordered-title');
+    assert.deepEqual(await orderedTitles.allTextContents(), [firstTitle, secondTitle]);
+    await manage.getByRole('button', { name: `上移${secondTitle}` }).click();
+    const expectedTitles = [secondTitle, firstTitle];
+    assert.deepEqual(await orderedTitles.allTextContents(), expectedTitles, '管理页应按上移后的顺序展示剪藏');
+
+    await manage.locator('#savePage').click();
+    await manage.locator('#shareBox').waitFor({ state: 'visible' });
+    const shareUrl = await manage.locator('#shareUrl').inputValue();
+    assert.ok(shareUrl.startsWith(`${baseUrl}/read/`), '管理页应生成可打开的本地分享链接');
+
+    const reader = await browser.newPage();
+    await reader.goto(shareUrl);
+    await reader.waitForFunction(expected => document.querySelector('#title')?.textContent === expected, title);
+    assert.equal(await reader.locator('#description').textContent(), description);
+    assert.deepEqual(await reader.locator('#readingList article h2').allTextContents(), expectedTitles);
+    for (const sourceUrl of [secondUrl, firstUrl]) {
+      assert.ok(await reader.locator(`a[href="${sourceUrl}"]`).count(), `分享页应提供原文链接：${sourceUrl}`);
+    }
+    console.log('真实浏览器主题页创建、排序与分享阅读检查通过');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [
+            node,
+            "-e",
+            browser_script,
+            base_url,
+            collection_name,
+            first_title,
+            second_title,
+            first_url,
+            second_url,
+        ],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("主题页管理与分享浏览器冒烟检查失败")
+
+
+def reader_browser_smoke(
+    base_url: str,
+    share_url: str,
+    title: str,
+    description: str,
+    ordered_titles: list[str],
+    source_urls: list[str],
+) -> None:
+    """Open the shared reading page in Chromium and verify its visible order."""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("浏览器冒烟检查需要 Node.js 20 或更高版本")
+
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [url, title, description, titlesJson, urlsJson] = process.argv.slice(1);
+const expectedTitles = JSON.parse(titlesJson);
+const expectedUrls = JSON.parse(urlsJson);
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(url);
+    await page.waitForFunction((expected) => document.querySelector('#title')?.textContent === expected, title);
+    const text = await page.locator('body').innerText();
+    assert.ok(text.includes(title), '分享页应显示主题标题');
+    assert.ok(text.includes(description), '分享页应显示主题说明');
+    let previous = -1;
+    for (const expected of expectedTitles) {
+      const position = text.indexOf(expected);
+      assert.ok(position > previous, `分享页文章顺序应包含：${expected}`);
+      previous = position;
+    }
+    for (const sourceUrl of expectedUrls) {
+      assert.ok(await page.locator(`a[href="${sourceUrl}"]`).count(), `应提供原文链接：${sourceUrl}`);
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [
+            node,
+            "-e",
+            browser_script,
+            f"{base_url}{share_url}",
+            title,
+            description,
+            json.dumps(ordered_titles, ensure_ascii=False),
+            json.dumps(source_urls, ensure_ascii=False),
+        ],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("分享阅读页浏览器冒烟检查失败")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
@@ -403,6 +551,8 @@ def main() -> None:
                             "collection_id": collection_id if is_first else None,
                         },
                     )
+                    if is_first:
+                        first_clip["title"] = updated_title
                     completed = request(
                         base_url, f"/api/clips/{clip_id}/complete", "POST", {}
                     )
@@ -437,6 +587,104 @@ def main() -> None:
                 assert next(
                     item for item in collection_list if item["id"] == collection_id
                 )["clip_count"] == 2
+
+                try:
+                    request(
+                        base_url,
+                        "/api/shared-collections",
+                        "POST",
+                        {
+                            "title": "空主题页",
+                            "description": "无剪藏不应创建主题页。",
+                            "collection_id": collection_id,
+                            "clip_ids": [],
+                        },
+                    )
+                except HTTPError as error:
+                    assert error.code == 422
+                else:
+                    raise AssertionError("没有剪藏的主题页应被拒绝")
+
+                topics_browser_smoke(
+                    base_url,
+                    collection["name"],
+                    "SQLite 持久化指南",
+                    captured_clip["title"],
+                    fixture_url,
+                    captured_source_url,
+                )
+
+                shared = request(
+                    base_url,
+                    "/api/shared-collections",
+                    "POST",
+                    {
+                        "title": "研究资料主题阅读",
+                        "description": "围绕 SQLite 与浏览器剪藏的阅读清单。",
+                        "collection_id": collection_id,
+                        "clip_ids": [first_clip["id"], captured_clip["id"]],
+                    },
+                )
+                assert shared["collection_id"] == collection_id
+                assert [clip["id"] for clip in shared["clips"]] == [
+                    first_clip["id"],
+                    captured_clip["id"],
+                ]
+                assert [clip["position"] for clip in shared["clips"]] == [0, 1]
+
+                shared = request(
+                    base_url,
+                    f"/api/shared-collections/{shared['id']}",
+                    "PUT",
+                    {
+                        "title": "研究资料主题阅读（已调整）",
+                        "description": "调整说明：先读浏览器剪藏，再读 SQLite 指南。",
+                        "collection_id": collection_id,
+                        "clip_ids": [captured_clip["id"], first_clip["id"]],
+                    },
+                )
+                assert shared["title"] == "研究资料主题阅读（已调整）"
+                assert shared["description"] == "调整说明：先读浏览器剪藏，再读 SQLite 指南。"
+                assert [clip["id"] for clip in shared["clips"]] == [
+                    captured_clip["id"],
+                    first_clip["id"],
+                ]
+                assert [clip["position"] for clip in shared["clips"]] == [0, 1]
+                public_reader = request(
+                    base_url, f"/api/shared/{shared['share_id']}"
+                )
+                assert set(public_reader) == {"title", "description", "clips"}
+                assert [clip["title"] for clip in public_reader["clips"]] == [
+                    captured_clip["title"],
+                    first_clip["title"],
+                ]
+                assert public_reader["clips"][0]["content"] == selected_text
+                assert public_reader["clips"][0]["url"] == captured_source_url
+                assert public_reader["clips"][1]["url"] == fixture_url
+                management_fields = {
+                    "notes",
+                    "tags",
+                    "collection_id",
+                    "collection_ids",
+                    "in_inbox",
+                }
+                assert all(
+                    not management_fields.intersection(clip)
+                    for clip in public_reader["clips"]
+                ), "分享接口不应暴露剪藏管理字段"
+                shared_html = page(base_url, shared["share_url"])
+                assert 'id="title"' in shared_html
+                assert 'id="description"' in shared_html
+                assert 'id="readingList"' in shared_html
+                assert "fetch(`/api/shared/" in shared_html
+                reader_browser_smoke(
+                    base_url,
+                    shared["share_url"],
+                    shared["title"],
+                    shared["description"],
+                    [captured_clip["title"], first_clip["title"]],
+                    [captured_source_url, fixture_url],
+                )
             finally:
                 stop_server(server)
 
@@ -474,6 +722,32 @@ def main() -> None:
                 assert outside_inbox["id"] in {
                     clip["id"] for clip in request(base_url, "/api/clips")
                 }
+                persisted_shared = request(
+                    base_url, f"/api/shared/{shared['share_id']}"
+                )
+                assert persisted_shared["title"] == shared["title"]
+                assert [clip["id"] for clip in persisted_shared["clips"]] == [
+                    captured_clip["id"],
+                    first_clip["id"],
+                ]
+                assert request(
+                    base_url,
+                    f"/api/shared-collections/{shared['id']}",
+                    "DELETE",
+                ) is None
+                for removed_path in (
+                    f"/api/shared/{shared['share_id']}",
+                    shared["share_url"],
+                ):
+                    try:
+                        if removed_path.startswith("/api/"):
+                            request(base_url, removed_path)
+                        else:
+                            page(base_url, removed_path)
+                    except HTTPError as error:
+                        assert error.code == 404
+                    else:
+                        raise AssertionError(f"删除主题页后应返回 404：{removed_path}")
             finally:
                 stop_server(server)
         finally:

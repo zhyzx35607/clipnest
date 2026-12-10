@@ -13,6 +13,9 @@ from pydantic import BaseModel, Field
 from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.collections import CollectionStore
 from clipnest.quick_capture import create_router
+from clipnest.shared_collections.router import (
+    create_router as create_shared_collections_router,
+)
 
 
 class ClipInput(BaseModel):
@@ -179,6 +182,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         return store.remove_clip(collection_id, clip_id)
 
     app.include_router(create_router(get_store))
+    app.include_router(create_shared_collections_router(get_store))
     app.mount(
         "/static",
         StaticFiles(directory=static_dir, check_dir=False),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import secrets
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -304,6 +305,204 @@ class CollectionStore:
                 )
             return self._get_collection(normalized_collection_id)
 
+    def create_shared_collection(
+        self,
+        title: str,
+        description: str,
+        collection_id: int | str,
+        clip_ids: list[int | str] | tuple[int | str, ...],
+    ) -> dict[str, object]:
+        normalized = self._normalize_shared_collection(
+            title, description, collection_id, clip_ids
+        )
+        now = self._now()
+        with self._lock, self._connection:
+            self._require_collection(normalized[2])
+            self._require_collection_clips(normalized[2], normalized[3])
+            share_id = secrets.token_urlsafe(12)
+            cursor = self._connection.execute(
+                "INSERT INTO shared_collections "
+                "(collection_id, title, description, share_id, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (normalized[2], normalized[0], normalized[1], share_id, now, now),
+            )
+            page_id = cursor.lastrowid
+            self._write_shared_collection_clips(page_id, normalized[3])
+            return self._get_shared_collection(page_id)
+
+    def list_shared_collections(
+        self, collection_id: int | str | None = None
+    ) -> list[dict[str, object]]:
+        parameters: tuple[object, ...] = ()
+        where = ""
+        if collection_id is not None:
+            normalized_id = self._normalize_id(collection_id)
+            with self._lock:
+                self._require_collection(normalized_id)
+            where = "WHERE shared_collections.collection_id = ?"
+            parameters = (normalized_id,)
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT shared_collections.*, COUNT(shared_collection_clips.clip_id) AS clip_count "
+                "FROM shared_collections LEFT JOIN shared_collection_clips "
+                "ON shared_collection_clips.shared_collection_id = shared_collections.id "
+                f"{where} GROUP BY shared_collections.id ORDER BY updated_at DESC, id DESC",
+                parameters,
+            ).fetchall()
+            return [
+                {
+                    "id": row["id"],
+                    "title": row["title"],
+                    "description": row["description"],
+                    "collection_id": row["collection_id"],
+                    "share_id": row["share_id"],
+                    "share_url": f"/read/{row['share_id']}",
+                    "clip_count": row["clip_count"],
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
+                }
+                for row in rows
+            ]
+
+    def get_shared_collection(self, page_id: int | str) -> dict[str, object]:
+        normalized_id = self._normalize_id(page_id)
+        with self._lock:
+            return self._get_shared_collection(normalized_id)
+
+    def get_shared_collection_by_share_id(self, share_id: str) -> dict[str, object]:
+        if not isinstance(share_id, str) or not share_id.strip():
+            raise LookupError("找不到主题阅读页")
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT id FROM shared_collections WHERE share_id = ?", (share_id,)
+            ).fetchone()
+            if row is None:
+                raise LookupError("找不到主题阅读页")
+            return self._get_shared_collection(row["id"])
+
+    def update_shared_collection(
+        self,
+        page_id: int | str,
+        title: str,
+        description: str,
+        collection_id: int | str,
+        clip_ids: list[int | str] | tuple[int | str, ...],
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(page_id)
+        normalized = self._normalize_shared_collection(
+            title, description, collection_id, clip_ids
+        )
+        with self._lock, self._connection:
+            self._require_shared_collection(normalized_id)
+            self._require_collection(normalized[2])
+            self._require_collection_clips(normalized[2], normalized[3])
+            now = self._now()
+            self._connection.execute(
+                "UPDATE shared_collections SET collection_id = ?, title = ?, "
+                "description = ?, updated_at = ? WHERE id = ?",
+                (normalized[2], normalized[0], normalized[1], now, normalized_id),
+            )
+            self._connection.execute(
+                "DELETE FROM shared_collection_clips WHERE shared_collection_id = ?",
+                (normalized_id,),
+            )
+            self._write_shared_collection_clips(normalized_id, normalized[3])
+            return self._get_shared_collection(normalized_id)
+
+    def delete_shared_collection(self, page_id: int | str) -> None:
+        normalized_id = self._normalize_id(page_id)
+        with self._lock, self._connection:
+            self._require_shared_collection(normalized_id)
+            self._connection.execute(
+                "DELETE FROM shared_collections WHERE id = ?", (normalized_id,)
+            )
+
+    @staticmethod
+    def _normalize_shared_collection(
+        title: str,
+        description: str,
+        collection_id: int | str,
+        clip_ids: list[int | str] | tuple[int | str, ...],
+    ) -> tuple[str, str, int, list[int]]:
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("主题页面标题不能为空")
+        if not isinstance(description, str):
+            raise ValueError("主题说明必须是字符串")
+        if len(title) > 120:
+            raise ValueError("主题页面标题不能超过 120 个字符")
+        if len(description) > 2000:
+            raise ValueError("主题说明不能超过 2000 个字符")
+        if not isinstance(clip_ids, (list, tuple)):
+            raise ValueError("剪藏顺序必须是编号列表")
+        if not clip_ids:
+            raise ValueError("主题页面至少需要一条剪藏")
+        normalized_clip_ids = [CollectionStore._normalize_id(item) for item in clip_ids]
+        if len(set(normalized_clip_ids)) != len(normalized_clip_ids):
+            raise ValueError("主题页面中的剪藏不能重复")
+        return title.strip(), description.strip(), CollectionStore._normalize_id(collection_id), normalized_clip_ids
+
+    def _require_collection_clips(self, collection_id: int, clip_ids: list[int]) -> None:
+        if not clip_ids:
+            return
+        placeholders = ",".join("?" for _ in clip_ids)
+        rows = self._connection.execute(
+            "SELECT clip_id FROM clip_collections WHERE collection_id = ? "
+            f"AND clip_id IN ({placeholders})",
+            (collection_id, *clip_ids),
+        ).fetchall()
+        if len(rows) != len(clip_ids):
+            raise ValueError("主题页面只能使用所选收藏集中的剪藏")
+
+    def _write_shared_collection_clips(self, page_id: int, clip_ids: list[int]) -> None:
+        self._connection.executemany(
+            "INSERT INTO shared_collection_clips (shared_collection_id, clip_id, position) "
+            "VALUES (?, ?, ?)",
+            ((page_id, clip_id, position) for position, clip_id in enumerate(clip_ids)),
+        )
+
+    def _require_shared_collection(self, page_id: int) -> None:
+        if self._connection.execute(
+            "SELECT 1 FROM shared_collections WHERE id = ?", (page_id,)
+        ).fetchone() is None:
+            raise LookupError("找不到主题阅读页")
+
+    def _get_shared_collection(self, page_id: int) -> dict[str, object]:
+        row = self._connection.execute(
+            "SELECT shared_collections.*, collections.name AS collection_name "
+            "FROM shared_collections JOIN collections "
+            "ON collections.id = shared_collections.collection_id "
+            "WHERE shared_collections.id = ?",
+            (page_id,),
+        ).fetchone()
+        if row is None:
+            raise LookupError("找不到主题阅读页")
+        clip_rows = self._connection.execute(
+            "SELECT clips.*, shared_collection_clips.position "
+            "FROM shared_collection_clips JOIN clips "
+            "ON clips.id = shared_collection_clips.clip_id "
+            "WHERE shared_collection_clips.shared_collection_id = ? "
+            "ORDER BY shared_collection_clips.position",
+            (page_id,),
+        ).fetchall()
+        clips = []
+        for clip_row in clip_rows:
+            clip = self._clip_dict(clip_row)
+            clip["position"] = clip_row["position"]
+            clips.append(clip)
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "description": row["description"],
+            "collection_id": row["collection_id"],
+            "collection_name": row["collection_name"],
+            "share_id": row["share_id"],
+            "share_url": f"/read/{row['share_id']}",
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "clips": clips,
+            "clip_count": len(clips),
+        }
+
     def _create_schema(self) -> None:
         with self._lock, self._connection:
             self._connection.executescript(
@@ -344,6 +543,25 @@ class CollectionStore:
                     PRIMARY KEY (collection_id, clip_id)
                 );
                 CREATE INDEX IF NOT EXISTS clip_collections_clip_idx ON clip_collections(clip_id);
+
+                CREATE TABLE IF NOT EXISTS shared_collections (
+                    id INTEGER PRIMARY KEY,
+                    collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    share_id TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS shared_collection_clips (
+                    shared_collection_id INTEGER NOT NULL REFERENCES shared_collections(id) ON DELETE CASCADE,
+                    clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL,
+                    PRIMARY KEY (shared_collection_id, clip_id),
+                    UNIQUE (shared_collection_id, position)
+                );
+                CREATE INDEX IF NOT EXISTS shared_collection_clips_clip_idx
+                    ON shared_collection_clips(clip_id);
                 """
             )
             columns = {
