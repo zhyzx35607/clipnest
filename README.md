@@ -42,9 +42,14 @@ PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m uvicorn clipnest.app:app --r
 
 ## 创建和分享主题阅读页面
 
-主题阅读页面可以把同一收藏集中的剪藏编排成一份阅读清单。在导航栏打开“主题阅读页”（`/topics`），点击“新建主题页”，选择来源收藏集，填写主题标题和简介，再勾选要展示的剪藏。通过阅读顺序列表中的上移、下移按钮编排顺序，保存后即可复制分享链接；之后可再次编辑标题、简介和剪藏顺序，也可以删除主题页。删除后，对应的分享链接会失效。
+主题阅读页面可以把一个收藏集中的剪藏编排成带标题和简介的阅读清单。
 
-每个主题页面都会提供一个 `/read/{share_id}` 分享链接。打开链接后，读者可以按设定顺序阅读主题说明、剪藏摘要及原文链接；文字剪藏会显示为文字内容。链接是相对于 ClipNest 服务地址的本地链接，例如服务运行在 `http://127.0.0.1:8000` 时，应通过 `http://127.0.0.1:8000/read/{share_id}` 访问。分享对象需要能够连接到运行 ClipNest 的同一台电脑或网络地址；页面保存在本地 SQLite 数据库中，ClipNest 服务也需要保持运行，因此这不是公开托管到互联网的网页。
+1. 在导航栏打开“主题阅读页”（`/topics`），点击“新建主题页”。
+2. 选择收藏集，填写标题和简介，再勾选要加入页面的剪藏。
+3. 在阅读顺序列表中使用上移、下移按钮调整顺序，点击“创建主题页”保存。
+4. 复制页面显示的分享链接即可打开阅读页。读者会按编排顺序看到主题说明、剪藏摘要和原文链接；文字剪藏会显示为文字内容。
+
+之后可在主题阅读页列表中编辑标题、简介和顺序，也可以删除主题页。删除后，该主题页的分享链接会失效。链接格式为 `/read/{share_id}`，例如服务地址为 `http://127.0.0.1:8000` 时，完整链接为 `http://127.0.0.1:8000/read/{share_id}`。默认运行方式仅供本机访问；分享对象需要能够访问你打开 ClipNest 时使用的同一服务地址。页面保存在本地 SQLite 数据库中，ClipNest 服务需要保持运行，主题阅读页不会托管到互联网。
 
 ## 开发检查
 
@@ -53,7 +58,7 @@ PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m uvicorn clipnest.app:app --r
 ```sh
 python -m pip install -r requirements.txt
 npm ci
-npx playwright install chromium
+npx playwright install --with-deps chromium
 python -m compileall -q src scripts
 python scripts/smoke.py
 ```
