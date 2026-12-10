@@ -33,6 +33,8 @@
     #entry { min-height: 150px; padding: 15px 16px; resize: vertical; line-height: 1.65; }
     .field { margin-top: 20px; }
     input { height: 46px; padding: 0 13px; }
+    .snapshot-option { display: flex; align-items: center; gap: 9px; margin: 20px 0 0; }
+    .snapshot-option input { width: 17px; height: 17px; margin: 0; }
     .preview { display: flex; gap: 14px; align-items: flex-start; margin-top: 16px; padding: 15px 16px; border: 1px solid #d9e6dc; border-radius: 12px; background: #f5faf6; }
     .preview-icon { flex: 0 0 34px; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 9px; background: #e3efe6; color: var(--green); font-size: 16px; }
     .preview-copy { min-width: 0; }
@@ -81,6 +83,7 @@
         <label for="notes">备注</label>
         <input id="notes" name="notes" maxlength="2000" placeholder="记下一句稍后整理时要看的内容">
       </div>
+      <label class="snapshot-option"><input id="saveSnapshot" type="checkbox"> 保存时同时抓取网页正文快照</label>
       <div class="actions">
         <p class="status" id="status" role="status" aria-live="polite"></p>
         <button id="saveButton" type="submit">保存到待整理</button>
@@ -92,6 +95,7 @@
     const entry = document.querySelector("#entry");
     const title = document.querySelector("#title");
     const notes = document.querySelector("#notes");
+    const saveSnapshot = document.querySelector("#saveSnapshot");
     const preview = document.querySelector("#preview");
     const previewTitle = document.querySelector("#previewTitle");
     const previewSource = document.querySelector("#previewSource");
@@ -169,7 +173,7 @@
       const url = captureUrl(value);
       const currentPreview = latestPreview && latestPreview.url === url ? latestPreview : null;
       const payload = url
-        ? { url, title: title.value.trim(), description: currentPreview?.description, notes: notes.value.trim() }
+        ? { url, title: title.value.trim(), description: currentPreview?.description, notes: notes.value.trim(), save_snapshot: saveSnapshot.checked }
         : { text: value, title: title.value.trim(), notes: notes.value.trim() };
       try {
         const response = await fetch("/api/quick-capture", {
@@ -179,6 +183,16 @@
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || "保存失败，请重试");
+        if (saveSnapshot.checked && url) {
+          if (result.snapshot) {
+            status.textContent = `剪藏和正文快照已保存：“${result.snapshot.title}”（${result.snapshot.content.length} 字），正在打开待整理…`;
+          } else {
+            status.classList.add("error");
+            status.textContent = `剪藏已保存，但正文快照抓取失败：${result.snapshot_error || "网页正文不可用"}，正在打开待整理…`;
+          }
+          window.setTimeout(() => window.location.assign(result.redirect || "/inbox"), 1800);
+          return;
+        }
         window.location.assign(result.redirect || "/inbox");
       } catch (error) {
         status.classList.add("error");

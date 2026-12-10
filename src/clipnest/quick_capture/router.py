@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from clipnest.collections import CollectionStore
+from clipnest.offline_snapshots import SnapshotStore
 
 
 class PreviewInput(BaseModel):
@@ -26,6 +27,7 @@ class SaveInput(BaseModel):
     title: str | None = None
     description: str | None = None
     notes: str = ""
+    save_snapshot: bool = False
 
 
 class _TitleParser(HTMLParser):
@@ -115,6 +117,7 @@ def _text_title(text: str) -> str:
 
 def create_router(
     get_store: Callable[..., CollectionStore],
+    get_snapshot_store: Callable[..., SnapshotStore],
 ) -> APIRouter:
     """Create quick-capture routes using the app's existing SQLite store dependency."""
     router = APIRouter()
@@ -132,6 +135,7 @@ def create_router(
     def save_quick_capture(
         payload: SaveInput,
         store: CollectionStore = Depends(get_store),
+        snapshots: SnapshotStore = Depends(get_snapshot_store),
     ) -> dict[str, object]:
         url = (payload.url or "").strip()
         text = (payload.text or "").strip()
@@ -168,6 +172,14 @@ def create_router(
                 send_to_inbox=True,
                 notes=notes,
             )
-        return {"clip": clip, "redirect": "/inbox"}
+        result: dict[str, object] = {"clip": clip, "redirect": "/inbox"}
+        if payload.save_snapshot and url:
+            try:
+                result["snapshot"] = snapshots.save_snapshot(
+                    int(clip["id"]), str(clip["url"])
+                )
+            except ValueError as exc:
+                result["snapshot_error"] = str(exc)
+        return result
 
     return router

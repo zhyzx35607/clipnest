@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
+BROWSER_SMOKE_TIMEOUT = 90
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -32,7 +33,12 @@ class FixtureHandler(BaseHTTPRequestHandler):
             "<!doctype html><html><head>"
             "<title>Clipnest 本地验证文章</title>"
             '<meta name="description" content="用于验证快速剪藏网页预览。">'
-            "</head><body>本地网页正文</body></html>"
+            "</head><body><nav>导航栏文字不应进入正文</nav>"
+            "<main><article><h1>Clipnest 本地验证文章</h1>"
+            "<p>这是一段用于验证离线正文快照的本地文章内容。它由本地 HTTP 测试网页提供，"
+            "用来确认网页正文提取与保存流程正常运行。</p>"
+            "<p>重启应用后仍应能读到这段保存的正文，并且详情页要继续展示标题和原始网页链接。</p>"
+            "</article></main></body></html>"
         ).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -181,6 +187,7 @@ def browser_smoke(base_url: str, collection_name: str) -> None:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
+        timeout=10,
     )
     if available.returncode != 0:
         raise RuntimeError("缺少 Playwright 浏览器测试依赖，请先运行 npm ci")
@@ -255,9 +262,204 @@ const selectedText = '浏览器实际选中的重点段落。';
         env=environment,
         text=True,
         check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
     )
     if result.returncode != 0:
         raise RuntimeError("真实浏览器冒烟检查失败")
+
+
+def offline_snapshot_capture_browser_smoke(
+    base_url: str, source_url: str, clip_title: str
+) -> int:
+    """通过首页保存表单抓取本地文章正文，并检查用户可见的结果。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("离线快照冒烟检查需要 Node.js 20 或更高版本")
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, sourceUrl, clipTitle] = process.argv.slice(1);
+const pageTitle = 'Clipnest 本地验证文章';
+const firstParagraph = '这是一段用于验证离线正文快照的本地文章内容。';
+const secondParagraph = '重启应用后仍应能读到这段保存的正文';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(baseUrl);
+    await page.locator('#clipUrl').fill(sourceUrl);
+    await page.locator('#clipTitle').fill(clipTitle);
+    await page.locator('#saveSnapshotOnCreate').check();
+    await page.locator('#sendToInbox').uncheck();
+    await page.locator('#clipForm button[type="submit"]').click();
+    await page.locator('#successNotice').waitFor({ state: 'visible' });
+    const result = await page.locator('#successNotice').textContent();
+    assert.match(result, /正文快照/);
+    assert.ok(result.includes(pageTitle), '保存结果应显示提取到的网页标题');
+
+    const clips = await page.evaluate(async title => {
+      const response = await fetch(`/api/clips?q=${encodeURIComponent(title)}`);
+      return response.json();
+    }, clipTitle);
+    assert.equal(clips.length, 1, '首页表单应创建一条剪藏');
+    const response = await page.request.get(`${baseUrl}/api/clips/${clips[0].id}/snapshot`);
+    assert.equal(response.status(), 200);
+    const snapshot = await response.json();
+    assert.equal(snapshot.clip_id, clips[0].id);
+    assert.equal(snapshot.title, pageTitle);
+    assert.equal(snapshot.source_url, sourceUrl);
+    assert.ok(snapshot.content.includes(firstParagraph));
+    assert.ok(snapshot.content.includes(secondParagraph));
+    assert.ok(!snapshot.content.includes('导航栏文字不应进入正文'));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [node, "-e", browser_script, base_url, source_url, clip_title],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("离线快照创建浏览器冒烟检查失败")
+    saved = request(base_url, f"/api/clips?{urlencode({'q': clip_title})}")
+    if len(saved) != 1:
+        raise AssertionError("离线快照浏览器流程应只创建一条剪藏")
+    return saved[0]["id"]
+
+
+def quick_capture_snapshot_browser_smoke(
+    base_url: str, source_url: str, clip_title: str
+) -> int:
+    """在快速剪藏页勾选快照选项，并检查抓取结果与保存数据。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("离线快照冒烟检查需要 Node.js 20 或更高版本")
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, sourceUrl, clipTitle] = process.argv.slice(1);
+const pageTitle = 'Clipnest 本地验证文章';
+const expectedContent = '重启应用后仍应能读到这段保存的正文。';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/quick-capture`);
+    await page.locator('#captureUrl').fill(sourceUrl);
+    await page.locator('#captureTitle').fill(clipTitle);
+    await page.locator('#saveSnapshotOnCapture').check();
+    await page.locator('#quickCaptureForm button[type="submit"]').click();
+    await page.locator('#successNotice').waitFor({ state: 'visible' });
+    const result = await page.locator('#successNotice').textContent();
+    assert.match(result, /正文快照/);
+    assert.ok(result.includes(pageTitle), '快速剪藏结果应显示提取到的网页标题');
+
+    const clips = await page.evaluate(async title => {
+      const response = await fetch(`/api/clips?q=${encodeURIComponent(title)}`);
+      return response.json();
+    }, clipTitle);
+    assert.equal(clips.length, 1, '快速剪藏表单应创建一条剪藏');
+    const response = await page.request.get(`${baseUrl}/api/clips/${clips[0].id}/snapshot`);
+    assert.equal(response.status(), 200);
+    const snapshot = await response.json();
+    assert.equal(snapshot.clip_id, clips[0].id);
+    assert.equal(snapshot.title, pageTitle);
+    assert.equal(snapshot.source_url, sourceUrl);
+    assert.ok(snapshot.content.includes(expectedContent));
+    assert.ok(!snapshot.content.includes('导航栏文字不应进入正文'));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [node, "-e", browser_script, base_url, source_url, clip_title],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("快速剪藏正文快照浏览器冒烟检查失败")
+    saved = request(base_url, f"/api/clips?{urlencode({'q': clip_title})}")
+    if len(saved) != 1:
+        raise AssertionError("快速剪藏快照流程应只创建一条剪藏")
+    return saved[0]["id"]
+
+
+def offline_snapshot_reader_browser_smoke(
+    base_url: str, clip_title: str, page_title: str, source_url: str, content: str
+) -> None:
+    """重启后在剪藏详情打开快照，确认离线内容和来源链接可读。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("离线快照冒烟检查需要 Node.js 20 或更高版本")
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, clipTitle, pageTitle, sourceUrl, expectedContent] = process.argv.slice(1);
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(baseUrl);
+    const card = page.locator('.clip-card').filter({ hasText: clipTitle });
+    await card.locator('button[data-action="open-clip"]').click();
+    await page.locator('#detailDialog[open]').waitFor();
+    await page.locator('#toggleOfflineSnapshot').click();
+    await page.locator('#offlineSnapshot').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#offlineSnapshotTitle').textContent(), pageTitle);
+    const sourceLink = page.locator('#offlineSnapshotLink');
+    assert.equal(await sourceLink.getAttribute('href'), sourceUrl);
+    assert.equal(await sourceLink.textContent(), sourceUrl);
+    const savedContent = await page.locator('#offlineSnapshotContent').textContent();
+    assert.ok(savedContent.includes(expectedContent));
+    assert.ok(!savedContent.includes('导航栏文字不应进入正文'));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [
+            node,
+            "-e",
+            browser_script,
+            base_url,
+            clip_title,
+            page_title,
+            source_url,
+            content,
+        ],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("离线快照阅读浏览器冒烟检查失败")
 
 
 def topics_browser_smoke(
@@ -336,6 +538,7 @@ const description = '先读浏览器剪藏，再读 SQLite 指南。';
         env=environment,
         text=True,
         check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
     )
     if result.returncode != 0:
         raise RuntimeError("主题页管理与分享浏览器冒烟检查失败")
@@ -403,6 +606,7 @@ const expectedUrls = JSON.parse(urlsJson);
         env=environment,
         text=True,
         check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
     )
     if result.returncode != 0:
         raise RuntimeError("分享阅读页浏览器冒烟检查失败")
@@ -412,6 +616,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
         fixture, fixture_thread, fixture_url = start_fixture_server()
+        fixture_stopped = False
         try:
             server, base_url = start_server(database_path)
             try:
@@ -438,6 +643,15 @@ def main() -> None:
                 assert 'f.method="post"' in settings_page
                 assert "URLSearchParams({url:location.href" not in settings_page
 
+                offline_clip_title = "离线快照实跑标题"
+                offline_clip_id = offline_snapshot_capture_browser_smoke(
+                    base_url, fixture_url, offline_clip_title
+                )
+                offline_expected_title = "Clipnest 本地验证文章"
+                offline_expected_content = (
+                    "这是一段用于验证离线正文快照的本地文章内容。"
+                )
+
                 collection = request(
                     base_url, "/api/collections", "POST", {"name": "整理后的资料"}
                 )
@@ -463,6 +677,11 @@ def main() -> None:
                 assert captured_clip["id"] in {
                     clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
                 }
+
+                quick_capture_snapshot_title = "快速剪藏离线快照标题"
+                quick_capture_snapshot_id = quick_capture_snapshot_browser_smoke(
+                    base_url, fixture_url, quick_capture_snapshot_title
+                )
 
                 preview = request(
                     base_url, "/api/quick-capture/preview", "POST", {"url": fixture_url}
@@ -526,13 +745,18 @@ def main() -> None:
                 )
 
                 inbox = request(base_url, "/api/inbox")
-                api_clip_ids = {first_clip["id"], text_clip["id"], second_clip["id"]}
-                assert inbox["count"] == 4
+                api_clip_ids = {
+                    first_clip["id"],
+                    text_clip["id"],
+                    second_clip["id"],
+                    quick_capture_snapshot_id,
+                }
+                assert inbox["count"] == 5
                 assert {clip["id"] for clip in inbox["clips"]} == api_clip_ids | {
                     captured_clip["id"]
                 }
 
-                # Complete just the three API-created clips, leaving the browser save in inbox.
+                # Complete the API-created clips, leaving the bookmarklet save in inbox.
                 api_order = [
                     clip["id"] for clip in inbox["clips"] if clip["id"] in api_clip_ids
                 ]
@@ -688,6 +912,9 @@ def main() -> None:
             finally:
                 stop_server(server)
 
+            # 原网页下线后再启动应用，确认离线正文来自持久化快照。
+            stop_fixture_server(fixture, fixture_thread)
+            fixture_stopped = True
             server, base_url = start_server(database_path)
             try:
                 assert "收件箱" in page(base_url, "/inbox")
@@ -719,6 +946,36 @@ def main() -> None:
                 assert saved_capture["content"] == selected_text
                 assert set(saved_capture["tags"]) == {"浏览器", "自动保存"}
                 assert saved_capture["notes"] == "由真实浏览器执行书签按钮保存。"
+                saved_offline_clip = request(base_url, f"/api/clips/{offline_clip_id}")
+                assert saved_offline_clip["title"] == offline_clip_title
+                assert saved_offline_clip["url"] == fixture_url
+                saved_snapshot = request(
+                    base_url, f"/api/clips/{offline_clip_id}/snapshot"
+                )
+                assert saved_snapshot["clip_id"] == offline_clip_id
+                assert saved_snapshot["title"] == offline_expected_title
+                assert saved_snapshot["source_url"] == fixture_url
+                assert offline_expected_content in saved_snapshot["content"]
+                saved_quick_capture = request(
+                    base_url, f"/api/clips/{quick_capture_snapshot_id}"
+                )
+                assert saved_quick_capture["title"] == quick_capture_snapshot_title
+                assert saved_quick_capture["url"] == fixture_url
+                quick_capture_snapshot = request(
+                    base_url,
+                    f"/api/clips/{quick_capture_snapshot_id}/snapshot",
+                )
+                assert quick_capture_snapshot["clip_id"] == quick_capture_snapshot_id
+                assert quick_capture_snapshot["title"] == offline_expected_title
+                assert quick_capture_snapshot["source_url"] == fixture_url
+                assert offline_expected_content in quick_capture_snapshot["content"]
+                offline_snapshot_reader_browser_smoke(
+                    base_url,
+                    offline_clip_title,
+                    offline_expected_title,
+                    fixture_url,
+                    offline_expected_content,
+                )
                 assert outside_inbox["id"] in {
                     clip["id"] for clip in request(base_url, "/api/clips")
                 }
@@ -751,7 +1008,8 @@ def main() -> None:
             finally:
                 stop_server(server)
         finally:
-            stop_fixture_server(fixture, fixture_thread)
+            if not fixture_stopped:
+                stop_fixture_server(fixture, fixture_thread)
 
     print("端到端冒烟检查通过")
 

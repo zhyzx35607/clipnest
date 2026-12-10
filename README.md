@@ -9,6 +9,7 @@ ClipNest 是一个本地优先的网页剪藏与整理工具。它把网页链�
 - 为剪藏补充标签、备注，并同时选择收藏集。
 - 在收件箱连续整理内容，完成一条后自动进入下一条。
 - 按标题、链接、内容、标签或来源域名查找剪藏。
+- 保存网页正文快照；即使原网页失效或断网，也能从剪藏详情阅读已保存的内容。
 - 使用本机 SQLite 文件保存剪藏和整理状态。
 
 ## 安装与运行
@@ -18,10 +19,15 @@ ClipNest 是一个本地优先的网页剪藏与整理工具。它把网页链�
 ```sh
 python3 -m venv "${TMPDIR:-/tmp}/venv"
 "${TMPDIR:-/tmp}/venv/bin/python" -m pip install -r requirements.txt
+```
+
+依赖安装完成后，在项目根目录用一条命令启动：
+
+```sh
 PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m uvicorn clipnest.app:app --reload
 ```
 
-打开 <http://127.0.0.1:8000> 使用网页界面。服务默认把数据库保存在启动目录的 `clipnest.sqlite3` 文件中，可通过 `CLIPNEST_DB_PATH` 指定其他路径。
+打开 <http://127.0.0.1:8000> 使用网页界面。服务默认把数据库保存在启动目录的 `clipnest.sqlite3` 文件中，可通过 `CLIPNEST_DB_PATH` 指定其他路径。剪藏和网页正文快照都保存在该数据库中；迁移或备份时请一并保留数据库文件。
 
 ## 快速剪藏
 
@@ -35,6 +41,14 @@ PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m uvicorn clipnest.app:app --r
 4. 在打开的快速保存页确认标题、网址和选中文字，按需填写标签与备注、选择收藏集，再提交。剪藏会进入收件箱，也会同时加入所选收藏集。
 
 书签按钮通过表单将当前页面标题、网址和浏览器选区中的文字发送给本机 ClipNest，不会读取剪贴板，也不会将选中文字放进地址栏。浏览器必须能够访问 ClipNest 当前使用的本机地址，且 ClipNest 服务需要保持运行。浏览器可能因书签栏隐藏、隐私模式或组织策略而限制书签脚本，也可能禁止在特定内置页面、扩展页面或浏览器商店页面运行。部分网页会限制打开新标签页；如未出现快速保存页，请检查浏览器的弹窗设置并再次点击书签按钮。
+
+## 保存网页正文并离线阅读
+
+1. 在首页或“快速剪藏”页输入要保存的网页地址。网页需在抓取时可访问。
+2. 勾选“保存时同时抓取网页正文快照”并保存剪藏。成功提示会显示抓取到的标题和正文字符数；如果抓取失败，剪藏仍会保存，并提示快照未能保存。
+3. 打开剪藏详情即可阅读已保存的标题和正文，也可通过原网页链接返回来源页面。若这条剪藏还没有快照，在详情中点击“抓取并保存网页正文”；已有快照时可点击“重新抓取正文快照”更新内容。
+
+正文快照写入与剪藏相同的 SQLite 数据库，因此重启 ClipNest 后仍可打开。阅读快照时不需要原网页保持可用或设备联网；重新抓取时则需要能够访问原网页。
 
 ## 整理收件箱
 
@@ -51,9 +65,9 @@ PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m uvicorn clipnest.app:app --r
 需要 Node.js 20 或更高版本来运行真实 Chromium 浏览器冒烟测试：
 
 ```sh
-python -m pip install -r requirements.txt
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -r requirements.txt
 npm ci
 npx playwright install chromium
-python -m compileall -q src scripts
-python scripts/smoke.py
+"${TMPDIR:-/tmp}/venv/bin/python" -m compileall -q src scripts
+"${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke.py
 ```

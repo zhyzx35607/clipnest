@@ -87,15 +87,22 @@
     .notice { position: sticky; top: 12px; z-index: 5; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #ecc7c3; border-radius: 9px; background: #fff4f2; color: #80352f; }
     .success-notice { margin-bottom: 14px; padding: 11px 14px; border: 1px solid #b9dcc5; border-radius: 9px; background: #edf8f0; color: #245f3d; }
     .notice[hidden] { display: none; }
-    dialog { width: min(620px, calc(100% - 28px)); max-height: 85vh; padding: 0; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 80px #17271e40; color: var(--ink); }
+    dialog { width: min(760px, calc(100% - 28px)); max-height: 85vh; padding: 0; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 80px #17271e40; color: var(--ink); }
     dialog::backdrop { background: #17271e80; }
-    .dialog-content { padding: 25px; }
+    .dialog-content { max-height: 85vh; padding: 25px; overflow-y: auto; }
     .dialog-head { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
     .dialog-head h2 { margin: 0; font-size: 22px; line-height: 1.4; }
     .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
     .detail-url { color: var(--green-dark); }
+    .snapshot-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .snapshot-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .snapshot-status { margin: 9px 0 0; color: var(--muted); font-size: 13px; }
+    .offline-snapshot { margin-top: 18px; padding: 18px; border-radius: 10px; background: #f8faf8; }
+    .offline-snapshot h3 { margin: 0 0 10px; font-size: 19px; line-height: 1.5; }
+    .offline-snapshot-link { display: inline-block; margin-bottom: 14px; color: var(--green-dark); overflow-wrap: anywhere; }
+    .offline-snapshot-content { line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
     .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr); gap: 18px; align-items: start; }
     .review-source { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
     .review-content { border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -111,6 +118,8 @@
     .capture-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
     .capture-form input, .capture-form select, .capture-form textarea { width: 100%; color: var(--ink); font-size: 15px; }
     .capture-form textarea { min-height: 95px; }
+    .capture-snapshot-option { display: flex !important; grid-template-columns: auto 1fr; align-items: center; gap: 8px !important; }
+    .capture-snapshot-option input { width: auto; }
     .bookmarklet-link { display: inline-flex; align-items: center; width: fit-content; border-radius: 8px; padding: 11px 15px; background: var(--green); color: white; font-weight: 700; text-decoration: none; cursor: grab; }
     .bookmarklet-link:hover { background: var(--green-dark); }
     .settings-instructions { margin: 14px 0 0; padding-left: 22px; color: var(--muted); line-height: 1.8; }
@@ -190,6 +199,7 @@
           <label class="sr-only" for="clipTags">标签</label>
           <input id="clipTags" name="tags" placeholder="标签，用逗号分隔">
           <label class="save-option"><input id="sendToInbox" name="send_to_inbox" type="checkbox" checked> 保存到收件箱</label>
+          <label class="save-option"><input id="saveSnapshotOnCreate" type="checkbox"> 保存时同时抓取网页正文快照</label>
           <button class="primary-button" type="submit">保存</button>
         </form>
       </section>
@@ -257,6 +267,7 @@
             <label for="captureTags">标签<input id="captureTags" name="tags" placeholder="用逗号分隔"></label>
             <label for="captureNotes">备注<textarea id="captureNotes" name="notes" rows="3"></textarea></label>
             <label for="captureCollection">收藏集<select id="captureCollection" name="collection_id"><option value="">保存到收件箱</option></select></label>
+            <label class="capture-snapshot-option"><input id="saveSnapshotOnCapture" type="checkbox"> 保存时同时抓取网页正文快照</label>
             <div><button class="primary-button" type="submit">保存剪藏</button></div>
           </form>
         </section>
@@ -286,6 +297,19 @@
         <button class="quiet-button" id="closeDialog" type="button">关闭</button>
       </div>
       <div class="dialog-body" id="detailBody"></div>
+      <section class="snapshot-section" id="snapshotSection" hidden aria-labelledby="snapshotHeading">
+        <div class="detail-label" id="snapshotHeading">网页正文快照</div>
+        <p class="snapshot-status" id="snapshotStatus" aria-live="polite">尚未保存正文快照。</p>
+        <div class="snapshot-actions">
+          <button class="quiet-button" id="saveSnapshot" type="button">抓取并保存网页正文</button>
+          <button class="quiet-button" id="toggleOfflineSnapshot" type="button" hidden>阅读离线正文</button>
+        </div>
+        <article class="offline-snapshot" id="offlineSnapshot" hidden>
+          <h3 id="offlineSnapshotTitle"></h3>
+          <a class="offline-snapshot-link" id="offlineSnapshotLink" target="_blank" rel="noopener noreferrer"></a>
+          <div class="offline-snapshot-content" id="offlineSnapshotContent"></div>
+        </article>
+      </section>
     </div>
   </dialog>
 
@@ -294,6 +318,7 @@
     const state = {
       collections: [], selectedCollection: null, tag: "", source: "", query: "",
       clips: [], inboxClips: [], inboxCount: 0,
+      activeClipId: null,
       isInbox: window.location.pathname === "/inbox",
       isQuickCapture: window.location.pathname === "/quick-capture",
       isSettings: new URLSearchParams(window.location.search).get("settings") === "1"
@@ -338,6 +363,40 @@
       const successNotice = document.querySelector("#successNotice");
       successNotice.textContent = message;
       successNotice.hidden = false;
+    }
+
+    function snapshotSummary(snapshot) {
+      return `已保存正文快照“${snapshot.title}”（${snapshot.content.length} 字）。`;
+    }
+
+    function setSnapshotView(snapshot) {
+      const offlineSnapshot = document.querySelector("#offlineSnapshot");
+      const toggle = document.querySelector("#toggleOfflineSnapshot");
+      const save = document.querySelector("#saveSnapshot");
+      if (!snapshot) {
+        document.querySelector("#snapshotStatus").textContent = "尚未保存正文快照。";
+        save.textContent = "抓取并保存网页正文";
+        toggle.hidden = true;
+        offlineSnapshot.hidden = true;
+        return;
+      }
+      document.querySelector("#snapshotStatus").textContent = `已保存 · ${snapshot.content.length} 字 · ${clipDate(snapshot.saved_at)}`;
+      document.querySelector("#offlineSnapshotTitle").textContent = snapshot.title;
+      const link = document.querySelector("#offlineSnapshotLink");
+      link.href = snapshot.source_url;
+      link.textContent = snapshot.source_url;
+      document.querySelector("#offlineSnapshotContent").textContent = snapshot.content;
+      save.textContent = "重新抓取正文快照";
+      toggle.hidden = false;
+      toggle.textContent = offlineSnapshot.hidden ? "阅读离线正文" : "收起离线正文";
+    }
+
+    async function loadClipSnapshot(clipId) {
+      const status = document.querySelector("#snapshotStatus");
+      status.textContent = "正在读取已保存的快照…";
+      const snapshot = await request(`/api/clips/${clipId}/snapshot`);
+      if (state.activeClipId !== clipId) return;
+      setSnapshotView(snapshot);
     }
 
     function parseTags(value) {
@@ -622,6 +681,7 @@
       const values = new FormData(form);
       const url = String(values.get("url") || "").trim();
       const content = String(values.get("content") || "").trim();
+      const saveSnapshot = document.querySelector("#saveSnapshotOnCreate").checked;
       try {
         const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
           url: url || null,
@@ -634,8 +694,19 @@
         if (state.selectedCollection !== null) {
           await request(`/api/collections/${state.selectedCollection}/clips/${clip.id}`, { method: "PUT" });
         }
+        let snapshotMessage = "";
+        if (saveSnapshot && url) {
+          try {
+            snapshotMessage = ` ${snapshotSummary(await request(`/api/clips/${clip.id}/snapshot`, { method: "POST" }))}`;
+          } catch (error) {
+            snapshotMessage = ` 网页剪藏已保存，但正文快照抓取失败：${error.message}`;
+          }
+        } else if (saveSnapshot) {
+          snapshotMessage = " 剪藏已保存；只有网页链接可以抓取正文快照。";
+        }
         form.reset();
         await refresh();
+        showSuccess(`剪藏已保存。${snapshotMessage}`);
       } catch (error) { showError(error); }
     });
 
@@ -687,24 +758,33 @@
       const content = String(values.get("content") || "").trim();
       const tags = parseTags(values.get("tags"));
       const notes = String(values.get("notes") || "").trim();
+      const saveSnapshot = document.querySelector("#saveSnapshotOnCapture").checked;
       const collectionValue = String(values.get("collection_id") || "");
       const collectionId = collectionValue ? Number(collectionValue) : null;
       const submit = form.querySelector('button[type="submit"]');
       submit.disabled = true;
       clearError();
       try {
-        await request("/api/clips", { method: "POST", body: JSON.stringify({
+        const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
           url, title, content, tags, notes, collection_id: collectionId,
           source_type: "web", send_to_inbox: true
         }) });
+        let snapshotMessage = "";
+        if (saveSnapshot) {
+          try {
+            snapshotMessage = ` ${snapshotSummary(await request(`/api/clips/${clip.id}/snapshot`, { method: "POST" }))}`;
+          } catch (error) {
+            snapshotMessage = ` 剪藏已保存，但正文快照抓取失败：${error.message}`;
+          }
+        }
         state.isQuickCapture = false;
         state.isSettings = false;
         state.isInbox = true;
         state.selectedCollection = null;
         history.replaceState({}, "", "/inbox");
-        showSuccess(collectionId === null
+        showSuccess((collectionId === null
           ? "已保存到收件箱。"
-          : `已保存到收件箱，并加入“${state.collections.find(item => item.id === collectionId)?.name || "收藏集"}”。`);
+          : `已保存到收件箱，并加入“${state.collections.find(item => item.id === collectionId)?.name || "收藏集"}”。`) + snapshotMessage);
         await refresh();
       } catch (error) {
         showError(error);
@@ -742,6 +822,7 @@
           await refresh();
         } else if (control.dataset.action === "open-clip") {
           const clip = await request(`/api/clips/${id}`);
+          state.activeClipId = id;
           document.querySelector("#detailTitle").textContent = clip.title || clip.url;
           const body = document.querySelector("#detailBody");
           body.replaceChildren();
@@ -757,9 +838,51 @@
           addRow("来源", clip.source_domain);
           addRow("标签", (clip.tags || []).join("、"));
           addRow("保存时间", clipDate(clip.created_at));
+          const snapshotSection = document.querySelector("#snapshotSection");
+          snapshotSection.hidden = !clip.url;
+          document.querySelector("#saveSnapshot").disabled = false;
+          document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
+          setSnapshotView(null);
           detailDialog.showModal();
+          if (clip.url) {
+            document.querySelector("#snapshotStatus").textContent = "正在读取已保存的快照…";
+            try {
+              await loadClipSnapshot(id);
+            } catch (error) {
+              if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
+            }
+          }
         }
       } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#saveSnapshot").addEventListener("click", async event => {
+      const clipId = state.activeClipId;
+      if (!clipId) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      document.querySelector("#snapshotStatus").textContent = "正在抓取并保存网页正文…";
+      try {
+        const snapshot = await request(`/api/clips/${clipId}/snapshot`, { method: "POST" });
+        if (state.activeClipId !== clipId) return;
+        setSnapshotView(snapshot);
+        const offlineSnapshot = document.querySelector("#offlineSnapshot");
+        offlineSnapshot.hidden = false;
+        document.querySelector("#toggleOfflineSnapshot").textContent = "收起离线正文";
+        document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "true");
+        showSuccess(snapshotSummary(snapshot));
+      } catch (error) {
+        if (state.activeClipId === clipId) document.querySelector("#snapshotStatus").textContent = `抓取正文快照失败：${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    document.querySelector("#toggleOfflineSnapshot").addEventListener("click", event => {
+      const offlineSnapshot = document.querySelector("#offlineSnapshot");
+      offlineSnapshot.hidden = !offlineSnapshot.hidden;
+      event.currentTarget.textContent = offlineSnapshot.hidden ? "阅读离线正文" : "收起离线正文";
+      event.currentTarget.setAttribute("aria-expanded", String(!offlineSnapshot.hidden));
     });
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
