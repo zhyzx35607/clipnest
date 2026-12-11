@@ -1149,10 +1149,12 @@ def topics_browser_smoke(
     collection_name: str,
     first_title: str,
     second_title: str,
+    image_title: str,
     first_url: str,
     second_url: str,
+    download_path: Path,
 ) -> None:
-    """在真实管理页创建主题、上移剪藏，并打开生成的分享链接。"""
+    """在真实管理页创建主题、调整顺序，并打开分享页与独立 HTML。"""
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("浏览器冒烟检查需要 Node.js 20 或更高版本")
@@ -1161,28 +1163,32 @@ def topics_browser_smoke(
     environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
         "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
     )
+    download_path.parent.mkdir(parents=True, exist_ok=True)
     browser_script = r"""
 const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
-const [baseUrl, collectionName, firstTitle, secondTitle, firstUrl, secondUrl] = process.argv.slice(1);
+const [baseUrl, collectionName, firstTitle, secondTitle, imageTitle, firstUrl, secondUrl, downloadPath, imageHex] = process.argv.slice(1);
 const title = '浏览器创建的主题阅读';
 const description = '先读浏览器剪藏，再读 SQLite 指南。';
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
-    const manage = await browser.newPage();
+    const context = await browser.newContext({ acceptDownloads: true });
+    const manage = await context.newPage();
     await manage.goto(`${baseUrl}/topics`);
     await manage.locator('#pageTitle').fill(title);
     await manage.locator('#description').fill(description);
     await manage.locator('#collection').selectOption({ label: collectionName });
     await manage.locator('.clip-option').filter({ hasText: firstTitle }).locator('input').check();
     await manage.locator('.clip-option').filter({ hasText: secondTitle }).locator('input').check();
+    await manage.locator('.clip-option').filter({ hasText: imageTitle }).locator('input').check();
 
     const orderedTitles = manage.locator('#orderedClips .ordered-title');
-    assert.deepEqual(await orderedTitles.allTextContents(), [firstTitle, secondTitle]);
+    assert.deepEqual(await orderedTitles.allTextContents(), [firstTitle, secondTitle, imageTitle]);
     await manage.getByRole('button', { name: `上移${secondTitle}` }).click();
-    const expectedTitles = [secondTitle, firstTitle];
+    const expectedTitles = [secondTitle, firstTitle, imageTitle];
     assert.deepEqual(await orderedTitles.allTextContents(), expectedTitles, '管理页应按上移后的顺序展示剪藏');
 
     await manage.locator('#savePage').click();
@@ -1190,7 +1196,7 @@ const description = '先读浏览器剪藏，再读 SQLite 指南。';
     const shareUrl = await manage.locator('#shareUrl').inputValue();
     assert.ok(shareUrl.startsWith(`${baseUrl}/read/`), '管理页应生成可打开的本地分享链接');
 
-    const reader = await browser.newPage();
+    const reader = await context.newPage();
     await reader.goto(shareUrl);
     await reader.waitForFunction(expected => document.querySelector('#title')?.textContent === expected, title);
     assert.equal(await reader.locator('#description').textContent(), description);
@@ -1198,7 +1204,28 @@ const description = '先读浏览器剪藏，再读 SQLite 指南。';
     for (const sourceUrl of [secondUrl, firstUrl]) {
       assert.ok(await reader.locator(`a[href="${sourceUrl}"]`).count(), `分享页应提供原文链接：${sourceUrl}`);
     }
-    console.log('真实浏览器主题页创建、排序与分享阅读检查通过');
+    const [download] = await Promise.all([
+      reader.waitForEvent('download'),
+      reader.locator('#exportCollectionHtml').click()
+    ]);
+    assert.equal(download.suggestedFilename(), `${title}.html`);
+    await download.saveAs(downloadPath);
+
+    const standalone = await context.newPage();
+    await standalone.goto(pathToFileURL(downloadPath).href);
+    assert.equal(await standalone.locator('h1').textContent(), title);
+    assert.equal(await standalone.locator('.description').textContent(), description);
+    const exportedArticles = standalone.locator('.reading-list article');
+    assert.deepEqual(await exportedArticles.locator('h2').allTextContents(), expectedTitles);
+    assert.ok((await exportedArticles.nth(0).textContent()).includes('浏览器实际选中的重点段落'));
+    assert.ok((await exportedArticles.nth(1).textContent()).includes('SQLite 持久化指南'));
+    const exportedImage = exportedArticles.nth(2).locator('img.clip-image');
+    assert.equal(await exportedImage.count(), 1, '独立 HTML 应包含图片剪藏');
+    const imageSource = await exportedImage.getAttribute('src');
+    assert.ok(imageSource.startsWith('data:image/png;base64,'), '图片应内嵌到独立 HTML');
+    assert.deepEqual(Buffer.from(imageSource.slice(imageSource.indexOf(',') + 1), 'base64'), Buffer.from(imageHex, 'hex'));
+    assert.equal(await exportedImage.evaluate(image => image.complete && image.naturalWidth === 1), true);
+    console.log('真实浏览器主题页创建、排序、分享阅读与独立 HTML 下载打开检查通过');
   } finally {
     await browser.close();
   }
@@ -1213,8 +1240,11 @@ const description = '先读浏览器剪藏，再读 SQLite 指南。';
             collection_name,
             first_title,
             second_title,
+            image_title,
             first_url,
             second_url,
+            str(download_path),
+            BUNDLE_SMOKE_IMAGE.hex(),
         ],
         cwd=ROOT,
         env=environment,
@@ -1224,6 +1254,177 @@ const description = '先读浏览器剪藏，再读 SQLite 指南。';
     )
     if result.returncode != 0:
         raise RuntimeError("主题页管理与分享浏览器冒烟检查失败")
+
+
+def collection_browser_smoke(base_url: str) -> None:
+    """在首页通过真实浏览器创建收藏集、整理剪藏并调整顺序。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("浏览器冒烟检查需要 Node.js 20 或更高版本")
+
+    collection_name = "浏览器合集整理流程"
+    fixture_titles = [
+        "列表加入的合集条目",
+        "详情加入后移出的条目",
+        "顺序调整验证条目",
+    ]
+    fixture_clips = [
+        request(
+            base_url,
+            "/api/clips",
+            "POST",
+            {
+                "title": title,
+                "content": f"用于验证{title}的文字剪藏。",
+                "source_type": "text",
+            },
+        )
+        for title in fixture_titles
+    ]
+
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, collectionName, fixturesJson] = process.argv.slice(1);
+const fixtures = JSON.parse(fixturesJson);
+const titles = fixtures.map(clip => clip.title);
+const ids = fixtures.map(clip => clip.id);
+
+async function waitForCollectionTitles(page, expectedTitles) {
+  await page.waitForFunction(expected => {
+    const titles = [...document.querySelectorAll('#clipList .clip-card .clip-title')]
+      .map(element => element.textContent);
+    return JSON.stringify(titles) === JSON.stringify(expected);
+  }, expectedTitles);
+}
+
+async function assertApiTitles(page, collectionId, expectedTitles) {
+  const response = await page.request.get(`${baseUrl}/api/clips?collection=${collectionId}`);
+  assert.equal(response.status(), 200);
+  const clips = await response.json();
+  assert.deepEqual(clips.map(clip => clip.title), expectedTitles);
+}
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(baseUrl);
+    await page.locator('#collectionName').fill(collectionName);
+    await page.locator('#collectionForm button[type="submit"]').click();
+
+    const collectionButton = page.locator('#collectionList button[data-action="select-collection"]')
+      .filter({ hasText: collectionName });
+    await collectionButton.waitFor();
+    const collectionId = Number(await collectionButton.getAttribute('data-id'));
+    await page.locator('#collectionList button[data-action="select-all"]').click();
+
+    const firstCard = page.locator('#clipList .clip-card').filter({ hasText: titles[0] });
+    await firstCard.locator(`select[data-clip="${ids[0]}"]`).selectOption(String(collectionId));
+    await firstCard.locator('button[data-action="add-clip"]').click();
+    await page.waitForFunction(async ({ collectionId, clipId }) => {
+      const response = await fetch(`/api/clips?collection=${collectionId}`);
+      const clips = await response.json();
+      return clips.some(clip => clip.id === clipId);
+    }, { collectionId, clipId: ids[0] });
+
+    const secondCard = page.locator('#clipList .clip-card').filter({ hasText: titles[1] });
+    await secondCard.locator('button[data-action="open-clip"]').click();
+    await page.waitForFunction(
+      expected => document.querySelector('#detailTitle')?.textContent === expected,
+      titles[1],
+    );
+    await page.locator('#detailCollectionSelect').selectOption(String(collectionId));
+    await page.locator('#addDetailClipToCollection').click();
+    const removeDetailButton = page.locator(
+      '#detailCollectionMemberships button[data-action="remove-detail-clip"]',
+    );
+    await removeDetailButton.waitFor();
+    assert.equal(await removeDetailButton.getAttribute('data-id'), String(ids[1]));
+    await removeDetailButton.click();
+    await page.locator('#detailCollectionMemberships').getByText('尚未加入收藏集').waitFor();
+    const clipsAfterRemoval = await page.request
+      .get(`${baseUrl}/api/clips?collection=${collectionId}`)
+      .then(response => response.json());
+    assert.deepEqual(clipsAfterRemoval.map(clip => clip.id), [ids[0]]);
+
+    const addedThird = await page.request.put(
+      `${baseUrl}/api/collections/${collectionId}/clips/${ids[2]}`,
+    );
+    assert.equal(addedThird.status(), 200);
+    await page.locator('#closeDialog').click();
+    await collectionButton.click();
+    await waitForCollectionTitles(page, [titles[0], titles[2]]);
+    await assertApiTitles(page, collectionId, [titles[0], titles[2]]);
+
+    const thirdCard = page.locator('#clipList .clip-card').filter({ hasText: titles[2] });
+    await thirdCard.locator('button[data-action="move-clip-up"]').click();
+    await waitForCollectionTitles(page, [titles[2], titles[0]]);
+    await assertApiTitles(page, collectionId, [titles[2], titles[0]]);
+
+    const movedThirdCard = page.locator('#clipList .clip-card').filter({ hasText: titles[2] });
+    await movedThirdCard.locator('button[data-action="move-clip-down"]').click();
+    await waitForCollectionTitles(page, [titles[0], titles[2]]);
+    await assertApiTitles(page, collectionId, [titles[0], titles[2]]);
+    console.log('收藏集创建、加入、移出与顺序调整浏览器检查通过');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    result = subprocess.run(
+        [
+            node,
+            "-e",
+            browser_script,
+            base_url,
+            collection_name,
+            json.dumps(fixture_clips, ensure_ascii=False),
+        ],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("收藏集整理浏览器冒烟检查失败")
+
+
+def add_topic_image_fixture(base_url: str, collection_id: int) -> str:
+    """通过真实图片接口创建并收藏一条独立 HTML 验证用剪藏。"""
+    upload = Request(
+        f"{base_url}/api/clips/images",
+        data=BUNDLE_SMOKE_IMAGE,
+        method="POST",
+        headers={
+            "Content-Type": "image/png",
+            "X-Filename": quote("主题图片.png"),
+            "X-Title": quote("主题图片示例"),
+        },
+    )
+    with urlopen(upload, timeout=15) as response:
+        clip = json.loads(response.read())
+    clip_title = "主题图片示例"
+    request(
+        base_url,
+        f"/api/clips/{clip['id']}",
+        "PATCH",
+        {"title": clip_title, "notes": "验证独立 HTML 内嵌图片。"},
+    )
+    request(
+        base_url,
+        f"/api/collections/{collection_id}/clips/{clip['id']}",
+        "PUT",
+    )
+    return clip_title
 
 
 def reader_browser_smoke(
@@ -1867,6 +2068,7 @@ def main() -> None:
 
                 # The browser check starts with an empty inbox and verifies its first save.
                 browser_smoke(base_url, collection["name"])
+                collection_browser_smoke(base_url)
                 captured_source_url = f"{base_url}/"
 
                 # Exercise template conversion and clipboard use in a real page,
@@ -2117,13 +2319,16 @@ def main() -> None:
                 else:
                     raise AssertionError("没有剪藏的主题页应被拒绝")
 
+                topic_image_title = add_topic_image_fixture(base_url, collection_id)
                 topics_browser_smoke(
                     base_url,
                     collection["name"],
                     "SQLite 持久化指南",
                     captured_clip["title"],
+                    topic_image_title,
                     fixture_url,
                     captured_source_url,
+                    Path(temporary_dir) / "主题独立 HTML.html",
                 )
 
                 shared = request(

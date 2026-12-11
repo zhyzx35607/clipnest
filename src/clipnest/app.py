@@ -51,6 +51,10 @@ class CollectionInput(BaseModel):
     name: str
 
 
+class CollectionOrderInput(BaseModel):
+    clip_ids: list[int]
+
+
 class HighlightInput(BaseModel):
     text: str
     annotation: str = ""
@@ -504,6 +508,14 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     ) -> Response:
         store.delete_collection(collection_id)
         return Response(status_code=204)
+
+    @app.put("/api/collections/{collection_id}/clips/order")
+    def reorder_collection_clips(
+        collection_id: int,
+        payload: CollectionOrderInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        return store.reorder_collection_clips(collection_id, payload.clip_ids)
 
     @app.put("/api/collections/{collection_id}/clips/{clip_id}")
     def add_clip_to_collection(

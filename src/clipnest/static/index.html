@@ -116,6 +116,8 @@
     .export-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
+    .detail-collection-controls, .detail-collection-memberships { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+    .detail-collection-controls select { min-width: min(240px, 100%); }
     .detail-url { color: var(--green-dark); }
     .image-text-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
     .image-preview { display: block; width: 100%; max-height: 420px; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; object-fit: contain; }
@@ -473,6 +475,15 @@
       </div>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
+      <section class="detail-row" id="detailCollectionsSection" aria-labelledby="detailCollectionsHeading">
+        <div class="detail-label" id="detailCollectionsHeading">收藏集</div>
+        <div class="detail-collection-controls">
+          <label class="sr-only" for="detailCollectionSelect">加入收藏集</label>
+          <select id="detailCollectionSelect"></select>
+          <button class="quiet-button" id="addDetailClipToCollection" type="button">加入收藏集</button>
+        </div>
+        <div class="detail-collection-memberships" id="detailCollectionMemberships"></div>
+      </section>
       <section class="image-text-section" id="imageTextSection" hidden aria-labelledby="imageTextHeading">
         <div class="detail-label" id="imageTextHeading">截图与识别文字</div>
         <p class="snapshot-status" id="imageTextStatus" aria-live="polite">图片保存在本地，识别在本机完成。</p>
@@ -668,6 +679,7 @@
       renderHighlightMessage(document.querySelector("#detailHighlights"), "正在读取摘录…");
       const clip = await request(`/api/clips/${id}`);
       if (state.activeClipId !== id) return;
+      renderDetailCollections(clip);
       document.querySelector("#detailTitle").textContent = clip.title || clip.url;
       document.querySelector("#exportClipEpub").href = `/api/clips/${id}/epub`;
       document.querySelector("#epubContentHint").hidden = Boolean(clip.content && clip.content.trim());
@@ -739,6 +751,38 @@
         } catch (error) {
           if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
         }
+      }
+    }
+
+    function renderDetailCollections(clip) {
+      const select = document.querySelector("#detailCollectionSelect");
+      const addButton = document.querySelector("#addDetailClipToCollection");
+      const memberships = document.querySelector("#detailCollectionMemberships");
+      const collectionIds = new Set(clip.collection_ids || []);
+      const available = state.collections.filter(collection => !collectionIds.has(collection.id));
+      select.replaceChildren();
+      if (available.length) {
+        for (const collection of available) select.add(new Option(collection.name, collection.id));
+        addButton.disabled = false;
+      } else {
+        select.add(new Option(state.collections.length ? "已加入全部收藏集" : "请先创建收藏集", ""));
+        addButton.disabled = true;
+      }
+      memberships.replaceChildren();
+      const joined = state.collections.filter(collection => collectionIds.has(collection.id));
+      if (!joined.length) {
+        const empty = document.createElement("span");
+        empty.className = "detail-label";
+        empty.textContent = "尚未加入收藏集";
+        memberships.append(empty);
+        return;
+      }
+      for (const collection of joined) {
+        const removeButton = button(`移出“${collection.name}”`, "quiet-button", "remove-detail-clip", {
+          "data-collection": collection.id,
+          "data-id": clip.id
+        });
+        memberships.append(removeButton);
       }
     }
 
@@ -1496,6 +1540,10 @@
           tools.append(button("加入对比", "quiet-button", "compare-clip", { "data-id": clip.id }));
         }
         if (state.selectedCollection !== null) {
+          tools.append(
+            button("上移", "quiet-button", "move-clip-up", { "data-id": clip.id }),
+            button("下移", "quiet-button", "move-clip-down", { "data-id": clip.id })
+          );
           tools.append(button("移出收藏集", "quiet-button", "remove-clip", {
             "data-collection": state.selectedCollection, "data-id": clip.id
           }));
@@ -1942,9 +1990,47 @@
         } else if (control.dataset.action === "remove-clip") {
           await request(`/api/collections/${control.dataset.collection}/clips/${id}`, { method: "DELETE" });
           await refresh();
+        } else if (control.dataset.action === "move-clip-up" || control.dataset.action === "move-clip-down") {
+          const collectionId = state.selectedCollection;
+          const orderedClips = await request(`/api/clips?collection=${collectionId}`);
+          const clipIds = orderedClips.map(clip => clip.id);
+          const index = clipIds.indexOf(id);
+          const nextIndex = index + (control.dataset.action === "move-clip-up" ? -1 : 1);
+          if (index !== -1 && nextIndex >= 0 && nextIndex < clipIds.length) {
+            [clipIds[index], clipIds[nextIndex]] = [clipIds[nextIndex], clipIds[index]];
+            await request(`/api/collections/${collectionId}/clips/order`, {
+              method: "PUT",
+              body: JSON.stringify({ clip_ids: clipIds })
+            });
+            await refresh();
+          }
         } else if (control.dataset.action === "open-clip") {
           await openClip(id);
         }
+      } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#addDetailClipToCollection").addEventListener("click", async () => {
+      const collectionId = document.querySelector("#detailCollectionSelect").value;
+      const clipId = state.activeClipId;
+      if (!collectionId || !clipId) return;
+      try {
+        await request(`/api/collections/${collectionId}/clips/${clipId}`, { method: "PUT" });
+        await refresh();
+        await openClip(clipId);
+        showSuccess("已加入收藏集。");
+      } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#detailCollectionMemberships").addEventListener("click", async event => {
+      const control = event.target.closest("button[data-action='remove-detail-clip']");
+      if (!control) return;
+      const clipId = Number(control.dataset.id);
+      try {
+        await request(`/api/collections/${control.dataset.collection}/clips/${clipId}`, { method: "DELETE" });
+        await refresh();
+        await openClip(clipId);
+        showSuccess("已移出收藏集。");
       } catch (error) { showError(error); }
     });
 

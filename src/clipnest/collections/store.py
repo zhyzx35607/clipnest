@@ -98,8 +98,13 @@ class CollectionStore:
             )
             if normalized_collection_id is not None:
                 self._connection.execute(
-                    "INSERT INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
-                    (normalized_collection_id, clip_id),
+                    "INSERT INTO clip_collections "
+                    "(collection_id, clip_id, position) VALUES (?, ?, ?)",
+                    (
+                        normalized_collection_id,
+                        clip_id,
+                        self._next_collection_position(normalized_collection_id),
+                    ),
                 )
                 self._connection.execute(
                     "UPDATE collections SET updated_at = ? WHERE id = ?",
@@ -151,8 +156,13 @@ class CollectionStore:
             )
             if normalized_collection_id is not None:
                 self._connection.execute(
-                    "INSERT INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
-                    (normalized_collection_id, clip_id),
+                    "INSERT INTO clip_collections "
+                    "(collection_id, clip_id, position) VALUES (?, ?, ?)",
+                    (
+                        normalized_collection_id,
+                        clip_id,
+                        self._next_collection_position(normalized_collection_id),
+                    ),
                 )
                 self._connection.execute(
                     "UPDATE collections SET updated_at = ? WHERE id = ?",
@@ -224,8 +234,13 @@ class CollectionStore:
             )
             if normalized_collection_id is not None:
                 cursor = self._connection.execute(
-                    "INSERT OR IGNORE INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
-                    (normalized_collection_id, normalized_id),
+                    "INSERT OR IGNORE INTO clip_collections "
+                    "(collection_id, clip_id, position) VALUES (?, ?, ?)",
+                    (
+                        normalized_collection_id,
+                        normalized_id,
+                        self._next_collection_position(normalized_collection_id),
+                    ),
                 )
                 if cursor.rowcount:
                     self._connection.execute(
@@ -334,9 +349,17 @@ class CollectionStore:
             parameters.extend([search_pattern] * 6)
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        if collection_id is not None:
+            order_clause = (
+                "ORDER BY (SELECT cc.position FROM clip_collections cc "
+                "WHERE cc.collection_id = ? AND cc.clip_id = clips.id), clips.id"
+            )
+            parameters.append(collection_id)
+        else:
+            order_clause = "ORDER BY created_at DESC, id DESC"
         with self._lock:
             rows = self._connection.execute(
-                f"SELECT clips.* FROM clips {where_clause} ORDER BY created_at DESC, id DESC",
+                f"SELECT clips.* FROM clips {where_clause} {order_clause}",
                 parameters,
             ).fetchall()
             return [self._clip_dict(row) for row in rows]
@@ -471,6 +494,16 @@ class CollectionStore:
             ).fetchall()
             return [self._collection_dict(row) for row in rows]
 
+    def get_collection(self, collection_id: int | str) -> dict[str, object]:
+        """Return a collection and its clips in the saved reading order."""
+        normalized_id = self._normalize_id(collection_id)
+        with self._lock:
+            collection = self._get_collection(normalized_id)
+            clips = self.list_clips(collection_id=normalized_id)
+            collection["clips"] = clips
+            collection["clip_count"] = len(clips)
+            return collection
+
     def rename_collection(self, collection_id: int | str, name: str) -> dict[str, object]:
         normalized_id = self._normalize_id(collection_id)
         normalized_name = self._normalize_name(name)
@@ -498,14 +531,55 @@ class CollectionStore:
             self._require_collection(normalized_collection_id)
             self._require_clip(normalized_clip_id)
             cursor = self._connection.execute(
-                "INSERT OR IGNORE INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
-                (normalized_collection_id, normalized_clip_id),
+                "INSERT OR IGNORE INTO clip_collections "
+                "(collection_id, clip_id, position) VALUES (?, ?, ?)",
+                (
+                    normalized_collection_id,
+                    normalized_clip_id,
+                    self._next_collection_position(normalized_collection_id),
+                ),
             )
             if cursor.rowcount:
                 self._connection.execute(
                     "UPDATE collections SET updated_at = ? WHERE id = ?",
                     (self._now(), normalized_collection_id),
                 )
+            return self._get_collection(normalized_collection_id)
+
+    def reorder_collection_clips(
+        self,
+        collection_id: int | str,
+        clip_ids: list[int | str] | tuple[int | str, ...],
+    ) -> dict[str, object]:
+        """Set the complete reading order for the clips currently in a collection."""
+        normalized_collection_id = self._normalize_id(collection_id)
+        if not isinstance(clip_ids, (list, tuple)):
+            raise ValueError("剪藏顺序必须是编号列表")
+        normalized_clip_ids = [self._normalize_id(clip_id) for clip_id in clip_ids]
+        if len(set(normalized_clip_ids)) != len(normalized_clip_ids):
+            raise ValueError("剪藏顺序不能包含重复编号")
+
+        with self._lock, self._connection:
+            self._require_collection(normalized_collection_id)
+            rows = self._connection.execute(
+                "SELECT clip_id FROM clip_collections WHERE collection_id = ?",
+                (normalized_collection_id,),
+            ).fetchall()
+            existing_clip_ids = {row["clip_id"] for row in rows}
+            if set(normalized_clip_ids) != existing_clip_ids:
+                raise ValueError("剪藏顺序必须包含收藏集中的全部内容")
+            self._connection.executemany(
+                "UPDATE clip_collections SET position = ? "
+                "WHERE collection_id = ? AND clip_id = ?",
+                (
+                    (position, normalized_collection_id, clip_id)
+                    for position, clip_id in enumerate(normalized_clip_ids)
+                ),
+            )
+            self._connection.execute(
+                "UPDATE collections SET updated_at = ? WHERE id = ?",
+                (self._now(), normalized_collection_id),
+            )
             return self._get_collection(normalized_collection_id)
 
     def remove_clip(self, collection_id: int | str, clip_id: int | str) -> dict[str, object]:
@@ -769,6 +843,7 @@ class CollectionStore:
                 CREATE TABLE IF NOT EXISTS clip_collections (
                     collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
                     clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (collection_id, clip_id)
                 );
                 CREATE INDEX IF NOT EXISTS clip_collections_clip_idx ON clip_collections(clip_id);
@@ -832,6 +907,33 @@ class CollectionStore:
                     )
             self._connection.execute(
                 "UPDATE clips SET updated_at = created_at WHERE updated_at IS NULL"
+            )
+            collection_columns = {
+                row["name"]
+                for row in self._connection.execute("PRAGMA table_info(clip_collections)").fetchall()
+            }
+            if "position" not in collection_columns:
+                self._connection.execute(
+                    "ALTER TABLE clip_collections ADD COLUMN position INTEGER NOT NULL DEFAULT 0"
+                )
+                collection_rows = self._connection.execute(
+                    "SELECT clip_collections.collection_id, clip_collections.clip_id "
+                    "FROM clip_collections JOIN clips ON clips.id = clip_collections.clip_id "
+                    "ORDER BY clip_collections.collection_id, clips.created_at DESC, clips.id DESC"
+                ).fetchall()
+                positions: dict[int, int] = {}
+                for row in collection_rows:
+                    collection_id = row["collection_id"]
+                    position = positions.get(collection_id, 0)
+                    self._connection.execute(
+                        "UPDATE clip_collections SET position = ? "
+                        "WHERE collection_id = ? AND clip_id = ?",
+                        (position, collection_id, row["clip_id"]),
+                    )
+                    positions[collection_id] = position + 1
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS clip_collections_order_idx "
+                "ON clip_collections(collection_id, position, clip_id)"
             )
 
     def _get_clip(self, clip_id: int) -> dict[str, object]:
@@ -925,6 +1027,14 @@ class CollectionStore:
             "SELECT 1 FROM collections WHERE id = ?", (collection_id,)
         ).fetchone() is None:
             raise LookupError("找不到收藏集")
+
+    def _next_collection_position(self, collection_id: int) -> int:
+        row = self._connection.execute(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM clip_collections "
+            "WHERE collection_id = ?",
+            (collection_id,),
+        ).fetchone()
+        return int(row[0])
 
     def _require_clip(self, clip_id: int) -> None:
         if self._connection.execute("SELECT 1 FROM clips WHERE id = ?", (clip_id,)).fetchone() is None:
