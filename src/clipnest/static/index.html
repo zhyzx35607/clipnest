@@ -77,10 +77,18 @@
     .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
     .results-heading h2 { margin: 0; font-size: 18px; }
     .results-actions { display: flex; align-items: center; gap: 10px; }
+    .bulk-export-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .bulk-export-options { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .bulk-export-options label, .clip-select { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+    .bulk-export-options input, .clip-select input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
+    .bulk-export-status { color: var(--muted); font-size: 13px; }
+    .clip-select { align-self: start; padding-top: 3px; }
+    .template-select { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
+    .template-select input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
     .download-link { text-decoration: none; white-space: nowrap; }
     .result-count { color: var(--muted); font-size: 13px; }
     .clip-list { display: grid; gap: 11px; }
-    .clip-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 18px 19px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .clip-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 18px 19px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
     .clip-title { border: 0; padding: 0; background: transparent; color: var(--ink); text-align: left; font-size: 16px; font-weight: 700; line-height: 1.45; }
     .clip-title:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
     .clip-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; color: var(--muted); font-size: 12px; }
@@ -100,6 +108,12 @@
     .dialog-head { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
     .dialog-head h2 { margin: 0; font-size: 22px; line-height: 1.4; }
     .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
+    .export-preview { margin: 16px 0 0; padding: 14px 17px; border: 1px solid var(--line); border-radius: 9px; background: #f8faf8; }
+    .export-preview li { padding: 3px 0; overflow-wrap: anywhere; }
+    .export-format { display: grid; gap: 7px; margin-top: 17px; color: var(--muted); font-size: 13px; }
+    .export-format select { width: 100%; color: var(--ink); font-size: 15px; }
+    .export-file-name { margin: 12px 0 0; overflow-wrap: anywhere; }
+    .export-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
     .detail-url { color: var(--green-dark); }
@@ -127,7 +141,7 @@
     .highlight-jump:hover { text-decoration: underline; text-underline-offset: 3px; }
     .highlight-empty { margin: 0; color: var(--muted); font-size: 13px; }
     .template-list { display: grid; gap: 11px; }
-    .template-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .template-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
     .template-card h3 { margin: 0; font-size: 16px; }
     .template-card p { margin: 6px 0 0; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .template-actions, .template-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -185,9 +199,12 @@
       .save-grid { grid-template-columns: 1fr; }
       .save-grid .url-field, .save-grid .content-field, .save-grid textarea, .save-grid .save-option { grid-column: auto; }
       .clip-card { grid-template-columns: 1fr; }
+      .clip-card { grid-template-columns: auto minmax(0, 1fr); }
+      .clip-card > .clip-tools { grid-column: 2; }
       .clip-tools { justify-content: start; flex-wrap: wrap; }
       .review-layout { grid-template-columns: 1fr; }
-      .template-card { grid-template-columns: 1fr; }
+      .template-card { grid-template-columns: auto minmax(0, 1fr); }
+      .template-card > .template-actions { grid-column: 2; }
       .image-upload-form, .image-text-fields { grid-template-columns: 1fr; }
     }
   </style>
@@ -276,6 +293,16 @@
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
         </div>
       </div>
+      <section class="section bulk-export-bar" aria-label="批量导出">
+        <div class="bulk-export-options">
+          <label for="selectAllVisible"><input id="selectAllVisible" type="checkbox">全选当前结果</label>
+          <span class="bulk-export-status" id="bulkExportStatus" aria-live="polite">已选 0 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。</span>
+        </div>
+        <div class="bulk-export-options">
+          <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
+          <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
+        </div>
+      </section>
       <section class="section" id="collectionHighlightsSection" hidden aria-labelledby="collectionHighlightsHeading">
         <div class="results-heading" style="margin: 0 0 12px">
           <h2 id="collectionHighlightsHeading">主题摘录</h2>
@@ -297,6 +324,16 @@
             <input class="search-field" id="templateQuery" name="q" placeholder="搜索模板名称或正文">
             <button class="primary-button" type="submit">搜索模板</button>
           </form>
+        </section>
+        <section class="section bulk-export-bar" aria-label="模板批量导出">
+          <div class="bulk-export-options">
+            <label for="selectAllTemplates"><input id="selectAllTemplates" type="checkbox">全选当前结果</label>
+            <span class="bulk-export-status" id="templateExportStatus" aria-live="polite">已选 0 个模板。更换搜索后已选模板会保留。</span>
+          </div>
+          <div class="bulk-export-options">
+            <button class="quiet-button" id="clearTemplateExportSelection" type="button" disabled>清空已选</button>
+            <button class="primary-button" id="previewTemplateBundleExport" type="button" disabled>预览导出</button>
+          </div>
         </section>
         <div id="templateList" class="template-list" aria-live="polite"><div class="loading">正在载入模板…</div></div>
       </section>
@@ -439,11 +476,36 @@
     </form>
   </dialog>
 
+  <dialog id="bundleExportDialog" aria-labelledby="bundleExportTitle">
+    <div class="dialog-content">
+      <div class="dialog-head">
+        <h2 id="bundleExportTitle">预览批量导出</h2>
+        <button class="quiet-button" id="closeBundleExport" type="button" aria-label="关闭导出预览">关闭</button>
+      </div>
+      <p id="bundleExportCount" class="dialog-body"></p>
+      <ol id="bundleExportItems" class="export-preview"></ol>
+      <label class="export-format" for="bundleExportFormat">导出格式
+        <select id="bundleExportFormat">
+          <option value="markdown">Markdown（.md）</option>
+          <option value="json">JSON（.json）</option>
+          <option value="zip">压缩包（.zip，含原图和索引）</option>
+        </select>
+      </label>
+      <p class="export-file-name">将下载：<strong id="bundleExportFilename"></strong></p>
+      <div class="export-dialog-actions">
+        <button class="quiet-button" id="cancelBundleExport" type="button">返回列表</button>
+        <button class="primary-button" id="downloadBundleExport" type="button">下载所选内容</button>
+      </div>
+    </div>
+  </dialog>
+
   <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
       collections: [], selectedCollection: null, tag: "", source: "", query: "",
-      clips: [], inboxClips: [], inboxCount: 0,
+      clips: [], inboxClips: [], inboxCount: 0, templates: [],
+      selectedClipIds: new Set(),
+      selectedTemplateIds: new Set(),
       activeClipId: null,
       isInbox: window.location.pathname === "/inbox",
       isQuickCapture: window.location.pathname === "/quick-capture",
@@ -455,6 +517,9 @@
     const notice = document.querySelector("#notice");
     const detailDialog = document.querySelector("#detailDialog");
     const templateDialog = document.querySelector("#templateDialog");
+    const bundleExportDialog = document.querySelector("#bundleExportDialog");
+    let bundlePreviewPayload = null;
+    let bundlePreviewRequestId = 0;
     const homeView = document.querySelector("#homeView");
     const inboxView = document.querySelector("#inboxView");
     const quickCaptureView = document.querySelector("#quickCaptureView");
@@ -697,17 +762,27 @@
       const params = new URLSearchParams();
       if (query) params.set("q", query);
       const templates = await request(`/api/templates${params.size ? `?${params}` : ""}`);
+      state.templates = templates;
       container.replaceChildren();
       if (!templates.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
         empty.textContent = query ? "没有找到匹配的模板。" : "还没有填空模板。可以新建模板，或从已有文字剪藏转换。";
         container.append(empty);
+        updateTemplateExportControls();
         return;
       }
       for (const template of templates) {
         const card = document.createElement("article");
         card.className = "template-card";
+        const selectLabel = document.createElement("label");
+        selectLabel.className = "template-select";
+        const select = document.createElement("input");
+        select.type = "checkbox";
+        select.dataset.templateId = template.id;
+        select.setAttribute("aria-label", `选择“${template.name}”用于导出`);
+        select.checked = state.selectedTemplateIds.has(template.id);
+        selectLabel.append(select, "选择导出");
         const summary = document.createElement("div");
         const title = document.createElement("h3");
         title.textContent = template.name;
@@ -717,9 +792,10 @@
         const actions = document.createElement("div");
         actions.className = "template-actions";
         actions.append(button("打开并填写", "primary-button", "open-template", { "data-id": template.id }));
-        card.append(summary, actions);
+        card.append(selectLabel, summary, actions);
         container.append(card);
       }
+      updateTemplateExportControls();
     }
 
     async function saveTemplateRecord() {
@@ -943,6 +1019,104 @@
       document.querySelector("#sourceOptions").replaceChildren(...sources.map(value => {
         const option = document.createElement("option"); option.value = value; return option;
       }));
+    }
+
+    function selectedClips() {
+      return (state.allClips || []).filter(clip => state.selectedClipIds.has(clip.id));
+    }
+
+    function updateBulkExportControls() {
+      const selectedCount = state.selectedClipIds.size;
+      document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
+      document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
+      document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
+
+      const visibleIds = state.clips.map(clip => clip.id);
+      const visibleSelected = visibleIds.filter(id => state.selectedClipIds.has(id)).length;
+      const selectAll = document.querySelector("#selectAllVisible");
+      selectAll.checked = visibleIds.length > 0 && visibleSelected === visibleIds.length;
+      selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleIds.length;
+      selectAll.disabled = visibleIds.length === 0;
+    }
+
+    function bundleExportFilename(format) {
+      const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const extension = format === "markdown" ? "md" : format;
+      return `ClipNest_收藏导出_${date}.${extension}`;
+    }
+
+    function renderBundleExportPreview() {
+      const clips = selectedClips();
+      document.querySelector("#bundleExportCount").textContent = `共选择 ${clips.length} 条剪藏。列表将按保存时间倒序导出。`;
+      const list = document.querySelector("#bundleExportItems");
+      list.replaceChildren();
+      const previewClips = clips.slice(0, 12);
+      for (const clip of previewClips) {
+        const item = document.createElement("li");
+        item.textContent = clip.title || clip.url || "未命名剪藏";
+        list.append(item);
+      }
+      if (clips.length > previewClips.length) {
+        const remaining = document.createElement("li");
+        remaining.textContent = `其余 ${clips.length - previewClips.length} 条剪藏`;
+        list.append(remaining);
+      }
+      updateBundleExportFilename();
+      bundleExportDialog.showModal();
+    }
+
+    function updateBundleExportFilename() {
+      const format = document.querySelector("#bundleExportFormat").value;
+      document.querySelector("#bundleExportFilename").textContent = bundleExportFilename(format);
+    }
+
+    async function downloadBundleExport() {
+      const clipIds = [...state.selectedClipIds];
+      if (!clipIds.length) return;
+      const format = document.querySelector("#bundleExportFormat").value;
+      const downloadButton = document.querySelector("#downloadBundleExport");
+      downloadButton.disabled = true;
+      downloadButton.textContent = "正在生成文件…";
+      clearError();
+      try {
+        const response = await fetch("/api/bundle-export/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clip_ids: clipIds, format })
+        });
+        if (!response.ok) {
+          let message = `导出失败（${response.status}）`;
+          try {
+            const body = await response.json();
+            if (body.detail) message = typeof body.detail === "string" ? body.detail : message;
+          } catch {}
+          throw new Error(message);
+        }
+        const content = await response.blob();
+        const disposition = response.headers.get("Content-Disposition") || "";
+        const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+        const plainName = disposition.match(/filename="?([^";]+)"?/i);
+        let filename = bundleExportFilename(format);
+        try {
+          if (encodedName) filename = decodeURIComponent(encodedName[1]);
+          else if (plainName) filename = plainName[1];
+        } catch {}
+        const objectUrl = URL.createObjectURL(content);
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(objectUrl);
+        state.selectedClipIds.clear();
+        renderClips();
+        bundleExportDialog.close();
+        showSuccess(`已下载 ${filename}。`);
+      } catch (error) {
+        showError(error);
+      } finally {
+        downloadButton.disabled = false;
+        downloadButton.textContent = "下载所选内容";
+      }
     }
 
     function clipDate(value) {

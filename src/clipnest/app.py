@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from clipnest.browser_capture.routes import router as browser_capture_router
+from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
 from clipnest.epub_export.router import create_router as create_epub_router
 from clipnest.image_text import ImageTextError, recognize_image
@@ -83,6 +84,12 @@ class ImageTextInput(BaseModel):
     corrected_ocr_text: str
 
 
+class BundleExportInput(BaseModel):
+    clip_ids: list[int] = Field(default_factory=list)
+    template_ids: list[int] = Field(default_factory=list)
+    format: str = "markdown"
+
+
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
     app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
@@ -115,6 +122,37 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             template_store = SnippetTemplateStore(store.database_path)
             request.app.state.snippet_template_store = template_store
         return template_store
+
+    @app.post("/api/bundle-export/preview")
+    def preview_bundle_export(
+        payload: BundleExportInput,
+        store: CollectionStore = Depends(get_store),
+        templates: SnippetTemplateStore = Depends(get_template_store),
+    ) -> dict:
+        exporter = BundleExportService(store, templates)
+        return exporter.preview(
+            payload.clip_ids, payload.format, template_ids=payload.template_ids
+        )
+
+    @app.post("/api/bundle-export/download")
+    def download_bundle_export(
+        payload: BundleExportInput,
+        store: CollectionStore = Depends(get_store),
+        templates: SnippetTemplateStore = Depends(get_template_store),
+    ) -> Response:
+        export_file = BundleExportService(store, templates).export(
+            payload.clip_ids, payload.format, template_ids=payload.template_ids
+        )
+        return Response(
+            content=export_file.content,
+            media_type=export_file.media_type,
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    f"{quote(export_file.filename)}"
+                )
+            },
+        )
 
     @app.exception_handler(ValueError)
     async def invalid_input_handler(_: Request, exc: ValueError) -> JSONResponse:

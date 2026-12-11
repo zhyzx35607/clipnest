@@ -1,0 +1,286 @@
+"""Render selected ClipNest items as Markdown, JSON, or a ZIP archive."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import zipfile
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import PurePosixPath
+from typing import Sequence
+
+from clipnest.collections import CollectionStore
+from clipnest.snippet_templates import SnippetTemplateStore
+
+
+@dataclass(frozen=True)
+class ExportFile:
+    content: bytes
+    filename: str
+    media_type: str
+
+
+class BundleExportService:
+    """Build compact export previews and downloadable files from SQLite data."""
+
+    def __init__(
+        self,
+        store: CollectionStore,
+        template_store: SnippetTemplateStore | None = None,
+    ) -> None:
+        self.store = store
+        self.template_store = template_store
+
+    def preview(
+        self,
+        clip_ids: Sequence[int | str],
+        export_format: str = "markdown",
+        template_ids: Sequence[int | str] = (),
+    ) -> dict[str, object]:
+        normalized_format = self._normalize_format(export_format)
+        items = self._selected_items(clip_ids, template_ids)
+        filenames = self._archive_filenames(items)
+        suffix = {"markdown": ".md", "json": ".json", "zip": ".zip"}[
+            normalized_format
+        ]
+        return {
+            "count": len(items),
+            "filename": f"收藏导出{suffix}",
+            "format": normalized_format,
+            "items": [
+                {
+                    "id": item["id"],
+                    "kind": item["kind"],
+                    "title": item["title"],
+                    "tags": item["tags"],
+                    "created_at": item["created_at"],
+                    "source": item["source"],
+                    "archive_filename": filenames.get(item["key"]),
+                }
+                for item in items
+            ],
+        }
+
+    def export(
+        self,
+        clip_ids: Sequence[int | str],
+        export_format: str,
+        template_ids: Sequence[int | str] = (),
+    ) -> ExportFile:
+        normalized_format = self._normalize_format(export_format)
+        items = self._selected_items(clip_ids, template_ids)
+        if not items:
+            raise ValueError("请至少选择一条收藏内容")
+
+        if normalized_format == "markdown":
+            return ExportFile(
+                self._markdown(items, self._archive_filenames(items)).encode("utf-8"),
+                "收藏导出.md",
+                "text/markdown; charset=utf-8",
+            )
+        if normalized_format == "json":
+            return ExportFile(
+                self._json(items, self._archive_filenames(items)).encode("utf-8"),
+                "收藏导出.json",
+                "application/json; charset=utf-8",
+            )
+        return ExportFile(
+            self._zip(items), "收藏导出.zip", "application/zip"
+        )
+
+    def _selected_items(
+        self,
+        clip_ids: Sequence[int | str],
+        template_ids: Sequence[int | str],
+    ) -> list[dict[str, object]]:
+        clips = [self.store.get_clip(clip_id) for clip_id in self._unique_ids(clip_ids)]
+        templates = []
+        if template_ids:
+            if self.template_store is None:
+                raise ValueError("当前未启用模板导出")
+            templates = [
+                self.template_store.get_template(template_id)
+                for template_id in self._unique_ids(template_ids)
+            ]
+
+        items = [self._clip_item(clip) for clip in clips]
+        items.extend(self._template_item(template) for template in templates)
+        return items
+
+    def _clip_item(self, clip: dict[str, object]) -> dict[str, object]:
+        source_type = str(clip["source_type"])
+        kind = {"image": "图片", "text": "文字", "web": "网页", "link": "链接"}.get(
+            source_type, "收藏"
+        )
+        image = self.store.get_clip_image(clip["id"]) if source_type == "image" else None
+        return {
+            "key": f"clip-{clip['id']}",
+            "id": clip["id"],
+            "kind": kind,
+            "title": str(clip["title"]),
+            "tags": list(clip["tags"]),
+            "created_at": str(clip["created_at"]),
+            "source": str(clip["url"] or clip["source_domain"] or "未记录来源"),
+            "url": str(clip["url"]),
+            "content": str(clip["content"]),
+            "notes": str(clip["notes"]),
+            "raw_ocr_text": str(clip["raw_ocr_text"]),
+            "corrected_ocr_text": str(clip["corrected_ocr_text"]),
+            "image": image,
+        }
+
+    def _template_item(self, template: dict[str, object]) -> dict[str, object]:
+        source = "未记录来源"
+        source_clip_id = template["source_clip_id"]
+        if source_clip_id is not None:
+            try:
+                source_clip = self.store.get_clip(source_clip_id)
+            except LookupError:
+                source = f"来源剪藏 #{source_clip_id}"
+            else:
+                source = str(source_clip["url"] or source_clip["title"])
+        return {
+            "key": f"template-{template['id']}",
+            "id": template["id"],
+            "kind": "模板",
+            "title": str(template["name"]),
+            "tags": [],
+            "created_at": str(template["created_at"]),
+            "source": source,
+            "url": "",
+            "content": str(template["body"]),
+            "notes": "",
+            "raw_ocr_text": "",
+            "corrected_ocr_text": "",
+            "image": None,
+        }
+
+    def _zip(self, items: list[dict[str, object]]) -> bytes:
+        filenames = self._archive_filenames(items)
+        output = BytesIO()
+        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("索引.md", self._markdown(items, filenames))
+            archive.writestr("索引.json", self._json(items, filenames))
+            for item in items:
+                image = item["image"]
+                filename = filenames.get(item["key"])
+                if image is not None and filename:
+                    archive.writestr(filename, image["image_data"])
+        return output.getvalue()
+
+    @staticmethod
+    def _json(items: list[dict[str, object]], filenames: dict[str, str]) -> str:
+        records = []
+        for item in items:
+            image = item["image"]
+            records.append(
+                {
+                    "id": item["id"],
+                    "类型": item["kind"],
+                    "标题": item["title"],
+                    "标签": item["tags"],
+                    "创建时间": item["created_at"],
+                    "来源": item["source"],
+                    "链接": item["url"],
+                    "正文": item["content"],
+                    "备注": item["notes"],
+                    "图片文字": item["corrected_ocr_text"] or item["raw_ocr_text"],
+                    "原图文件": filenames.get(item["key"]),
+                    "图片类型": image["mime_type"] if image is not None else None,
+                }
+            )
+        return json.dumps({"收藏内容": records}, ensure_ascii=False, indent=2) + "\n"
+
+    @staticmethod
+    def _markdown(items: list[dict[str, object]], filenames: dict[str, str]) -> str:
+        sections = ["# 收藏内容导出", "", f"共 {len(items)} 条内容", ""]
+        for number, item in enumerate(items, 1):
+            title = str(item["title"]).replace("\n", " ").strip() or "未命名收藏"
+            sections.extend(
+                [
+                    f"## {number}. {title}",
+                    "",
+                    f"- 类型：{item['kind']}",
+                    f"- 标签：{'、'.join(item['tags']) if item['tags'] else '无'}",
+                    f"- 创建时间：{item['created_at']}",
+                    f"- 来源：{item['source']}",
+                ]
+            )
+            if item["url"]:
+                sections.append(f"- 原始链接：{item['url']}")
+            image_filename = filenames.get(item["key"])
+            if image_filename:
+                sections.extend(["", f"原图文件：`{image_filename}`（完整原图请下载 ZIP 包）"])
+            if item["content"]:
+                sections.extend(["", "### 正文", "", str(item["content"])])
+            if item["notes"]:
+                sections.extend(["", "### 备注", "", str(item["notes"])])
+            image_text = item["corrected_ocr_text"] or item["raw_ocr_text"]
+            if image_text:
+                sections.extend(["", "### 图片文字", "", str(image_text)])
+            sections.append("")
+        return "\n".join(sections).rstrip() + "\n"
+
+    @staticmethod
+    def _archive_filenames(items: list[dict[str, object]]) -> dict[str, str]:
+        filenames = {}
+        for item in items:
+            image = item["image"]
+            if image is None:
+                continue
+            original_name = PurePosixPath(str(image["filename"]).replace("\\", "/")).name
+            extension = PurePosixPath(original_name).suffix
+            if (
+                not extension
+                or len(extension) > 12
+                or not re.fullmatch(r"\.[\w-]+", extension)
+            ):
+                extension = mimetypes.guess_extension(str(image["mime_type"])) or ".img"
+            original_extension = PurePosixPath(original_name).suffix
+            base = (
+                original_name[: -len(original_extension)]
+                if original_extension
+                else original_name
+            )
+            safe_base = BundleExportService._safe_filename(base) or f"图片-{item['id']}"
+            filenames[item["key"]] = f"图片/{item['id']}-{safe_base}{extension}"
+        return filenames
+
+    @staticmethod
+    def _safe_filename(value: str) -> str:
+        return re.sub(r"[\x00-\x1f\x7f/\\:*?\"<>|]", "_", value).strip(" .")[:100]
+
+    @staticmethod
+    def _normalize_format(export_format: str) -> str:
+        aliases = {
+            "md": "markdown",
+            "markdown": "markdown",
+            "json": "json",
+            "zip": "zip",
+        }
+        try:
+            return aliases[export_format.lower()]
+        except (AttributeError, KeyError) as exc:
+            raise ValueError("导出格式必须是 Markdown、JSON 或 ZIP") from exc
+
+    @staticmethod
+    def _unique_ids(values: Sequence[int | str]) -> list[int | str]:
+        if isinstance(values, (str, bytes)):
+            raise ValueError("编号列表格式无效")
+        result = []
+        seen = set()
+        for value in values:
+            if isinstance(value, bool):
+                raise ValueError("编号必须是正整数")
+            try:
+                normalized = int(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("编号必须是正整数") from exc
+            if normalized < 1:
+                raise ValueError("编号必须是正整数")
+            if normalized not in seen:
+                result.append(normalized)
+                seen.add(normalized)
+        return result

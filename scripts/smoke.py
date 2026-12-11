@@ -18,13 +18,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, unquote, urlencode
 from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BROWSER_SMOKE_TIMEOUT = 90
 EXTENSION_SMOKE_TIMEOUT = 180
+BUNDLE_SMOKE_IMAGE = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02"
+    "0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082"
+)
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -1229,6 +1233,106 @@ const [baseUrl, collectionName, downloadPath, clipId, emptyClipId, emptyCollecti
     print("真实收藏集与剪藏 EPUB 下载、目录、快照正文、来源链接和空内容提示检查通过")
 
 
+def create_bundle_export_fixtures(base_url: str, source_url: str) -> tuple[list[int], int]:
+    """通过真实接口保存文字、链接、原图与关联模板。"""
+    text_clip = request(
+        base_url,
+        "/api/clips",
+        "POST",
+        {
+            "title": "批量验证文字",
+            "content": "确认全部重要资料已选中，再导出供离线阅读。",
+            "url": source_url,
+            "source_type": "text",
+            "tags": ["导出实跑", "中文"],
+        },
+    )
+    link_clip = request(
+        base_url,
+        "/api/clips",
+        "POST",
+        {
+            "title": "批量验证链接",
+            "url": "https://example.org/export-guide",
+            "source_type": "link",
+            "tags": ["导出实跑"],
+        },
+    )
+    upload = Request(
+        f"{base_url}/api/clips/images",
+        data=BUNDLE_SMOKE_IMAGE,
+        method="POST",
+        headers={
+            "Content-Type": "image/png",
+            "X-Filename": quote("重要资料?.png"),
+            "X-Title": quote("批量验证图片"),
+        },
+    )
+    with urlopen(upload, timeout=15) as response:
+        image_clip = json.loads(response.read())
+    request(
+        base_url,
+        f"/api/clips/{image_clip['id']}",
+        "PATCH",
+        {"title": "批量验证图片", "tags": ["导出实跑"], "notes": "保留完整原图。"},
+    )
+    template = request(
+        base_url,
+        "/api/templates",
+        "POST",
+        {"name": "批量验证模板", "body": "{{主题}}的资料已整理。", "source_clip_id": text_clip["id"]},
+    )
+    return [text_clip["id"], link_clip["id"], image_clip["id"]], template["id"]
+
+
+def bundle_export_smoke(
+    base_url: str, directory: Path, clip_ids: list[int], template_id: int
+) -> None:
+    """筛选真实收藏并下载文件，解压后核对中文索引与原图字节。"""
+    query = urlencode({"tag": "导出实跑", "q": "批量验证"})
+    selected = request(base_url, f"/api/clips?{query}")
+    assert {clip["id"] for clip in selected} == set(clip_ids)
+    assert len(request(base_url, f"/api/clips?{urlencode({'tag': '中文', 'q': '批量验证'})}")) == 1
+    payload = {"clip_ids": [clip["id"] for clip in selected], "template_ids": [template_id]}
+    directory.mkdir()
+    for export_format in ("markdown", "json", "zip"):
+        payload["format"] = export_format
+        preview = request(base_url, "/api/bundle-export/preview", "POST", payload)
+        assert preview["count"] == 4
+        assert {item["kind"] for item in preview["items"]} == {"文字", "图片", "链接", "模板"}
+        download = Request(
+            f"{base_url}/api/bundle-export/download",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urlopen(download, timeout=15) as response:
+            filename = unquote(response.headers["Content-Disposition"].partition("filename*=UTF-8''")[2])
+            assert filename == preview["filename"]
+            destination = directory / filename
+            destination.write_bytes(response.read())
+        if export_format == "markdown":
+            markdown = destination.read_text(encoding="utf-8")
+            for value in ("批量验证文字", "批量验证图片", "批量验证链接", "批量验证模板", "确认全部重要资料已选中", "{{主题}}", "https://example.org/export-guide", "标签：", "创建时间：", "来源："):
+                assert value in markdown
+        elif export_format == "json":
+            records = json.loads(destination.read_text(encoding="utf-8"))["收藏内容"]
+            assert len(records) == 4
+            assert {record["标题"] for record in records} == {item["title"] for item in preview["items"]}
+        else:
+            image_filename = next(item["archive_filename"] for item in preview["items"] if item["kind"] == "图片")
+            assert image_filename.endswith("-重要资料_.png")
+            with zipfile.ZipFile(destination) as archive:
+                assert archive.testzip() is None
+                assert set(archive.namelist()) == {"索引.md", "索引.json", image_filename}
+                archive.extractall(directory / "解压")
+            assert (directory / "解压" / image_filename).read_bytes() == BUNDLE_SMOKE_IMAGE
+            index = (directory / "解压" / "索引.md").read_text(encoding="utf-8")
+            assert "批量验证模板" in index
+            assert "https://example.org/export-guide" in index
+    print("标签和搜索筛选、数量与文件名预览、Markdown/JSON/ZIP 下载及中文文件解压检查通过")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
@@ -1305,8 +1409,23 @@ def main() -> None:
                     and clip["collection_id"] == template_collection["id"]
                     for clip in saved_template_results
                 ), "生成文字应保存为可搜索且加入收藏集的剪藏"
+                bundle_clip_ids, bundle_template_id = create_bundle_export_fixtures(
+                    base_url, fixture_url
+                )
+                bundle_export_smoke(
+                    base_url,
+                    Path(temporary_dir) / "首次导出",
+                    bundle_clip_ids,
+                    bundle_template_id,
+                )
                 stop_server(server)
                 server, base_url = start_server(database_path)
+                bundle_export_smoke(
+                    base_url,
+                    Path(temporary_dir) / "重启导出",
+                    bundle_clip_ids,
+                    bundle_template_id,
+                )
                 snippet_template_reopen_browser_smoke(base_url, "项目发布通知")
 
                 browser_capture_results = request(
