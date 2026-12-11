@@ -228,6 +228,108 @@ class CollectionStore:
         with self._lock:
             return self._get_clip(normalized_id)
 
+    def create_highlight(
+        self,
+        clip_id: int | str,
+        selected_text: str,
+        annotation: str = "",
+        start_offset: int | None = None,
+        end_offset: int | None = None,
+        prefix: str = "",
+        suffix: str = "",
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        if not isinstance(selected_text, str) or not selected_text.strip():
+            raise ValueError("高亮内容不能为空")
+        if not isinstance(annotation, str):
+            raise ValueError("批注必须是字符串")
+        if not isinstance(prefix, str) or not isinstance(suffix, str):
+            raise ValueError("摘录上下文必须是字符串")
+        if (start_offset is None) != (end_offset is None):
+            raise ValueError("摘录位置必须同时提供起止偏移")
+        if start_offset is not None and (
+            isinstance(start_offset, bool)
+            or isinstance(end_offset, bool)
+            or not isinstance(start_offset, int)
+            or not isinstance(end_offset, int)
+            or start_offset < 0
+            or end_offset <= start_offset
+        ):
+            raise ValueError("摘录位置无效")
+
+        now = self._now()
+        with self._lock, self._connection:
+            self._require_clip(normalized_id)
+            cursor = self._connection.execute(
+                "INSERT INTO reading_highlights "
+                "(clip_id, selected_text, annotation, start_offset, end_offset, "
+                "prefix, suffix, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    normalized_id,
+                    selected_text,
+                    annotation.strip(),
+                    start_offset,
+                    end_offset,
+                    prefix,
+                    suffix,
+                    now,
+                    now,
+                ),
+            )
+            self._connection.execute(
+                "UPDATE clips SET updated_at = ? WHERE id = ?", (now, normalized_id)
+            )
+            return self._get_highlight(cursor.lastrowid)
+
+    def list_highlights(self, clip_id: int | str) -> list[dict[str, object]]:
+        normalized_id = self._normalize_id(clip_id)
+        with self._lock:
+            self._require_clip(normalized_id)
+            rows = self._connection.execute(
+                "SELECT * FROM reading_highlights WHERE clip_id = ? "
+                "ORDER BY CASE WHEN start_offset IS NULL THEN 1 ELSE 0 END, "
+                "start_offset, id",
+                (normalized_id,),
+            ).fetchall()
+            return [self._highlight_dict(row) for row in rows]
+
+    def list_collection_highlights(
+        self, collection_id: int | str
+    ) -> list[dict[str, object]]:
+        normalized_id = self._normalize_id(collection_id)
+        with self._lock:
+            self._require_collection(normalized_id)
+            rows = self._connection.execute(
+                "SELECT reading_highlights.*, clips.title AS clip_title, "
+                "clips.url AS clip_url "
+                "FROM reading_highlights "
+                "JOIN clips ON clips.id = reading_highlights.clip_id "
+                "JOIN clip_collections ON clip_collections.clip_id = clips.id "
+                "WHERE clip_collections.collection_id = ? "
+                "ORDER BY clips.title COLLATE NOCASE, "
+                "CASE WHEN reading_highlights.start_offset IS NULL THEN 1 ELSE 0 END, "
+                "reading_highlights.start_offset, reading_highlights.id",
+                (normalized_id,),
+            ).fetchall()
+            return [self._highlight_dict(row) for row in rows]
+
+    def delete_highlight(self, clip_id: int | str, highlight_id: int | str) -> None:
+        normalized_clip_id = self._normalize_id(clip_id)
+        normalized_highlight_id = self._normalize_id(highlight_id)
+        with self._lock, self._connection:
+            self._require_clip(normalized_clip_id)
+            cursor = self._connection.execute(
+                "DELETE FROM reading_highlights WHERE id = ? AND clip_id = ?",
+                (normalized_highlight_id, normalized_clip_id),
+            )
+            if not cursor.rowcount:
+                raise LookupError("找不到这条高亮")
+            self._connection.execute(
+                "UPDATE clips SET updated_at = ? WHERE id = ?",
+                (self._now(), normalized_clip_id),
+            )
+
     def create_collection(self, name: str) -> dict[str, object]:
         normalized_name = self._normalize_name(name)
         now = self._now()
@@ -562,6 +664,24 @@ class CollectionStore:
                 );
                 CREATE INDEX IF NOT EXISTS shared_collection_clips_clip_idx
                     ON shared_collection_clips(clip_id);
+
+                CREATE TABLE IF NOT EXISTS reading_highlights (
+                    id INTEGER PRIMARY KEY,
+                    clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+                    selected_text TEXT NOT NULL,
+                    annotation TEXT NOT NULL DEFAULT '',
+                    start_offset INTEGER,
+                    end_offset INTEGER,
+                    prefix TEXT NOT NULL DEFAULT '',
+                    suffix TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    CHECK ((start_offset IS NULL AND end_offset IS NULL) OR
+                           (start_offset IS NOT NULL AND end_offset IS NOT NULL AND
+                            start_offset >= 0 AND end_offset > start_offset))
+                );
+                CREATE INDEX IF NOT EXISTS reading_highlights_clip_position_idx
+                    ON reading_highlights(clip_id, start_offset, id);
                 """
             )
             columns = {
@@ -590,6 +710,34 @@ class CollectionStore:
         if row is None:
             raise LookupError("找不到剪藏")
         return self._clip_dict(row)
+
+    def _get_highlight(self, highlight_id: int) -> dict[str, object]:
+        row = self._connection.execute(
+            "SELECT * FROM reading_highlights WHERE id = ?", (highlight_id,)
+        ).fetchone()
+        if row is None:
+            raise LookupError("找不到这条高亮")
+        return self._highlight_dict(row)
+
+    @staticmethod
+    def _highlight_dict(row: sqlite3.Row) -> dict[str, object]:
+        highlight = {
+            "id": row["id"],
+            "clip_id": row["clip_id"],
+            "text": row["selected_text"],
+            "annotation": row["annotation"],
+            "start_offset": row["start_offset"],
+            "end_offset": row["end_offset"],
+            "prefix": row["prefix"],
+            "suffix": row["suffix"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+        if "clip_title" in row.keys():
+            highlight["clip_title"] = row["clip_title"]
+        if "clip_url" in row.keys():
+            highlight["clip_url"] = row["clip_url"]
+        return highlight
 
     def _clip_dict(self, row: sqlite3.Row) -> dict[str, object]:
         tags = self._connection.execute(

@@ -25,6 +25,10 @@
     h2 { margin:0 0 11px; font-size:23px; line-height:1.4; letter-spacing:-.02em; }
     .summary { margin:0; color:#4c5954; white-space:pre-wrap; overflow-wrap:anywhere; }
     .summary.empty-summary { color:var(--muted); font-style:italic; }
+    .highlights { display:grid; gap:8px; margin:18px 0 0; padding:16px 18px; border-radius:9px; background:#f6f8f3; }
+    .highlights h3 { margin:0; color:var(--muted); font:650 13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    .highlight-link { width:fit-content; color:var(--green-dark); font-size:15px; text-decoration:none; }
+    .highlight-link:hover { text-decoration:underline; text-underline-offset:3px; }
     .original { display:inline-flex; gap:6px; align-items:center; margin-top:16px; font:650 14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; text-decoration:none; }
     .original:hover { text-decoration:underline; text-underline-offset:3px; }
     .local { display:inline-block; margin-top:16px; padding:3px 8px; border-radius:99px; color:var(--muted); background:#f0f2ed; font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
@@ -82,6 +86,18 @@
           const summary = document.createElement("p"); summary.className = "summary";
           if (summaryText === "暂无摘要") summary.classList.add("empty-summary");
           summary.textContent = summaryText; article.append(summary);
+          const highlights = Array.isArray(clip.highlights) ? clip.highlights : [];
+          if (highlights.length) {
+            const section = document.createElement("section"); section.className = "highlights";
+            const highlightsHeading = document.createElement("h3"); highlightsHeading.textContent = `摘录 · ${highlights.length} 条`; section.append(highlightsHeading);
+            for (const highlight of highlights) {
+              const link = document.createElement("a"); link.className = "highlight-link";
+              link.href = `/clips/${encodeURIComponent(clip.id)}/read?highlight=${encodeURIComponent(highlight.id)}`;
+              link.textContent = `“${highlight.text || ""}”`;
+              section.append(link);
+            }
+            article.append(section);
+          }
           const url = safeHttpUrl(clip.url);
           if (url) {
             const link = document.createElement("a"); link.className = "original"; link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "阅读原文 ↗"; article.append(link);

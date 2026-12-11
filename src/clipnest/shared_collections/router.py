@@ -89,8 +89,15 @@ def create_router(get_store: Callable[..., CollectionStore]) -> APIRouter:
             "description": page["description"],
             "clips": [
                 {
-                    key: clip[key]
-                    for key in ("title", "content", "url", "source_type")
+                    "id": clip["id"],
+                    **{
+                        key: clip[key]
+                        for key in ("title", "content", "url", "source_type")
+                    },
+                    "highlights": [
+                        {"id": item["id"], "text": item["text"]}
+                        for item in store.list_highlights(clip["id"])
+                    ],
                 }
                 for clip in page["clips"]
             ],

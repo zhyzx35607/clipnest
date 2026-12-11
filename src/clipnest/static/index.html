@@ -103,6 +103,15 @@
     .offline-snapshot h3 { margin: 0 0 10px; font-size: 19px; line-height: 1.5; }
     .offline-snapshot-link { display: inline-block; margin-bottom: 14px; color: var(--green-dark); overflow-wrap: anywhere; }
     .offline-snapshot-content { line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .highlight-summary-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .highlight-list { display: grid; gap: 10px; }
+    .highlight-card { padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfa; }
+    .highlight-clip { margin: 0 0 7px; color: var(--muted); font-size: 13px; font-weight: 650; }
+    .highlight-quote { margin: 0; padding-left: 12px; border-left: 3px solid #d9bd55; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .highlight-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .highlight-jump { display: inline-block; margin-top: 9px; color: var(--green-dark); font-size: 13px; font-weight: 650; text-decoration: none; }
+    .highlight-jump:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .highlight-empty { margin: 0; color: var(--muted); font-size: 13px; }
     .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr); gap: 18px; align-items: start; }
     .review-source { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
     .review-content { border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -224,6 +233,13 @@
         <h2>剪藏</h2>
         <span class="result-count" id="resultCount"></span>
       </div>
+      <section class="section" id="collectionHighlightsSection" hidden aria-labelledby="collectionHighlightsHeading">
+        <div class="results-heading" style="margin: 0 0 12px">
+          <h2 id="collectionHighlightsHeading">主题摘录</h2>
+          <span class="result-count" id="collectionHighlightCount"></span>
+        </div>
+        <div class="highlight-list" id="collectionHighlights" aria-live="polite"></div>
+      </section>
       <div id="clipList" class="clip-list" aria-live="polite"><div class="loading">正在载入剪藏…</div></div>
       </div>
 
@@ -297,12 +313,17 @@
         <button class="quiet-button" id="closeDialog" type="button">关闭</button>
       </div>
       <div class="dialog-body" id="detailBody"></div>
+      <section class="highlight-summary-section" aria-labelledby="detailHighlightsHeading">
+        <div class="detail-label" id="detailHighlightsHeading">划线摘录</div>
+        <div class="highlight-list" id="detailHighlights" aria-live="polite"><p class="highlight-empty">正在读取摘录…</p></div>
+      </section>
       <section class="snapshot-section" id="snapshotSection" hidden aria-labelledby="snapshotHeading">
         <div class="detail-label" id="snapshotHeading">网页正文快照</div>
         <p class="snapshot-status" id="snapshotStatus" aria-live="polite">尚未保存正文快照。</p>
         <div class="snapshot-actions">
           <button class="quiet-button" id="saveSnapshot" type="button">抓取并保存网页正文</button>
           <button class="quiet-button" id="toggleOfflineSnapshot" type="button" hidden>阅读离线正文</button>
+          <button class="quiet-button" id="openHighlightReader" type="button" hidden>在阅读页划重点</button>
         </div>
         <article class="offline-snapshot" id="offlineSnapshot" hidden>
           <h3 id="offlineSnapshotTitle"></h3>
@@ -372,11 +393,13 @@
     function setSnapshotView(snapshot) {
       const offlineSnapshot = document.querySelector("#offlineSnapshot");
       const toggle = document.querySelector("#toggleOfflineSnapshot");
+      const reader = document.querySelector("#openHighlightReader");
       const save = document.querySelector("#saveSnapshot");
       if (!snapshot) {
         document.querySelector("#snapshotStatus").textContent = "尚未保存正文快照。";
         save.textContent = "抓取并保存网页正文";
         toggle.hidden = true;
+        reader.hidden = true;
         offlineSnapshot.hidden = true;
         return;
       }
@@ -388,6 +411,7 @@
       document.querySelector("#offlineSnapshotContent").textContent = snapshot.content;
       save.textContent = "重新抓取正文快照";
       toggle.hidden = false;
+      reader.hidden = false;
       toggle.textContent = offlineSnapshot.hidden ? "阅读离线正文" : "收起离线正文";
     }
 
@@ -400,8 +424,10 @@
     }
 
     async function openClip(id) {
-      const clip = await request(`/api/clips/${id}`);
       state.activeClipId = id;
+      renderHighlightMessage(document.querySelector("#detailHighlights"), "正在读取摘录…");
+      const clip = await request(`/api/clips/${id}`);
+      if (state.activeClipId !== id) return;
       document.querySelector("#detailTitle").textContent = clip.title || clip.url;
       const body = document.querySelector("#detailBody");
       body.replaceChildren();
@@ -424,6 +450,12 @@
       document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
       setSnapshotView(null);
       detailDialog.showModal();
+      try {
+        const highlights = await request(`/api/clips/${id}/highlights`);
+        if (state.activeClipId === id) renderHighlightSummary(document.querySelector("#detailHighlights"), highlights);
+      } catch (error) {
+        if (state.activeClipId === id) renderHighlightMessage(document.querySelector("#detailHighlights"), `读取摘录失败：${error.message}`);
+      }
       if (clip.url) {
         document.querySelector("#snapshotStatus").textContent = "正在读取已保存的快照…";
         try {
@@ -587,6 +619,66 @@
       return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("zh-CN");
     }
 
+    function renderHighlightMessage(container, message) {
+      const empty = document.createElement("p");
+      empty.className = "highlight-empty";
+      empty.textContent = message;
+      container.replaceChildren(empty);
+    }
+
+    function renderHighlightSummary(container, highlights, includeClipTitle = false) {
+      container.replaceChildren();
+      if (!highlights.length) {
+        renderHighlightMessage(container, "还没有摘录。打开离线正文并选中文字即可划重点。");
+        return;
+      }
+      for (const highlight of highlights) {
+        const card = document.createElement("article");
+        card.className = "highlight-card";
+        if (includeClipTitle) {
+          const clip = document.createElement("p");
+          clip.className = "highlight-clip";
+          clip.textContent = highlight.clip_title || highlight.clip_url || "未命名剪藏";
+          card.append(clip);
+        }
+        const quote = document.createElement("p");
+        quote.className = "highlight-quote";
+        quote.textContent = highlight.text;
+        card.append(quote);
+        if (highlight.annotation) {
+          const note = document.createElement("p");
+          note.className = "highlight-note";
+          note.textContent = highlight.annotation;
+          card.append(note);
+        }
+        const jump = document.createElement("a");
+        jump.className = "highlight-jump";
+        jump.href = `/clips/${highlight.clip_id}/read?highlight=${highlight.id}`;
+        jump.textContent = "跳转到正文位置";
+        card.append(jump);
+        container.append(card);
+      }
+    }
+
+    async function loadCollectionHighlights() {
+      const section = document.querySelector("#collectionHighlightsSection");
+      const list = document.querySelector("#collectionHighlights");
+      const collectionId = state.selectedCollection;
+      section.hidden = state.isInbox || state.isQuickCapture || state.isSettings || collectionId === null;
+      if (section.hidden) return;
+      renderHighlightMessage(list, "正在读取主题摘录…");
+      try {
+        const highlights = await request(`/api/collections/${collectionId}/highlights`);
+        if (state.selectedCollection !== collectionId) return;
+        document.querySelector("#collectionHighlightCount").textContent = `${highlights.length} 条`;
+        renderHighlightSummary(list, highlights, true);
+      } catch (error) {
+        if (state.selectedCollection !== collectionId) return;
+        document.querySelector("#collectionHighlightCount").textContent = "";
+        renderHighlightMessage(list, `读取主题摘录失败：${error.message}`);
+      }
+    }
+
     function renderClips() {
       clipList.replaceChildren();
       document.querySelector("#resultCount").textContent = `${state.clips.length} 条`;
@@ -662,6 +754,7 @@
         renderFacets();
         renderClips();
         renderReview();
+        await loadCollectionHighlights();
       } catch (error) {
         clipList.replaceChildren();
         showError(error);
@@ -888,6 +981,10 @@
       offlineSnapshot.hidden = !offlineSnapshot.hidden;
       event.currentTarget.textContent = offlineSnapshot.hidden ? "阅读离线正文" : "收起离线正文";
       event.currentTarget.setAttribute("aria-expanded", String(!offlineSnapshot.hidden));
+    });
+
+    document.querySelector("#openHighlightReader").addEventListener("click", () => {
+      if (state.activeClipId) window.location.assign(`/clips/${state.activeClipId}/read`);
     });
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());

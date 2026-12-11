@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>离线阅读 · ClipNest</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2c25;
+      --muted: #6c7a72;
+      --line: #dce5de;
+      --paper: #f5f7f3;
+      --green: #246348;
+      --green-dark: #194b36;
+      font-family: Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      font-synthesis: none;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; margin: 0; }
+    button, textarea { font: inherit; }
+    button { cursor: pointer; }
+    [hidden] { display: none !important; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px max(22px, calc((100vw - 980px) / 2)); border-bottom: 1px solid var(--line); background: #fff; }
+    .brand, .top-link { color: var(--green-dark); font-weight: 700; text-decoration: none; }
+    .brand { color: var(--ink); }
+    .top-link { font-size: 14px; }
+    main { width: min(760px, calc(100% - 32px)); margin: 55px auto 90px; }
+    .eyebrow { margin: 0 0 12px; color: var(--green); font-size: 12px; font-weight: 750; letter-spacing: .1em; }
+    h1 { margin: 0; font-size: clamp(30px, 6vw, 44px); line-height: 1.25; letter-spacing: -.04em; overflow-wrap: anywhere; }
+    .reader-meta { margin: 14px 0 29px; color: var(--muted); font-size: 14px; }
+    .reader-meta a { color: var(--green-dark); overflow-wrap: anywhere; }
+    .reader-card { padding: clamp(20px, 5vw, 38px); border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 14px 40px #20372908; }
+    .reader-content { color: #28372f; font: 19px/1.9 Georgia, "Noto Serif SC", serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+    mark.highlight-mark { padding: 0 .07em; border-radius: 3px; color: inherit; background: #f8e8a5; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+    mark.highlight-mark.flash { outline: 2px solid #bc8923; outline-offset: 2px; }
+    .selection-toolbar { position: fixed; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 13px; border: 1px solid #cbd9cf; border-radius: 10px; background: #fff; box-shadow: 0 7px 24px #19352226; font-size: 13px; }
+    .selection-toolbar button, .primary-button { min-height: 38px; padding: 0 13px; border: 0; border-radius: 7px; background: var(--green); color: #fff; font-weight: 700; }
+    .selection-toolbar button:hover, .primary-button:hover { background: var(--green-dark); }
+    .composer { display: grid; gap: 11px; margin: 0 0 22px; padding: 17px; border: 1px solid #cbd9cf; border-radius: 11px; background: #f7faf7; }
+    .composer blockquote { margin: 0; padding-left: 12px; border-left: 3px solid #b9d1c0; color: #43564a; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .composer label { color: var(--muted); font-size: 13px; font-weight: 650; }
+    .composer textarea { width: 100%; min-height: 78px; padding: 10px 11px; border: 1px solid #cbd6ce; border-radius: 8px; background: #fff; color: var(--ink); resize: vertical; }
+    .composer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .quiet-button, .delete-button { min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink); font-weight: 650; }
+    .delete-button { color: #9b4239; border-color: #ecd3cf; }
+    .highlights { margin-top: 28px; }
+    .highlights h2 { margin: 0 0 12px; font-size: 17px; }
+    .highlight-list { display: grid; gap: 10px; }
+    .highlight-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; align-items: start; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    .excerpt-link { display: block; padding: 0; border: 0; background: transparent; color: var(--green-dark); text-align: left; font: 600 15px/1.6 Georgia, "Noto Serif SC", serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .annotation { grid-column: 1; margin: -3px 0 0; color: #526158; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .delete-button { grid-column: 2; grid-row: 1 / span 2; font-size: 13px; }
+    .status { min-height: 1.5em; margin: 13px 0 0; color: var(--muted); font-size: 13px; }
+    .status.error { color: #9b4239; }
+    .empty { padding: 15px; border: 1px dashed #cad8ce; border-radius: 9px; color: var(--muted); font-size: 14px; }
+    @media (max-width: 560px) {
+      main { margin-top: 37px; }
+      .reader-content { font-size: 17px; }
+      .highlight-item { grid-template-columns: minmax(0, 1fr); }
+      .annotation, .delete-button { grid-column: 1; grid-row: auto; }
+      .delete-button { justify-self: start; }
+      .selection-toolbar { max-width: calc(100vw - 20px); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" id="homeLink" href="/">ClipNest</a>
+    <a class="top-link" id="detailLink" href="/">返回剪藏详情</a>
+  </header>
+  <main>
+    <p class="eyebrow">离线阅读</p>
+    <h1 id="title">正在打开剪藏…</h1>
+    <p class="reader-meta" id="meta"></p>
+    <section class="reader-card" aria-label="离线文章正文">
+      <div class="selection-toolbar" id="selectionToolbar" hidden>
+        <span id="selectionLength"></span>
+        <button id="startHighlight" type="button">添加摘录</button>
+      </div>
+      <form class="composer" id="composer" hidden>
+        <blockquote id="selectedText"></blockquote>
+        <label for="annotation">批注（可选）</label>
+        <textarea id="annotation" maxlength="1000" placeholder="写下一句简短想法"></textarea>
+        <div class="composer-actions">
+          <button class="primary-button" id="saveHighlight" type="submit">保存摘录</button>
+          <button class="quiet-button" id="cancelHighlight" type="button">取消</button>
+        </div>
+      </form>
+      <article class="reader-content" id="articleText" aria-label="可选择文字并添加摘录"></article>
+      <p class="status" id="status" role="status" aria-live="polite">正在读取正文…</p>
+      <section class="highlights" aria-labelledby="highlightsHeading">
+        <h2 id="highlightsHeading">本篇摘录 <span id="highlightCount">（0）</span></h2>
+        <div class="highlight-list" id="highlightList"></div>
+      </section>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const clipId = Number(location.pathname.replace(/\/+$/, "").split("/").pop());
+      const title = document.querySelector("#title");
+      const meta = document.querySelector("#meta");
+      const articleText = document.querySelector("#articleText");
+      const toolbar = document.querySelector("#selectionToolbar");
+      const selectionLength = document.querySelector("#selectionLength");
+      const composer = document.querySelector("#composer");
+      const selectedText = document.querySelector("#selectedText");
+      const annotation = document.querySelector("#annotation");
+      const status = document.querySelector("#status");
+      const highlightList = document.querySelector("#highlightList");
+      const highlightCount = document.querySelector("#highlightCount");
+      const detailLink = document.querySelector("#detailLink");
+      const state = { content: "", hasSnapshot: false, highlights: [], pending: null };
+
+      async function request(path, options = {}) {
+        const response = await fetch(path, {
+          ...options,
+          headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+        });
+        if (!response.ok) {
+          let message = `请求失败（${response.status}）`;
+          try {
+            const body = await response.json();
+            if (body.detail) message = typeof body.detail === "string" ? body.detail : message;
+          } catch {}
+          throw new Error(message);
+        }
+        return response.status === 204 ? null : response.json();
+      }
+
+      function codePoints(value) { return Array.from(value); }
+
+      function positionHighlight(highlight, characters) {
+        const text = String(highlight.text || "");
+        const excerpt = codePoints(text);
+        let start = Number(highlight.start_offset);
+        let end = Number(highlight.end_offset);
+        if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end - start === excerpt.length && characters.slice(start, end).join("") === text) {
+          return { ...highlight, displayStart: start, displayEnd: end };
+        }
+        if (!excerpt.length) return { ...highlight, displayStart: -1, displayEnd: -1 };
+        let bestStart = -1;
+        let bestScore = -1;
+        const prefix = codePoints(String(highlight.prefix || ""));
+        const suffix = codePoints(String(highlight.suffix || ""));
+        for (let candidate = 0; candidate <= characters.length - excerpt.length; candidate++) {
+          if (characters.slice(candidate, candidate + excerpt.length).join("") !== text) continue;
+          const before = characters.slice(Math.max(0, candidate - prefix.length), candidate).join("");
+          const after = characters.slice(candidate + excerpt.length, candidate + excerpt.length + suffix.length).join("");
+          const score = (prefix.length && before === prefix.join("") ? 1 : 0) + (suffix.length && after === suffix.join("") ? 1 : 0);
+          if (score > bestScore) { bestStart = candidate; bestScore = score; }
+        }
+        return { ...highlight, displayStart: bestStart, displayEnd: bestStart < 0 ? -1 : bestStart + excerpt.length };
+      }
+
+      function renderArticle() {
+        if (!state.hasSnapshot) {
+          articleText.textContent = "这篇剪藏还没有保存网页正文快照。请返回剪藏详情抓取正文后再阅读。";
+          return;
+        }
+        const characters = codePoints(state.content);
+        const positioned = state.highlights
+          .map(highlight => positionHighlight(highlight, characters))
+          .filter(highlight => highlight.displayStart >= 0 && highlight.displayEnd <= characters.length)
+          .sort((left, right) => left.displayStart - right.displayStart || left.displayEnd - right.displayEnd);
+        const boundaries = new Set([0, characters.length]);
+        for (const highlight of positioned) {
+          boundaries.add(highlight.displayStart);
+          boundaries.add(highlight.displayEnd);
+        }
+        const points = [...boundaries].sort((left, right) => left - right);
+        const fragment = document.createDocumentFragment();
+        for (let index = 0; index < points.length - 1; index++) {
+          const start = points[index];
+          const end = points[index + 1];
+          if (start === end) continue;
+          const active = positioned.filter(highlight => highlight.displayStart <= start && highlight.displayEnd >= end);
+          const value = characters.slice(start, end).join("");
+          if (!active.length) fragment.append(document.createTextNode(value));
+          else {
+            const mark = document.createElement("mark");
+            mark.className = "highlight-mark";
+            mark.dataset.highlightIds = active.map(highlight => highlight.id).join(" ");
+            mark.title = active.map(highlight => highlight.annotation).filter(Boolean).join("；") || "已摘录";
+            mark.textContent = value;
+            fragment.append(mark);
+          }
+        }
+        articleText.replaceChildren(fragment);
+      }
+
+      function renderHighlights() {
+        highlightCount.textContent = `（${state.highlights.length}）`;
+        highlightList.replaceChildren();
+        if (!state.highlights.length) {
+          const empty = document.createElement("p");
+          empty.className = "empty";
+          empty.textContent = "选中正文中的一段文字，即可添加摘录。";
+          highlightList.append(empty);
+          return;
+        }
+        for (const highlight of state.highlights) {
+          const item = document.createElement("article");
+          item.className = "highlight-item";
+          const excerpt = document.createElement("button");
+          excerpt.className = "excerpt-link";
+          excerpt.type = "button";
+          excerpt.textContent = `“${highlight.text}”`;
+          excerpt.addEventListener("click", () => jumpToHighlight(highlight.id));
+          item.append(excerpt);
+          if (highlight.annotation) {
+            const note = document.createElement("p");
+            note.className = "annotation";
+            note.textContent = highlight.annotation;
+            item.append(note);
+          }
+          const remove = document.createElement("button");
+          remove.className = "delete-button";
+          remove.type = "button";
+          remove.textContent = "删除摘录";
+          remove.addEventListener("click", () => deleteHighlight(highlight.id, remove));
+          item.append(remove);
+          highlightList.append(item);
+        }
+      }
+
+      function refreshReader() {
+        renderArticle();
+        renderHighlights();
+      }
+
+      function jumpToHighlight(id) {
+        const mark = [...articleText.querySelectorAll("mark[data-highlight-ids]")]
+          .find(element => element.dataset.highlightIds.split(" ").includes(String(id)));
+        if (!mark) {
+          status.textContent = "正文中已找不到这段摘录的位置。";
+          return;
+        }
+        mark.scrollIntoView({ behavior: "smooth", block: "center" });
+        mark.classList.add("flash");
+        window.setTimeout(() => mark.classList.remove("flash"), 1500);
+      }
+
+      function selectionOffsets(range) {
+        const before = document.createRange();
+        before.selectNodeContents(articleText);
+        before.setEnd(range.startContainer, range.startOffset);
+        const start = codePoints(before.toString()).length;
+        return { start, end: start + codePoints(range.toString()).length };
+      }
+
+      function updateToolbarPosition() {
+        if (toolbar.hidden || !state.pending) return;
+        const rect = state.pending.range.getBoundingClientRect();
+        const left = Math.max(10, Math.min(rect.left + rect.width / 2 - toolbar.offsetWidth / 2, window.innerWidth - toolbar.offsetWidth - 10));
+        const top = Math.max(10, rect.top - toolbar.offsetHeight - 10);
+        toolbar.style.left = `${left}px`;
+        toolbar.style.top = `${top}px`;
+      }
+
+      document.addEventListener("selectionchange", () => {
+        const selection = window.getSelection();
+        if (!state.hasSnapshot || !selection || selection.isCollapsed || !selection.rangeCount || composer.hidden === false) return;
+        const range = selection.getRangeAt(0);
+        if (!articleText.contains(range.startContainer) || !articleText.contains(range.endContainer)) return;
+        const text = range.toString();
+        if (!text.trim()) return;
+        const { start, end } = selectionOffsets(range);
+        const characters = codePoints(state.content);
+        state.pending = {
+          range: range.cloneRange(), text, start, end,
+          prefix: characters.slice(Math.max(0, start - 32), start).join(""),
+          suffix: characters.slice(end, end + 32).join("")
+        };
+        selectionLength.textContent = `已选中 ${codePoints(text).length} 字`;
+        toolbar.hidden = false;
+        updateToolbarPosition();
+      });
+      window.addEventListener("scroll", updateToolbarPosition, { passive: true });
+      window.addEventListener("resize", updateToolbarPosition);
+
+      document.querySelector("#startHighlight").addEventListener("pointerdown", event => event.preventDefault());
+      document.querySelector("#startHighlight").addEventListener("click", () => {
+        if (!state.pending) return;
+        selectedText.textContent = state.pending.text;
+        annotation.value = "";
+        toolbar.hidden = true;
+        composer.hidden = false;
+        composer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        annotation.focus({ preventScroll: true });
+      });
+      document.querySelector("#cancelHighlight").addEventListener("click", () => {
+        composer.hidden = true;
+        state.pending = null;
+        toolbar.hidden = true;
+      });
+      composer.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!state.pending) return;
+        const save = document.querySelector("#saveHighlight");
+        save.disabled = true;
+        status.textContent = "正在保存摘录…";
+        try {
+          const pending = state.pending;
+          await request(`/api/clips/${clipId}/highlights`, {
+            method: "POST",
+            body: JSON.stringify({
+              text: pending.text,
+              annotation: annotation.value.trim(),
+              start_offset: pending.start,
+              end_offset: pending.end,
+              prefix: pending.prefix,
+              suffix: pending.suffix
+            })
+          });
+          state.highlights = await request(`/api/clips/${clipId}/highlights`);
+          state.pending = null;
+          composer.hidden = true;
+          toolbar.hidden = true;
+          status.textContent = "摘录已保存。";
+          refreshReader();
+        } catch (error) {
+          status.className = "status error";
+          status.textContent = `保存摘录失败：${error.message}`;
+        } finally {
+          save.disabled = false;
+        }
+      });
+
+      async function deleteHighlight(id, button) {
+        button.disabled = true;
+        try {
+          await request(`/api/clips/${clipId}/highlights/${id}`, { method: "DELETE" });
+          state.highlights = state.highlights.filter(highlight => highlight.id !== id);
+          status.className = "status";
+          status.textContent = "摘录已删除。";
+          refreshReader();
+        } catch (error) {
+          button.disabled = false;
+          status.className = "status error";
+          status.textContent = `删除摘录失败：${error.message}`;
+        }
+      }
+
+      async function load() {
+        if (!Number.isInteger(clipId) || clipId < 1) {
+          title.textContent = "剪藏链接无效";
+          status.className = "status error";
+          status.textContent = "请从剪藏详情重新打开离线阅读。";
+          return;
+        }
+        detailLink.href = `/?clip=${clipId}`;
+        try {
+          const [clip, snapshot, highlights] = await Promise.all([
+            request(`/api/clips/${clipId}`),
+            request(`/api/clips/${clipId}/snapshot`),
+            request(`/api/clips/${clipId}/highlights`)
+          ]);
+          title.textContent = snapshot?.title || clip.title || clip.url || "未命名剪藏";
+          document.title = `${title.textContent} · 离线阅读 · ClipNest`;
+          meta.replaceChildren();
+          if (snapshot?.source_url) {
+            const link = document.createElement("a");
+            link.href = snapshot.source_url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = snapshot.source_url;
+            meta.append(link);
+          } else meta.textContent = "本地保存的文章正文";
+          if (!snapshot) {
+            state.content = "";
+            state.hasSnapshot = false;
+            state.highlights = highlights;
+            status.className = "status";
+            status.textContent = "尚未保存正文快照。";
+          } else {
+            state.content = String(snapshot.content || "");
+            state.hasSnapshot = true;
+            state.highlights = highlights;
+            status.className = "status";
+            status.textContent = "选中正文中的文字即可添加摘录和批注。";
+          }
+          refreshReader();
+          const highlightId = Number(new URLSearchParams(location.search).get("highlight"));
+          if (Number.isInteger(highlightId) && highlightId > 0) {
+            window.requestAnimationFrame(() => jumpToHighlight(highlightId));
+          }
+        } catch (error) {
+          title.textContent = "离线正文暂时无法打开";
+          status.className = "status error";
+          status.textContent = error.message || "请稍后重试。";
+        }
+      }
+
+      load();
+    })();
+  </script>
+</body>
+</html>

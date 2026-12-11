@@ -41,6 +41,15 @@ class CollectionInput(BaseModel):
     name: str
 
 
+class HighlightInput(BaseModel):
+    text: str
+    annotation: str = ""
+    start_offset: int | None = None
+    end_offset: int | None = None
+    prefix: str = ""
+    suffix: str = ""
+
+
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
     app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
@@ -134,6 +143,49 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     ) -> dict | None:
         store.get_clip(clip_id)
         return snapshots.load_snapshot(clip_id)
+
+    @app.get("/clips/{clip_id}/read", include_in_schema=False)
+    def read_clip(clip_id: int, store: CollectionStore = Depends(get_store)) -> Response:
+        store.get_clip(clip_id)
+        reader_file = Path(__file__).parent / "reading_highlights" / "reader.html"
+        return FileResponse(reader_file, media_type="text/html")
+
+    @app.get("/api/clips/{clip_id}/highlights")
+    def list_clip_highlights(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> list[dict]:
+        return store.list_highlights(clip_id)
+
+    @app.post("/api/clips/{clip_id}/highlights", status_code=201)
+    def create_clip_highlight(
+        clip_id: int,
+        payload: HighlightInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        return store.create_highlight(
+            clip_id,
+            selected_text=payload.text,
+            annotation=payload.annotation,
+            start_offset=payload.start_offset,
+            end_offset=payload.end_offset,
+            prefix=payload.prefix,
+            suffix=payload.suffix,
+        )
+
+    @app.delete("/api/clips/{clip_id}/highlights/{highlight_id}", status_code=204)
+    def delete_clip_highlight(
+        clip_id: int,
+        highlight_id: int,
+        store: CollectionStore = Depends(get_store),
+    ) -> Response:
+        store.delete_highlight(clip_id, highlight_id)
+        return Response(status_code=204)
+
+    @app.get("/api/collections/{collection_id}/highlights")
+    def list_collection_highlights(
+        collection_id: int, store: CollectionStore = Depends(get_store)
+    ) -> list[dict]:
+        return store.list_collection_highlights(collection_id)
 
     @app.post("/api/clips/{clip_id}/snapshot")
     def create_clip_snapshot(

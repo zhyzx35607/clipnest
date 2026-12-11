@@ -479,6 +479,106 @@ const secondParagraph = '重启应用后仍应能读到这段保存的正文';
     return saved[0]["id"]
 
 
+def offline_highlights_create_browser_smoke(
+    base_url: str, clip_id: int
+) -> list[dict[str, object]]:
+    """在真实离线阅读页选中两段正文并保存带批注的摘录。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("离线摘录冒烟检查需要 Node.js 20 或更高版本")
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, clipId] = process.argv.slice(1);
+const selections = [
+  {
+    text: '这是一段用于验证离线正文快照的本地文章内容。',
+    annotation: '保留文章正文的首段重点。'
+  },
+  {
+    text: '详情页要继续展示标题和原始网页链接。',
+    annotation: '记录后续回顾时要检查的内容。'
+  }
+];
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/clips/${clipId}/read`);
+    await page.locator('#articleText').waitFor();
+    await page.waitForFunction(() => {
+      return document.querySelector('#status')?.textContent.includes('选中正文中的文字');
+    });
+
+    for (const [index, item] of selections.entries()) {
+      const selected = await page.evaluate(text => {
+        const article = document.querySelector('#articleText');
+        const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const start = node.nodeValue.indexOf(text);
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + text.length);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          return selection.toString();
+        }
+        return null;
+      }, item.text);
+      assert.equal(selected, item.text, '浏览器应能选中离线正文中的指定文字');
+      await page.locator('#selectionToolbar').waitFor({ state: 'visible' });
+      await page.locator('#startHighlight').click();
+      await page.locator('#composer').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('#selectedText').textContent(), item.text);
+      await page.locator('#annotation').fill(item.annotation);
+      const responsePromise = page.waitForResponse(response => {
+        return response.url().endsWith(`/api/clips/${clipId}/highlights`)
+          && response.request().method() === 'POST';
+      });
+      await page.locator('#saveHighlight').click();
+      const response = await responsePromise;
+      assert.equal(response.status(), 201, '离线阅读页应成功保存高亮');
+      const saved = await response.json();
+      assert.equal(saved.text, item.text);
+      assert.equal(saved.annotation, item.annotation);
+      await page.locator('#highlightList .highlight-item').nth(index).waitFor();
+    }
+
+    const highlights = await page.request.get(`${baseUrl}/api/clips/${clipId}/highlights`);
+    assert.equal(highlights.status(), 200);
+    const saved = await highlights.json();
+    assert.equal(saved.length, 2);
+    assert.deepEqual(saved.map(item => item.text), selections.map(item => item.text));
+    assert.deepEqual(saved.map(item => item.annotation), selections.map(item => item.annotation));
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        [node, "-e", browser_script, base_url, str(clip_id)],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("离线正文高亮创建浏览器冒烟检查失败")
+    highlights = request(base_url, f"/api/clips/{clip_id}/highlights")
+    if len(highlights) != 2:
+        raise AssertionError("离线阅读流程应保存两条摘录")
+    return highlights
+
+
 def quick_capture_snapshot_browser_smoke(
     base_url: str, source_url: str, clip_title: str
 ) -> int:
@@ -555,9 +655,14 @@ const expectedContent = '重启应用后仍应能读到这段保存的正文';
 
 
 def offline_snapshot_reader_browser_smoke(
-    base_url: str, clip_title: str, page_title: str, source_url: str, content: str
+    base_url: str,
+    clip_id: int,
+    clip_title: str,
+    page_title: str,
+    source_url: str,
+    content: str,
 ) -> None:
-    """重启后在剪藏详情打开快照，确认离线内容和来源链接可读。"""
+    """重启后重开离线阅读页，检查正文、高亮、批注和摘录跳转。"""
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("离线快照冒烟检查需要 Node.js 20 或更高版本")
@@ -568,25 +673,51 @@ def offline_snapshot_reader_browser_smoke(
     browser_script = r"""
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
-const [baseUrl, clipTitle, pageTitle, sourceUrl, expectedContent] = process.argv.slice(1);
+const [baseUrl, clipId, clipTitle, pageTitle, sourceUrl, expectedContent] = process.argv.slice(1);
+const selections = [
+  {
+    text: '这是一段用于验证离线正文快照的本地文章内容。',
+    annotation: '保留文章正文的首段重点。'
+  },
+  {
+    text: '详情页要继续展示标题和原始网页链接。',
+    annotation: '记录后续回顾时要检查的内容。'
+  }
+];
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
     await page.goto(baseUrl);
-    const card = page.locator('.clip-card').filter({ hasText: clipTitle });
-    await card.locator('button[data-action="open-clip"]').click();
-    await page.locator('#detailDialog[open]').waitFor();
-    await page.locator('#toggleOfflineSnapshot').click();
-    await page.locator('#offlineSnapshot').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#offlineSnapshotTitle').textContent(), pageTitle);
-    const sourceLink = page.locator('#offlineSnapshotLink');
+    await page.goto(`${baseUrl}/clips/${clipId}/read`);
+    await page.waitForFunction(expectedTitle => {
+      return document.querySelector('#title')?.textContent === expectedTitle;
+    }, pageTitle);
+    assert.equal(await page.locator('#status').textContent(), '选中正文中的文字即可添加摘录和批注。');
+    const sourceLink = page.locator('#meta a');
     assert.equal(await sourceLink.getAttribute('href'), sourceUrl);
     assert.equal(await sourceLink.textContent(), sourceUrl);
-    const savedContent = await page.locator('#offlineSnapshotContent').textContent();
+    const savedContent = await page.locator('#articleText').textContent();
     assert.ok(savedContent.includes(expectedContent));
     assert.ok(!savedContent.includes('导航栏文字不应进入正文'));
+
+    const items = page.locator('#highlightList .highlight-item');
+    await page.waitForFunction(() => {
+      return document.querySelectorAll('#highlightList .highlight-item').length === 2;
+    });
+    assert.equal(await page.locator('#highlightCount').textContent(), '（2）');
+    for (const [index, item] of selections.entries()) {
+      assert.equal(await items.nth(index).locator('.excerpt-link').textContent(), `“${item.text}”`);
+      assert.equal(await items.nth(index).locator('.annotation').textContent(), item.annotation);
+      const mark = page.locator('#articleText mark').filter({ hasText: item.text });
+      assert.equal(await mark.count(), 1, '重启后正文应恢复对应的高亮标记');
+      assert.equal(await mark.textContent(), item.text);
+    }
+
+    await items.nth(1).locator('.excerpt-link').click();
+    await page.locator('#articleText mark.flash').waitFor({ state: 'visible' });
+    assert.ok((await page.locator('#articleText mark.flash').textContent()).includes(selections[1].text));
   } finally {
     await browser.close();
   }
@@ -598,6 +729,7 @@ const [baseUrl, clipTitle, pageTitle, sourceUrl, expectedContent] = process.argv
             "-e",
             browser_script,
             base_url,
+            str(clip_id),
             clip_title,
             page_title,
             source_url,
@@ -702,6 +834,7 @@ def reader_browser_smoke(
     description: str,
     ordered_titles: list[str],
     source_urls: list[str],
+    expected_highlight: dict[str, object] | None = None,
 ) -> None:
     """Open the shared reading page in Chromium and verify its visible order."""
     node = shutil.which("node")
@@ -715,9 +848,10 @@ def reader_browser_smoke(
     browser_script = r"""
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
-const [url, title, description, titlesJson, urlsJson] = process.argv.slice(1);
+const [url, title, description, titlesJson, urlsJson, highlightJson] = process.argv.slice(1);
 const expectedTitles = JSON.parse(titlesJson);
 const expectedUrls = JSON.parse(urlsJson);
+const expectedHighlight = highlightJson ? JSON.parse(highlightJson) : null;
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -737,6 +871,22 @@ const expectedUrls = JSON.parse(urlsJson);
     for (const sourceUrl of expectedUrls) {
       assert.ok(await page.locator(`a[href="${sourceUrl}"]`).count(), `应提供原文链接：${sourceUrl}`);
     }
+    if (expectedHighlight) {
+      const excerpt = page.locator('#readingList article')
+        .filter({ hasText: expectedHighlight.clipTitle })
+        .locator('.highlight-link');
+      assert.equal(await excerpt.count(), 1, '主题页应汇总该剪藏的摘录');
+      assert.equal(await excerpt.textContent(), `“${expectedHighlight.text}”`);
+      const expectedPath = `/clips/${expectedHighlight.clipId}/read?highlight=${expectedHighlight.id}`;
+      assert.equal(await excerpt.getAttribute('href'), expectedPath, '主题摘录链接应指向对应正文位置');
+      await Promise.all([
+        page.waitForURL(url => url.pathname === `/clips/${expectedHighlight.clipId}/read`
+          && url.searchParams.get('highlight') === String(expectedHighlight.id)),
+        excerpt.click()
+      ]);
+      await page.locator('#articleText mark.flash').waitFor({ state: 'visible' });
+      assert.ok((await page.locator('#articleText mark.flash').textContent()).includes(expectedHighlight.text));
+    }
   } finally {
     await browser.close();
   }
@@ -752,6 +902,7 @@ const expectedUrls = JSON.parse(urlsJson);
             description,
             json.dumps(ordered_titles, ensure_ascii=False),
             json.dumps(source_urls, ensure_ascii=False),
+            json.dumps(expected_highlight, ensure_ascii=False) if expected_highlight else "",
         ],
         cwd=ROOT,
         env=environment,
@@ -802,11 +953,19 @@ def main() -> None:
                 offline_expected_content = (
                     "这是一段用于验证离线正文快照的本地文章内容。"
                 )
+                offline_highlights = offline_highlights_create_browser_smoke(
+                    base_url, offline_clip_id
+                )
 
                 collection = request(
                     base_url, "/api/collections", "POST", {"name": "整理后的资料"}
                 )
                 collection_id = collection["id"]
+                request(
+                    base_url,
+                    f"/api/collections/{collection_id}/clips/{offline_clip_id}",
+                    "PUT",
+                )
 
                 # The browser check starts with an empty inbox and verifies its first save.
                 browser_smoke(base_url, collection["name"])
@@ -981,11 +1140,12 @@ def main() -> None:
                     first_clip["id"],
                     captured_clip["id"],
                     extension_clip["id"],
+                    offline_clip_id,
                 }
                 collection_list = request(base_url, "/api/collections")
                 assert next(
                     item for item in collection_list if item["id"] == collection_id
-                )["clip_count"] == 3
+                )["clip_count"] == 4
 
                 try:
                     request(
@@ -1156,6 +1316,7 @@ def main() -> None:
                 assert offline_expected_content in quick_capture_snapshot["content"]
                 offline_snapshot_reader_browser_smoke(
                     base_url,
+                    offline_clip_id,
                     offline_clip_title,
                     offline_expected_title,
                     fixture_url,
