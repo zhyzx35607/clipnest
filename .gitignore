@@ -6,3 +6,7 @@ node_modules/
 .playwright-browsers/
 .browser-check/
 .ci-python/
+/.extension-debug-*/
+/.extension-inspect-profile*/
+/.profile-debug*/
+/.profile-inspect*/

@@ -190,6 +190,13 @@ collectionSelect.addEventListener("change", () => {
   chrome.storage.local.set({ collectionId: collectionSelect.value });
 });
 saveButton.addEventListener("click", savePage);
+openClipLink.addEventListener("click", (event) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  chrome.tabs.create({ url: openClipLink.href }, () => {
+    if (chrome.runtime.lastError) setStatus(chrome.runtime.lastError.message);
+  });
+});
 
 async function initialize() {
   const { serverUrl } = await chrome.storage.local.get("serverUrl");

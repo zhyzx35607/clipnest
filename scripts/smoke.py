@@ -360,10 +360,14 @@ const selectedText = '通过扩展读取并保存的真实选中文字。';
     await popup.locator('#openClip').waitFor({ state: 'visible' });
     assert.match(await popup.locator('#status').textContent(), /已保存到收件箱并加入所选收藏集/);
 
-    const clipUrl = await popup.locator('#openClip').getAttribute('href');
-    assert.ok(clipUrl);
-    const detail = await context.newPage();
-    await detail.goto(clipUrl);
+    const openClip = popup.locator('#openClip');
+    const clipUrl = new URL(await openClip.getAttribute('href'));
+    assert.equal(clipUrl.origin, new URL(baseUrl).origin);
+    assert.match(clipUrl.searchParams.get('clip') || '', /^\d+$/);
+    const detailPromise = context.waitForEvent('page');
+    await openClip.click();
+    const detail = await detailPromise;
+    await detail.waitForURL(clipUrl.href);
     await detail.locator('#detailDialog[open]').waitFor();
     assert.equal(await detail.locator('#detailTitle').textContent(), title);
     const detailBody = await detail.locator('#detailBody').textContent();
