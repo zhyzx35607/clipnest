@@ -174,6 +174,28 @@
     .bookmarklet-link:hover { background: var(--green-dark); }
     .settings-instructions { margin: 14px 0 0; padding-left: 22px; color: var(--muted); line-height: 1.8; }
     .bookmarklet-code { width: 100%; margin-top: 14px; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+    .compare-view { display: grid; gap: 16px; }
+    .compare-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .compare-pickers label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
+    .compare-pickers select, .compare-pickers textarea { width: 100%; }
+    .compare-pickers textarea { min-height: 180px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.55; }
+    .compare-toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+    .compare-toolbar .spacer { flex: 1; }
+    .compare-option { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
+    .compare-option input { width: auto; }
+    .compare-results { display: grid; gap: 2px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 10px; }
+    .compare-empty { padding: 25px; color: var(--muted); text-align: center; }
+    .diff-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 4px; font: 13px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .diff-row.current { outline: 2px solid #d2912c; outline-offset: -2px; }
+    .diff-cell { display: grid; grid-template-columns: 42px minmax(0, 1fr); min-width: 0; padding: 2px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .diff-cell + .diff-cell { border-left: 1px solid var(--line); }
+    .diff-line-number { color: #87928c; text-align: right; padding-right: 9px; user-select: none; }
+    .diff-text { min-height: 1.55em; }
+    .diff-row.added .diff-cell:last-child { background: #e4f5e8; }
+    .diff-row.deleted .diff-cell:first-child { background: #fbe8e5; }
+    .diff-row.changed .diff-cell { background: #fff4d8; }
+    .diff-inline-added { border-radius: 2px; background: #bce8c5; }
+    .diff-inline-removed { border-radius: 2px; background: #f2c2bb; text-decoration: line-through; }
     [hidden] { display: none !important; }
     .mobile-nav { display: none; }
     @media (max-width: 820px) {
@@ -206,6 +228,8 @@
       .template-card { grid-template-columns: auto minmax(0, 1fr); }
       .template-card > .template-actions { grid-column: 2; }
       .image-upload-form, .image-text-fields { grid-template-columns: 1fr; }
+      .compare-pickers { grid-template-columns: 1fr; }
+      .diff-row { min-width: 600px; }
     }
   </style>
 </head>
@@ -218,6 +242,7 @@
           <span class="nav-name">待整理</span><span class="count" id="inboxCount">0</span>
         </a>
         <a class="nav-item" href="/quick-capture"><span class="nav-name">快速剪藏</span></a>
+        <a class="nav-item" id="compareLink" href="/compare" aria-current="false"><span class="nav-name">文字对比</span></a>
         <a class="nav-item" id="templatesLink" href="/?templates=1" aria-current="false"><span class="nav-name">填空模板</span></a>
         <a class="nav-item" href="/topics"><span class="nav-name">主题阅读页</span></a>
         <div class="nav-list" id="collectionList"></div>
@@ -313,6 +338,40 @@
       <div id="clipList" class="clip-list" aria-live="polite"><div class="loading">正在载入剪藏…</div></div>
       </div>
 
+      <section id="compareView" class="compare-view" hidden aria-labelledby="compareHeading">
+        <section class="section">
+          <h2 id="compareHeading">选择两段文字</h2>
+          <p class="subtitle">选择已收藏的文字，或直接粘贴、修改任意一侧内容。对比不会改动原收藏。</p>
+          <div class="compare-pickers">
+            <label for="compareLeftClip">左侧收藏
+              <select id="compareLeftClip"><option value="">临时文字（可粘贴）</option></select>
+              <textarea id="compareLeftText" rows="8" placeholder="粘贴左侧文字，或从上方选择收藏"></textarea>
+            </label>
+            <label for="compareRightClip">右侧收藏
+              <select id="compareRightClip"><option value="">临时文字（可粘贴）</option></select>
+              <textarea id="compareRightText" rows="8" placeholder="粘贴右侧文字，或从上方选择收藏"></textarea>
+            </label>
+          </div>
+          <div class="compare-toolbar">
+            <button class="primary-button" id="runCompare" type="button">开始对比</button>
+            <label class="compare-option"><input id="ignoreWhitespace" type="checkbox"> 忽略空白差异</label>
+            <span class="spacer"></span>
+            <button class="quiet-button" id="previousChange" type="button" disabled>上一处改动</button>
+            <span class="result-count" id="changePosition" aria-live="polite">暂无改动</span>
+            <button class="quiet-button" id="nextChange" type="button" disabled>下一处改动</button>
+          </div>
+        </section>
+        <section class="section" aria-label="对比结果">
+          <div class="compare-toolbar" style="margin-bottom: 12px">
+            <strong id="compareSummary">开始对比后显示逐行结果。</strong>
+            <span class="spacer"></span>
+            <button class="quiet-button" id="copyLeftText" type="button">复制左侧原文</button>
+            <button class="quiet-button" id="copyRightText" type="button">复制右侧原文</button>
+          </div>
+          <div id="comparisonResults" class="compare-results" aria-live="polite"><div class="compare-empty">选择或粘贴两段文字后开始对比。</div></div>
+        </section>
+      </section>
+
       <section id="templatesView" hidden>
         <section class="section" aria-labelledby="templatesHeading">
           <div class="results-heading" style="margin: 0 0 14px">
@@ -407,6 +466,7 @@
         <h2 id="detailTitle">剪藏详情</h2>
         <div class="results-actions">
           <a class="quiet-button download-link" id="exportClipEpub" download>下载 EPUB</a>
+          <button class="quiet-button" id="compareClipFromDetail" type="button" hidden>与另一段文字对比</button>
           <button class="quiet-button" id="makeTemplateFromClip" type="button" hidden>转为填空模板</button>
           <button class="quiet-button" id="closeDialog" type="button">关闭</button>
         </div>
@@ -509,6 +569,7 @@
       activeClipId: null,
       isInbox: window.location.pathname === "/inbox",
       isQuickCapture: window.location.pathname === "/quick-capture",
+      isCompare: window.location.pathname === "/compare",
       isSettings: new URLSearchParams(window.location.search).get("settings") === "1",
       isTemplates: new URLSearchParams(window.location.search).get("templates") === "1"
     };
@@ -525,6 +586,9 @@
     const quickCaptureView = document.querySelector("#quickCaptureView");
     const settingsView = document.querySelector("#settingsView");
     const templatesView = document.querySelector("#templatesView");
+    const compareView = document.querySelector("#compareView");
+    const compareState = { changedRows: [], activeIndex: -1, completed: false };
+    let compareChoicesInitialized = false;
     let activeTemplateId = null;
     let activeTemplateValues = {};
 
@@ -607,6 +671,8 @@
       document.querySelector("#detailTitle").textContent = clip.title || clip.url;
       document.querySelector("#exportClipEpub").href = `/api/clips/${id}/epub`;
       document.querySelector("#epubContentHint").hidden = Boolean(clip.content && clip.content.trim());
+      const compareDetailButton = document.querySelector("#compareClipFromDetail");
+      compareDetailButton.hidden = clip.source_type === "image" || !String(clip.content || "").trim();
       const body = document.querySelector("#detailBody");
       body.replaceChildren();
       const addRow = (label, value, isLink = false) => {
@@ -869,7 +935,8 @@
     }
 
     function renderPageMode() {
-      homeView.hidden = state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates;
+      homeView.hidden = state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates || state.isCompare;
+      compareView.hidden = !state.isCompare;
       templatesView.hidden = !state.isTemplates;
       inboxView.hidden = !state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates;
       quickCaptureView.hidden = !state.isQuickCapture;
@@ -880,6 +947,8 @@
           ? "设置"
           : state.isTemplates
             ? "填空模板"
+          : state.isCompare
+            ? "文字对比"
           : state.isInbox
             ? "待整理收件箱"
             : state.selectedCollection === null
@@ -891,6 +960,8 @@
           ? "配置浏览器一键剪藏。"
           : state.isTemplates
             ? "把常用文字保存为模板，填写字段后预览、复制或保存生成结果。"
+          : state.isCompare
+            ? "并排检查两段收藏文字的新增、删除和行内改动。"
           : state.isInbox
             ? "逐条补全标题、标签和备注，再归入收藏集。"
             : "保存链接或文字，按来源与标签快速找回。";
@@ -898,10 +969,11 @@
         ? "返回全部剪藏"
         : `待整理 · ${state.inboxCount} 条`;
       document.querySelector("#inboxShortcut").href = state.isInbox ? "/" : "/inbox";
-      document.querySelector("#inboxShortcut").hidden = state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates;
+      document.querySelector("#inboxShortcut").hidden = state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates || state.isCompare;
       document.querySelector("#inboxLink").setAttribute("aria-current", state.isInbox ? "page" : "false");
       document.querySelector("#settingsLink").setAttribute("aria-current", state.isSettings ? "page" : "false");
       document.querySelector("#templatesLink").setAttribute("aria-current", state.isTemplates ? "page" : "false");
+      document.querySelector("#compareLink").setAttribute("aria-current", state.isCompare ? "page" : "false");
       const collection = state.collections.find(item => item.id === state.selectedCollection);
       const exportLink = document.querySelector("#exportCollectionEpub");
       exportLink.hidden = homeView.hidden || !collection;
@@ -1185,6 +1257,142 @@
       }
     }
 
+    function renderCompareClipChoices() {
+      const leftSelect = document.querySelector("#compareLeftClip");
+      const rightSelect = document.querySelector("#compareRightClip");
+      const params = new URLSearchParams(window.location.search);
+      const leftText = document.querySelector("#compareLeftText");
+      const rightText = document.querySelector("#compareRightText");
+      const initialize = !compareChoicesInitialized;
+      const previousLeftText = leftText.value;
+      const previousRightText = rightText.value;
+      const selectedLeft = initialize ? params.get("left") || "" : leftSelect.value;
+      const selectedRight = initialize ? params.get("right") || "" : rightSelect.value;
+      const textClips = state.allClips.filter(clip => clip.source_type !== "image" && String(clip.content || "").trim());
+      for (const select of [leftSelect, rightSelect]) {
+        select.replaceChildren(new Option("临时文字（可粘贴）", ""));
+        for (const clip of textClips) {
+          select.add(new Option(clip.title || clip.url || `文字剪藏 #${clip.id}`, clip.id));
+        }
+      }
+      leftSelect.value = textClips.some(clip => String(clip.id) === selectedLeft) ? selectedLeft : "";
+      rightSelect.value = textClips.some(clip => String(clip.id) === selectedRight) ? selectedRight : "";
+      if (initialize) {
+        if (leftSelect.value) leftText.value = textClips.find(item => String(item.id) === leftSelect.value).content;
+        if (rightSelect.value) rightText.value = textClips.find(item => String(item.id) === rightSelect.value).content;
+      } else {
+        leftText.value = previousLeftText;
+        rightText.value = previousRightText;
+      }
+      compareChoicesInitialized = true;
+    }
+
+    function setCompareSideFromSelection(side) {
+      const select = document.querySelector(`#compare${side}Clip`);
+      const text = document.querySelector(`#compare${side}Text`);
+      const clip = state.allClips.find(item => String(item.id) === select.value);
+      text.value = clip?.content || "";
+    }
+
+    function renderDiffSegments(container, segments, side) {
+      container.replaceChildren();
+      for (const segment of segments || []) {
+        if (segment.changed) {
+          const mark = document.createElement("span");
+          mark.className = side === "left" ? "diff-inline-removed" : "diff-inline-added";
+          mark.textContent = segment.text;
+          container.append(mark);
+        } else {
+          container.append(document.createTextNode(segment.text));
+        }
+      }
+    }
+
+    function renderDiffSide(row, side) {
+      const cell = document.createElement("div");
+      cell.className = "diff-cell";
+      const line = document.createElement("span");
+      line.className = "diff-line-number";
+      line.textContent = row[`${side}_line`] ?? "";
+      const text = document.createElement("span");
+      text.className = "diff-text";
+      if (row[`${side}_text`] !== null) renderDiffSegments(text, row[`${side}_segments`], side);
+      cell.append(line, text);
+      return cell;
+    }
+
+    function updateChangePosition() {
+      const count = compareState.changedRows.length;
+      const position = document.querySelector("#changePosition");
+      const previous = document.querySelector("#previousChange");
+      const next = document.querySelector("#nextChange");
+      previous.disabled = next.disabled = count === 0;
+      position.textContent = count && compareState.activeIndex >= 0
+        ? `第 ${compareState.activeIndex + 1} / ${count} 处改动`
+        : count ? `${count} 处改动` : "暂无改动";
+    }
+
+    function jumpToChange(direction) {
+      const count = compareState.changedRows.length;
+      if (!count) return;
+      compareState.activeIndex = compareState.activeIndex < 0
+        ? (direction > 0 ? 0 : count - 1)
+        : (compareState.activeIndex + direction + count) % count;
+      const rows = document.querySelectorAll("#comparisonResults .diff-row[data-change-index]");
+      rows.forEach(row => row.classList.toggle("current", Number(row.dataset.changeIndex) === compareState.activeIndex));
+      rows[compareState.activeIndex]?.scrollIntoView({ block: "nearest" });
+      updateChangePosition();
+    }
+
+    async function runTextComparison() {
+      const leftText = document.querySelector("#compareLeftText").value;
+      const rightText = document.querySelector("#compareRightText").value;
+      const result = await request("/api/text-compare", {
+        method: "POST",
+        body: JSON.stringify({
+          left_text: leftText,
+          right_text: rightText,
+          ignore_whitespace: document.querySelector("#ignoreWhitespace").checked
+        })
+      });
+      const container = document.querySelector("#comparisonResults");
+      container.replaceChildren();
+      const changed = new Set(result.changed_rows);
+      compareState.changedRows = result.changed_rows;
+      compareState.activeIndex = -1;
+      compareState.completed = true;
+      let changeIndex = 0;
+      for (const [index, row] of result.lines.entries()) {
+        const element = document.createElement("div");
+        element.className = "diff-row";
+        element.dataset.kind = row.kind;
+        if (row.kind === "insert") element.classList.add("added");
+        else if (row.kind === "delete") element.classList.add("deleted");
+        else if (row.kind === "replace") element.classList.add("changed");
+        if (changed.has(index)) element.dataset.changeIndex = String(changeIndex++);
+        element.append(renderDiffSide(row, "left"), renderDiffSide(row, "right"));
+        container.append(element);
+      }
+      if (!result.lines.length) {
+        const empty = document.createElement("div");
+        empty.className = "compare-empty";
+        empty.textContent = "两侧都是空文字。";
+        container.append(empty);
+      }
+      document.querySelector("#compareSummary").textContent = result.change_count
+        ? `发现 ${result.change_count} 处改动 · 新增、删除与行内变化已标出`
+        : "两段文字没有差异。";
+      updateChangePosition();
+      if (result.change_count) jumpToChange(1);
+    }
+
+    async function copyCompareText(side) {
+      if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
+      const text = document.querySelector(`#compare${side}Text`).value;
+      await navigator.clipboard.writeText(text);
+      showSuccess(`已复制${side === "Left" ? "左侧" : "右侧"}完整文字。`);
+    }
+
     function renderClips() {
       clipList.replaceChildren();
       document.querySelector("#resultCount").textContent = `${state.clips.length} 条`;
@@ -1223,6 +1431,9 @@
 
         const tools = document.createElement("div");
         tools.className = "clip-tools";
+        if (clip.source_type !== "image" && String(clip.content || "").trim()) {
+          tools.append(button("加入对比", "quiet-button", "compare-clip", { "data-id": clip.id }));
+        }
         if (state.selectedCollection !== null) {
           tools.append(button("移出收藏集", "quiet-button", "remove-clip", {
             "data-collection": state.selectedCollection, "data-id": clip.id
@@ -1262,6 +1473,7 @@
         state.clips = clips;
         state.inboxClips = inbox.clips;
         state.inboxCount = inbox.count;
+        renderCompareClipChoices();
         renderCollections();
         renderCaptureFields();
         renderFacets();
@@ -1295,6 +1507,7 @@
           state.isQuickCapture = false;
           state.isSettings = false;
           state.isTemplates = false;
+          state.isCompare = false;
           if (window.location.pathname !== "/") history.pushState({}, "", "/");
         }
         if (control.dataset.action === "rename-collection") {
@@ -1594,7 +1807,9 @@
       if (!control) return;
       const id = Number(control.dataset.id);
       try {
-        if (control.dataset.action === "add-clip") {
+        if (control.dataset.action === "compare-clip") {
+          window.location.assign(`/compare?left=${id}`);
+        } else if (control.dataset.action === "add-clip") {
           const select = clipList.querySelector(`select[data-clip="${id}"]`);
           await request(`/api/collections/${select.value}/clips/${id}`, { method: "PUT" });
           await refresh();
@@ -1605,6 +1820,28 @@
           await openClip(id);
         }
       } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#compareClipFromDetail").addEventListener("click", () => {
+      if (state.activeClipId) window.location.assign(`/compare?left=${state.activeClipId}`);
+    });
+
+    document.querySelector("#compareLeftClip").addEventListener("change", () => setCompareSideFromSelection("Left"));
+    document.querySelector("#compareRightClip").addEventListener("change", () => setCompareSideFromSelection("Right"));
+    document.querySelector("#runCompare").addEventListener("click", async () => {
+      try { await runTextComparison(); } catch (error) { showError(error); }
+    });
+    document.querySelector("#ignoreWhitespace").addEventListener("change", async () => {
+      if (!compareState.completed) return;
+      try { await runTextComparison(); } catch (error) { showError(error); }
+    });
+    document.querySelector("#previousChange").addEventListener("click", () => jumpToChange(-1));
+    document.querySelector("#nextChange").addEventListener("click", () => jumpToChange(1));
+    document.querySelector("#copyLeftText").addEventListener("click", async () => {
+      try { await copyCompareText("Left"); } catch (error) { showError(error); }
+    });
+    document.querySelector("#copyRightText").addEventListener("click", async () => {
+      try { await copyCompareText("Right"); } catch (error) { showError(error); }
     });
 
     document.querySelector("#saveSnapshot").addEventListener("click", async event => {

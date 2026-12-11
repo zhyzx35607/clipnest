@@ -26,6 +26,7 @@ from clipnest.snippet_templates import (
     extract_fields,
     fill_template,
 )
+from clipnest.text_compare import compare_text
 
 
 class ClipInput(BaseModel):
@@ -176,6 +177,18 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     @app.get("/inbox", include_in_schema=False)
     def inbox_page() -> Response:
         return home()
+
+    @app.get("/compare", include_in_schema=False)
+    def compare_page() -> Response:
+        return home()
+
+    @app.post("/api/text-compare")
+    def text_compare(payload: TextCompareInput) -> dict:
+        return compare_text(
+            payload.left_text,
+            payload.right_text,
+            ignore_whitespace=payload.ignore_whitespace,
+        )
 
     @app.get("/api/clips")
     def list_clips(
