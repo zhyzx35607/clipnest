@@ -7,6 +7,7 @@ const pageUrl = document.querySelector("#pageUrl");
 const pageState = document.querySelector("#pageState");
 const selectedText = document.querySelector("#selectedText");
 const collectionSelect = document.querySelector("#collection");
+const tagsInput = document.querySelector("#tags");
 const status = document.querySelector("#status");
 const saveButton = document.querySelector("#saveClip");
 const savedResult = document.querySelector("#savedResult");
@@ -30,6 +31,14 @@ function serverOrigin() {
   }
   serverUrlInput.value = server.origin;
   return server;
+}
+
+function selectedTags() {
+  const tags = tagsInput.value
+    .split(/[，,;；\n]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  return [...new Set(tags)];
 }
 
 async function ensureServerPermission(server, allowPrompt) {
@@ -157,6 +166,7 @@ async function savePage() {
       body: JSON.stringify({
         url: activePage.url,
         title: activePage.title,
+        tags: selectedTags(),
         content: selectedText.value,
         source_type: "web",
         send_to_inbox: true,

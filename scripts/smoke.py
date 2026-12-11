@@ -625,6 +625,8 @@ const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
 const [baseUrl, sourceUrl, collectionName, extensionDir, profileDir] = process.argv.slice(1);
 const title = '扩展真实浏览器页面标题';
 const selectedText = '通过扩展读取并保存的真实选中文字。';
+const initialTags = ['扩展初始标签', '快速收藏'];
+const editedTag = '收件箱编辑标签';
 
 (async () => {
   const context = await chromium.launchPersistentContext(profileDir, {
@@ -685,6 +687,8 @@ const selectedText = '通过扩展读取并保存的真实选中文字。';
     await popup.locator('#refreshCollections').click();
     await popup.locator('#collection option').filter({ hasText: collectionName }).waitFor();
     await popup.locator('#collection').selectOption({ label: collectionName });
+    const collectionId = Number(await popup.locator('#collection').inputValue());
+    await popup.locator('#tags').fill(initialTags.join('，'));
     await popup.locator('#saveClip').click();
     await popup.locator('#openClip').waitFor({ state: 'visible' });
     assert.match(await popup.locator('#status').textContent(), /已保存到收件箱并加入所选收藏集/);
@@ -702,6 +706,53 @@ const selectedText = '通过扩展读取并保存的真实选中文字。';
     const detailBody = await detail.locator('#detailBody').textContent();
     assert.ok(detailBody.includes(sourceUrl));
     assert.ok(detailBody.includes(selectedText));
+
+    const clipId = Number(clipUrl.searchParams.get('clip'));
+    const savedClip = await detail.evaluate(async id => {
+      const response = await fetch(`/api/clips/${id}`);
+      if (!response.ok) throw new Error(`读取剪藏失败：${response.status}`);
+      return response.json();
+    }, clipId);
+    assert.equal(savedClip.title, title);
+    assert.equal(savedClip.url, sourceUrl);
+    assert.equal(savedClip.content, selectedText);
+    assert.deepEqual(savedClip.tags, initialTags);
+    assert.equal(savedClip.collection_id, collectionId);
+
+    const library = await context.newPage();
+    await library.goto(`${baseUrl}/`);
+    await library.locator('#clipList .clip-title').waitFor();
+    for (const query of [title, selectedText]) {
+      await library.locator('#queryFilter').fill(query);
+      await library.locator('#filterForm').evaluate(form => form.requestSubmit());
+      await library.locator('#clipList .clip-title').filter({ hasText: title }).waitFor();
+      assert.equal(await library.locator('#clipList .clip-card').count(), 1);
+    }
+
+    await library.goto(`${baseUrl}/inbox`);
+    await library.locator('#reviewTitle').waitFor();
+    assert.equal(await library.locator('#reviewTitle').inputValue(), title);
+    assert.equal(await library.locator('#reviewContent').textContent(), selectedText);
+    assert.deepEqual(
+      (await library.locator('#reviewTags').inputValue()).split('，'),
+      initialTags,
+    );
+    await library.locator('#reviewTags').fill(editedTag);
+    await library.locator('#saveReview').click();
+    await library.waitForFunction(async ({ id, tag }) => {
+      const clip = await fetch(`/api/clips/${id}`).then(response => response.json());
+      return clip.tags.length === 1 && clip.tags[0] === tag;
+    }, { id: clipId, tag: editedTag });
+
+    await library.goto(`${baseUrl}/`);
+    await library.locator('#queryFilter').fill(editedTag);
+    await library.locator('#filterForm').evaluate(form => form.requestSubmit());
+    await library.locator('#clipList .clip-title').filter({ hasText: title }).waitFor();
+    assert.equal(await library.locator('#clipList .clip-card').count(), 1);
+    assert.deepEqual(
+      await library.locator('#clipList .clip-card .tag').allTextContents(),
+      [editedTag],
+    );
     console.log('真实 Chromium 扩展保存与回看检查通过');
   } finally {
     await context.close();
@@ -1721,6 +1772,46 @@ def bundle_export_restart_smoke() -> None:
     print("批量导出筛选、三种格式、ZIP 原图及重启后复导出检查通过")
 
 
+def browser_extension_only_smoke() -> None:
+    """启动真实应用和本地示例页，单独验证浏览器扩展保存流程。"""
+    with tempfile.TemporaryDirectory(
+        prefix="clipnest-extension-smoke-", dir=ROOT
+    ) as temporary_dir:
+        database_path = Path(temporary_dir) / "extension-smoke.sqlite3"
+        fixture, fixture_thread, fixture_url = start_fixture_server()
+        server: subprocess.Popen[str] | None = None
+        try:
+            server, base_url = start_server(database_path)
+            collection = request(
+                base_url, "/api/collections", "POST", {"name": "快速收藏验证"}
+            )
+            browser_extension_smoke(
+                base_url,
+                fixture_url,
+                collection["name"],
+                Path(temporary_dir) / "browser-profile",
+            )
+            saved_clips = request(
+                base_url,
+                f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
+            )
+            assert len(saved_clips) == 1
+            clip = request(base_url, f"/api/clips/{saved_clips[0]['id']}")
+            assert clip["title"] == "扩展真实浏览器页面标题"
+            assert clip["url"] == fixture_url
+            assert clip["content"] == "通过扩展读取并保存的真实选中文字。"
+            assert clip["tags"] == ["收件箱编辑标签"]
+            assert clip["collection_id"] == collection["id"]
+            assert clip["id"] in {
+                item["id"] for item in request(base_url, "/api/inbox")["clips"]
+            }
+        finally:
+            if server is not None:
+                stop_server(server)
+            stop_fixture_server(fixture, fixture_thread)
+    print("浏览器扩展快速收藏、列表搜索与收件箱编辑检查通过")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
@@ -2237,13 +2328,21 @@ def main() -> None:
 
 if __name__ == "__main__":
     argument_parser = argparse.ArgumentParser(description="ClipNest 真实应用冒烟检查")
-    argument_parser.add_argument(
+    smoke_modes = argument_parser.add_mutually_exclusive_group()
+    smoke_modes.add_argument(
         "--bundle-export-only",
         action="store_true",
         help="仅运行批量导出、ZIP 内容与重启后复导出检查",
     )
+    smoke_modes.add_argument(
+        "--browser-extension-only",
+        action="store_true",
+        help="仅运行浏览器扩展真实页面收藏、搜索与编辑检查",
+    )
     arguments = argument_parser.parse_args()
     if arguments.bundle_export_only:
         bundle_export_restart_smoke()
+    elif arguments.browser_extension_only:
+        browser_extension_only_smoke()
     else:
         main()

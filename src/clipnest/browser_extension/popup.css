@@ -179,11 +179,19 @@ textarea::placeholder {
   margin-top: 14px;
 }
 
+.tags-label {
+  margin-top: 12px;
+}
+
 select {
   height: 36px;
   margin-top: 6px;
   padding: 0 9px;
   font-size: 12px;
+}
+
+#tags {
+  margin-top: 6px;
 }
 
 .status {
