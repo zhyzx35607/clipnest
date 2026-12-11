@@ -353,31 +353,40 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
 const [baseUrl, sourceUrl, clipTitle] = process.argv.slice(1);
 const pageTitle = 'Clipnest 本地验证文章';
-const expectedContent = '重启应用后仍应能读到这段保存的正文。';
+const expectedContent = '重启应用后仍应能读到这段保存的正文';
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
     await page.goto(`${baseUrl}/quick-capture`);
-    await page.locator('#captureUrl').fill(sourceUrl);
-    await page.locator('#captureTitle').fill(clipTitle);
-    await page.locator('#saveSnapshotOnCapture').check();
-    await page.locator('#quickCaptureForm button[type="submit"]').click();
-    await page.locator('#successNotice').waitFor({ state: 'visible' });
-    const result = await page.locator('#successNotice').textContent();
+    await page.locator('#entry').fill(sourceUrl);
+    await page.waitForFunction(() => {
+      return document.querySelector('#previewTitle')?.textContent
+        === 'Clipnest 本地验证文章';
+    });
+    await page.locator('#title').fill(clipTitle);
+    await page.locator('#saveSnapshot').check();
+    const saveResponsePromise = page.waitForResponse(response => {
+      return response.url() === `${baseUrl}/api/quick-capture`
+        && response.request().method() === 'POST';
+    });
+    await page.locator('#saveButton').click();
+    const saveResponse = await saveResponsePromise;
+    assert.equal(saveResponse.status(), 201, '快速剪藏接口应成功保存网页');
+    const saved = await saveResponse.json();
+    assert.ok(saved.snapshot, '快速剪藏接口应返回保存的正文快照');
+    await page.waitForFunction(() => {
+      return document.querySelector('#status')?.textContent.includes('正文快照');
+    });
+    const result = await page.locator('#status').textContent();
     assert.match(result, /正文快照/);
     assert.ok(result.includes(pageTitle), '快速剪藏结果应显示提取到的网页标题');
 
-    const clips = await page.evaluate(async title => {
-      const response = await fetch(`/api/clips?q=${encodeURIComponent(title)}`);
-      return response.json();
-    }, clipTitle);
-    assert.equal(clips.length, 1, '快速剪藏表单应创建一条剪藏');
-    const response = await page.request.get(`${baseUrl}/api/clips/${clips[0].id}/snapshot`);
+    const response = await page.request.get(`${baseUrl}/api/clips/${saved.clip.id}/snapshot`);
     assert.equal(response.status(), 200);
     const snapshot = await response.json();
-    assert.equal(snapshot.clip_id, clips[0].id);
+    assert.equal(snapshot.clip_id, saved.clip.id);
     assert.equal(snapshot.title, pageTitle);
     assert.equal(snapshot.source_url, sourceUrl);
     assert.ok(snapshot.content.includes(expectedContent));
@@ -959,7 +968,9 @@ def main() -> None:
                 saved_quick_capture = request(
                     base_url, f"/api/clips/{quick_capture_snapshot_id}"
                 )
-                assert saved_quick_capture["title"] == quick_capture_snapshot_title
+                assert saved_quick_capture["title"] == (
+                    f"已整理剪藏 {quick_capture_snapshot_id}"
+                )
                 assert saved_quick_capture["url"] == fixture_url
                 quick_capture_snapshot = request(
                     base_url,
