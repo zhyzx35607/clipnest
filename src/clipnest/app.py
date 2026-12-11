@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.collections import CollectionStore
+from clipnest.epub_export.router import create_router as create_epub_router
 from clipnest.offline_snapshots import SnapshotStore
 from clipnest.quick_capture import create_router
 from clipnest.shared_collections.router import (
@@ -265,6 +266,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
 
     app.include_router(create_router(get_store, get_snapshot_store))
     app.include_router(create_shared_collections_router(get_store))
+    app.include_router(create_epub_router(get_store, get_snapshot_store))
     app.mount(
         "/static",
         StaticFiles(directory=static_dir, check_dir=False),

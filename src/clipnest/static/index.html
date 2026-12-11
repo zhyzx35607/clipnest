@@ -72,6 +72,8 @@
     .filter-row .search-field { width: min(280px, 100%); }
     .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
     .results-heading h2 { margin: 0; font-size: 18px; }
+    .results-actions { display: flex; align-items: center; gap: 10px; }
+    .download-link { text-decoration: none; white-space: nowrap; }
     .result-count { color: var(--muted); font-size: 13px; }
     .clip-list { display: grid; gap: 11px; }
     .clip-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 18px 19px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
@@ -231,7 +233,10 @@
 
       <div class="results-heading">
         <h2>剪藏</h2>
-        <span class="result-count" id="resultCount"></span>
+        <div class="results-actions">
+          <span class="result-count" id="resultCount"></span>
+          <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
+        </div>
       </div>
       <section class="section" id="collectionHighlightsSection" hidden aria-labelledby="collectionHighlightsHeading">
         <div class="results-heading" style="margin: 0 0 12px">
@@ -310,8 +315,12 @@
     <div class="dialog-content">
       <div class="dialog-head">
         <h2 id="detailTitle">剪藏详情</h2>
-        <button class="quiet-button" id="closeDialog" type="button">关闭</button>
+        <div class="results-actions">
+          <a class="quiet-button download-link" id="exportClipEpub" download>下载 EPUB</a>
+          <button class="quiet-button" id="closeDialog" type="button">关闭</button>
+        </div>
       </div>
+      <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
       <section class="highlight-summary-section" aria-labelledby="detailHighlightsHeading">
         <div class="detail-label" id="detailHighlightsHeading">划线摘录</div>
@@ -404,6 +413,7 @@
         return;
       }
       document.querySelector("#snapshotStatus").textContent = `已保存 · ${snapshot.content.length} 字 · ${clipDate(snapshot.saved_at)}`;
+      document.querySelector("#epubContentHint").hidden = true;
       document.querySelector("#offlineSnapshotTitle").textContent = snapshot.title;
       const link = document.querySelector("#offlineSnapshotLink");
       link.href = snapshot.source_url;
@@ -429,6 +439,8 @@
       const clip = await request(`/api/clips/${id}`);
       if (state.activeClipId !== id) return;
       document.querySelector("#detailTitle").textContent = clip.title || clip.url;
+      document.querySelector("#exportClipEpub").href = `/api/clips/${id}/epub`;
+      document.querySelector("#epubContentHint").hidden = Boolean(clip.content && clip.content.trim());
       const body = document.querySelector("#detailBody");
       body.replaceChildren();
       const addRow = (label, value, isLink = false) => {
@@ -498,6 +510,10 @@
       document.querySelector("#inboxShortcut").hidden = state.isInbox || state.isQuickCapture || state.isSettings;
       document.querySelector("#inboxLink").setAttribute("aria-current", state.isInbox ? "page" : "false");
       document.querySelector("#settingsLink").setAttribute("aria-current", state.isSettings ? "page" : "false");
+      const collection = state.collections.find(item => item.id === state.selectedCollection);
+      const exportLink = document.querySelector("#exportCollectionEpub");
+      exportLink.hidden = homeView.hidden || !collection;
+      if (collection) exportLink.href = `/api/collections/${collection.id}/epub`;
     }
 
     function renderCaptureFields() {
@@ -985,6 +1001,14 @@
 
     document.querySelector("#openHighlightReader").addEventListener("click", () => {
       if (state.activeClipId) window.location.assign(`/clips/${state.activeClipId}/read`);
+    });
+
+    document.querySelector("#exportCollectionEpub").addEventListener("click", event => {
+      const collection = state.collections.find(item => item.id === state.selectedCollection);
+      if (!collection || !collection.clip_count) {
+        event.preventDefault();
+        showError(new Error("当前收藏集没有可导出的剪藏，请先添加剪藏。"));
+      }
     });
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());

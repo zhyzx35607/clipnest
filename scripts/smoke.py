@@ -12,6 +12,8 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
+from xml.etree import ElementTree
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -933,6 +935,124 @@ const expectedHighlight = highlightJson ? JSON.parse(highlightJson) : null;
         raise RuntimeError("分享阅读页浏览器冒烟检查失败")
 
 
+def epub_browser_smoke(
+    base_url: str,
+    collection_name: str,
+    download_path: Path,
+    clip: dict[str, Any],
+    snapshot_text: str,
+    empty_clip_id: int,
+) -> None:
+    """从真实收藏集页面下载 EPUB，并检查目录、章节与原文链接。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("EPUB 浏览器冒烟检查需要 Node.js 20 或更高版本")
+
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, collectionName, downloadPath, clipId, emptyClipId, emptyCollectionId] = process.argv.slice(1);
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ acceptDownloads: true });
+    async function downloadEpub(selector, target) {
+      const downloadPromise = page.waitForEvent('download');
+      await page.locator(selector).click();
+      const download = await downloadPromise;
+      assert.match(download.suggestedFilename(), /\.epub$/i);
+      await download.saveAs(target);
+    }
+    await page.goto(baseUrl);
+    const collection = page.locator('#collectionList button[data-action="select-collection"]')
+      .filter({ hasText: collectionName });
+    await collection.click();
+    await page.waitForFunction(
+      name => document.querySelector('#pageTitle')?.textContent === name,
+      collectionName
+    );
+    await downloadEpub('#exportCollectionEpub', downloadPath);
+
+    await page.goto(`${baseUrl}/?clip=${clipId}`);
+    await page.locator('#detailDialog[open]').waitFor();
+    await downloadEpub('#exportClipEpub', `${downloadPath}.clip.epub`);
+    await page.goto(`${baseUrl}/?clip=${emptyClipId}`);
+    await page.locator('#epubContentHint').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#epubContentHint').textContent(), /没有已保存的正文/);
+    await downloadEpub('#exportClipEpub', `${downloadPath}.empty.epub`);
+
+    await page.goto(baseUrl);
+    await page.locator(`#collectionList button[data-action="select-collection"][data-id="${emptyCollectionId}"]`).click();
+    await page.locator('#exportCollectionEpub').click();
+    assert.match(await page.locator('#notice').textContent(), /没有可导出的剪藏/);
+    const response = await page.request.get(`${baseUrl}/api/collections/${emptyCollectionId}/epub`);
+    assert.equal(response.status(), 422);
+    assert.match((await response.json()).detail, /没有可导出的剪藏/);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    empty_collection = request(
+        base_url, "/api/collections", "POST", {"name": "空收藏集导出验证"}
+    )
+    try:
+        result = subprocess.run(
+            [
+                node, "-e", browser_script, base_url, collection_name,
+                str(download_path), str(clip["id"]), str(empty_clip_id),
+                str(empty_collection["id"]),
+            ],
+            cwd=ROOT,
+            env=environment,
+            text=True,
+            check=False,
+            timeout=BROWSER_SMOKE_TIMEOUT,
+        )
+    finally:
+        request(base_url, f"/api/collections/{empty_collection['id']}", "DELETE")
+    if result.returncode != 0:
+        raise RuntimeError("真实收藏集 EPUB 下载浏览器冒烟检查失败")
+
+    for suffix in ("", ".clip.epub", ".empty.epub"):
+        with zipfile.ZipFile(f"{download_path}{suffix}") as epub:
+            entries = epub.infolist()
+            assert entries and entries[0].filename == "mimetype"
+            assert entries[0].compress_type == zipfile.ZIP_STORED
+            assert epub.read("mimetype") == b"application/epub+zip"
+            assert epub.testzip() is None
+            navigation = ElementTree.fromstring(epub.read("OEBPS/nav.xhtml"))
+            namespace = "{http://www.w3.org/1999/xhtml}"
+            toc_links = navigation.findall(f".//{namespace}nav//{namespace}a")
+            chapter_paths = [f"OEBPS/{link.attrib['href']}" for link in toc_links]
+            assert chapter_paths and all(path in epub.namelist() for path in chapter_paths)
+            chapter_documents = [
+                ElementTree.fromstring(epub.read(path)) for path in chapter_paths
+            ]
+            chapter_text = ["".join(document.itertext()) for document in chapter_documents]
+            if suffix == ".empty.epub":
+                assert any("暂无正文内容" in text for text in chapter_text)
+                continue
+            assert any(
+                all(clip[field] in text for field in ("title", "notes", "content"))
+                for text in chapter_text
+            )
+            source_links = {
+                link.attrib.get("href")
+                for document in chapter_documents
+                for link in document.findall(f".//{namespace}a")
+            }
+            assert clip["url"] in source_links
+            if not suffix:
+                assert any(snapshot_text in text for text in chapter_text)
+    print("真实收藏集与剪藏 EPUB 下载、目录、快照正文、来源链接和空内容提示检查通过")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
@@ -1007,11 +1127,30 @@ def main() -> None:
                     clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
                 }
 
+                outside_inbox = request(
+                    base_url,
+                    "/api/clips",
+                    "POST",
+                    {
+                        "url": "https://example.org/finished",
+                        "title": "直接保存",
+                        "send_to_inbox": False,
+                    },
+                )
+                epub_browser_smoke(
+                    base_url,
+                    collection["name"],
+                    Path(temporary_dir) / "collection.epub",
+                    captured_clip,
+                    offline_expected_content,
+                    outside_inbox["id"],
+                )
+
                 browser_extension_smoke(
                     base_url,
                     fixture_url,
                     collection["name"],
-                    Path(temporary_dir) / "extension-profile",
+                    Path(temporary_dir) / "p",
                 )
                 extension_clips = request(
                     base_url,
@@ -1082,16 +1221,6 @@ def main() -> None:
                         "title": "待整理的文档",
                         "tags": ["Python"],
                         "send_to_inbox": True,
-                    },
-                )
-                outside_inbox = request(
-                    base_url,
-                    "/api/clips",
-                    "POST",
-                    {
-                        "url": "https://example.org/finished",
-                        "title": "直接保存",
-                        "send_to_inbox": False,
                     },
                 )
 
