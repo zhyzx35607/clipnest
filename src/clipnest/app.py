@@ -18,6 +18,11 @@ from clipnest.quick_capture import create_router
 from clipnest.shared_collections.router import (
     create_router as create_shared_collections_router,
 )
+from clipnest.snippet_templates import (
+    SnippetTemplateStore,
+    extract_fields,
+    fill_template,
+)
 
 
 class ClipInput(BaseModel):
@@ -51,6 +56,27 @@ class HighlightInput(BaseModel):
     suffix: str = ""
 
 
+class SnippetTemplateInput(BaseModel):
+    name: str
+    body: str
+    source_clip_id: int | None = None
+
+
+class SnippetTemplateFromClipInput(BaseModel):
+    name: str | None = None
+    body: str | None = None
+
+
+class SnippetTemplateRenderInput(BaseModel):
+    values: dict[str, str] = Field(default_factory=dict)
+
+
+class SnippetTemplateClipInput(BaseModel):
+    values: dict[str, str] = Field(default_factory=dict)
+    title: str | None = None
+    collection_id: int | None = None
+
+
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
     app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
@@ -74,6 +100,15 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             snapshot_store = SnapshotStore(store.database_path)
             request.app.state.snapshot_store = snapshot_store
         return snapshot_store
+
+    def get_template_store(
+        request: Request, store: CollectionStore = Depends(get_store)
+    ) -> SnippetTemplateStore:
+        template_store = getattr(request.app.state, "snippet_template_store", None)
+        if template_store is None:
+            template_store = SnippetTemplateStore(store.database_path)
+            request.app.state.snippet_template_store = template_store
+        return template_store
 
     @app.exception_handler(ValueError)
     async def invalid_input_handler(_: Request, exc: ValueError) -> JSONResponse:
@@ -114,6 +149,96 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     def list_inbox(store: CollectionStore = Depends(get_store)) -> dict:
         clips = store.list_inbox()
         return {"count": len(clips), "clips": clips}
+
+    @app.get("/api/templates")
+    def list_templates(
+        q: str | None = None,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+    ) -> list[dict]:
+        return templates.list_templates(query=q)
+
+    @app.post("/api/templates", status_code=201)
+    def create_template(
+        payload: SnippetTemplateInput,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        if payload.source_clip_id is not None:
+            store.get_clip(payload.source_clip_id)
+        return templates.create_template(
+            payload.name,
+            payload.body,
+            source_clip_id=payload.source_clip_id,
+        )
+
+    @app.get("/api/templates/{template_id}")
+    def get_template(
+        template_id: int,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+    ) -> dict:
+        return templates.get_template(template_id)
+
+    @app.put("/api/templates/{template_id}")
+    def update_template(
+        template_id: int,
+        payload: SnippetTemplateInput,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+    ) -> dict:
+        return templates.update_template(template_id, payload.name, payload.body)
+
+    @app.post("/api/templates/{template_id}/render")
+    def render_template(
+        template_id: int,
+        payload: SnippetTemplateRenderInput,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+    ) -> dict:
+        template = templates.get_template(template_id)
+        return {
+            "text": fill_template(template["body"], payload.values),
+            "fields": extract_fields(template["body"]),
+        }
+
+    @app.post("/api/templates/{template_id}/clips", status_code=201)
+    def save_rendered_template(
+        template_id: int,
+        payload: SnippetTemplateClipInput,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        template = templates.get_template(template_id)
+        text = fill_template(template["body"], payload.values)
+        if not text.strip():
+            raise ValueError("生成内容不能为空")
+        return store.create_clip(
+            title=(payload.title or template["name"]).strip(),
+            content=text,
+            source_type="text",
+            collection_id=payload.collection_id,
+        )
+
+    @app.post("/api/clips/{clip_id}/template", status_code=201)
+    def create_template_from_clip(
+        clip_id: int,
+        payload: SnippetTemplateFromClipInput,
+        templates: SnippetTemplateStore = Depends(get_template_store),
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        clip = store.get_clip(clip_id)
+        body = payload.body
+        if body is None:
+            body = str(clip.get("content") or "").strip()
+            if not body:
+                body = str(clip.get("notes") or "").strip()
+            if not body:
+                body = str(clip.get("title") or "").strip()
+        name = (payload.name or str(clip.get("title") or "")).strip()
+        if not name:
+            name = "未命名模板"
+        return templates.create_template(
+            name,
+            body,
+            source_clip_id=clip_id,
+        )
 
     @app.post("/api/clips", status_code=201)
     def create_clip(

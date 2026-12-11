@@ -174,6 +174,182 @@ def next_clip_id(result: dict[str, Any]) -> int | None:
     return next_clip
 
 
+def run_clipboard_browser_script(base_url: str, script: str, *arguments: str) -> None:
+    """用有头 Chromium 执行需要访问桌面剪贴板的真实页面流程。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("模板剪贴板冒烟检查需要 Node.js")
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    available = subprocess.run(
+        [node, "-e", "require.resolve(process.env.CLIPNEST_PLAYWRIGHT_MODULE)"],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+        timeout=10,
+    )
+    if available.returncode != 0:
+        raise RuntimeError("缺少 Playwright 浏览器测试依赖，请先运行 npm ci")
+
+    command = [node, "-e", script, base_url, *arguments]
+    if os.environ.get("CLIPNEST_HEADED_SMOKE") == "1" and not os.environ.get("DISPLAY"):
+        xvfb_run = shutil.which("xvfb-run")
+        if xvfb_run is None:
+            raise RuntimeError("系统剪贴板冒烟检查需要图形环境或 xvfb-run")
+        command = [xvfb_run, "-a", *command]
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("填空模板真实浏览器冒烟检查失败")
+
+
+def snippet_template_browser_smoke(base_url: str, collection_name: str) -> None:
+    """从真实文字剪藏转为模板，预览、复制、粘贴并保存生成结果。"""
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, collectionName] = process.argv.slice(1);
+const sourceTitle = '待转换通知原文';
+const sourceText = '各位好，王宁负责「ClipNest」，项目将于2026年12月20日发布。请王宁关注后续安排。';
+const templateName = '项目发布通知';
+const templateBody = '各位好，{{姓名}}负责「{{项目}}」，项目将于{{日期}}发布。请{{姓名}}关注后续安排。';
+const expected = '各位好，林青负责「ClipNest 下一版」，项目将于2027年1月5日发布。请林青关注后续安排。';
+
+(async () => {
+  const browser = await chromium.launch({
+    headless: process.env.CLIPNEST_HEADED_SMOKE !== '1',
+    args: ['--no-sandbox', '--disable-dev-shm-usage']
+  });
+  try {
+    const context = await browser.newContext();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseUrl });
+    const page = await context.newPage();
+    await page.goto(baseUrl);
+    await page.locator('#clipTitle').fill(sourceTitle);
+    await page.locator('#clipContent').fill(sourceText);
+    await page.locator('#sendToInbox').uncheck();
+    await page.locator('#clipForm button[type="submit"]').click();
+    await page.locator('#successNotice').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#successNotice').textContent(), /剪藏已保存/);
+
+    await page.locator('#queryFilter').fill(sourceTitle);
+    await page.locator('#filterForm button[type="submit"]').click();
+    const sourceClip = page.locator('button[data-action="open-clip"]').filter({ hasText: sourceTitle });
+    await sourceClip.waitFor();
+    await sourceClip.click();
+    await page.locator('#detailDialog[open]').waitFor();
+    assert.equal(await page.locator('#detailBody').textContent().then(text => text.includes(sourceText)), true);
+    await page.locator('#makeTemplateFromClip').click();
+    await page.locator('#templateDialog[open]').waitFor();
+
+    await page.locator('#templateName').fill(templateName);
+    await page.locator('#templateBody').fill(templateBody);
+    assert.equal(await page.locator('#templateFields input[data-template-field="姓名"]').count(), 1,
+      '重复的姓名字段只应生成一个输入框');
+    assert.equal(await page.locator('#templateFields input[data-template-field="项目"]').count(), 1);
+    assert.equal(await page.locator('#templateFields input[data-template-field="日期"]').count(), 1);
+    await page.locator('#templateFields input[data-template-field="姓名"]').fill('林青');
+    await page.locator('#templateFields input[data-template-field="项目"]').fill('ClipNest 下一版');
+    await page.locator('#templateFields input[data-template-field="日期"]').fill('2027年1月5日');
+    assert.equal(await page.locator('#templatePreview').textContent(), expected,
+      '编辑字段时预览应立即生成完整通知');
+
+    await page.locator('#copyTemplateResult').click();
+    await page.waitForFunction(() => document.querySelector('#successNotice')?.textContent.includes('已复制'));
+    const editorPage = await context.newPage();
+    await editorPage.goto(baseUrl);
+    await editorPage.evaluate(() => {
+      const element = document.createElement('textarea');
+      element.id = 'clipboardEditor';
+      element.setAttribute('aria-label', '剪贴板粘贴核对编辑器');
+      document.body.append(element);
+    });
+    await editorPage.locator('#clipboardEditor').focus();
+    await editorPage.keyboard.press('Control+V');
+    await editorPage.waitForFunction(expectedText =>
+      document.querySelector('#clipboardEditor')?.value === expectedText, expected);
+    assert.equal(await editorPage.locator('#clipboardEditor').inputValue(), expected,
+      '真实 Chromium 剪贴板粘贴到编辑器后的全文应与预览一致');
+
+    await page.locator('#templateResultCollection').selectOption({ label: collectionName });
+    await page.locator('#saveTemplateResult').click();
+    await page.waitForFunction(() => document.querySelector('#successNotice')?.textContent.includes('已保存并加入收藏集'));
+    console.log('模板转换、重复字段、实时预览、剪贴板粘贴与收藏检查通过');
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    run_clipboard_browser_script(base_url, browser_script, collection_name)
+
+
+def snippet_template_reopen_browser_smoke(base_url: str, template_name: str) -> None:
+    """应用重启后搜索已保存模板，重新填写并核对预览。"""
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, templateName] = process.argv.slice(1);
+const expected = '各位好，林青负责「ClipNest 下一版」，项目将于2027年1月5日发布。请林青关注后续安排。';
+
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${baseUrl}/?templates=1`);
+    await page.locator('#templateQuery').fill(templateName);
+    await page.locator('#templateSearchForm').evaluate(form => form.requestSubmit());
+    const openTemplate = page.locator('#templateList button[data-action="open-template"]');
+    await openTemplate.waitFor();
+    assert.equal(await page.locator('#templateList .template-card h3').textContent(), templateName);
+    await openTemplate.click();
+    await page.locator('#templateDialog[open]').waitFor();
+    assert.equal(await page.locator('#templateName').inputValue(), templateName);
+    assert.equal(await page.locator('#templateFields input[data-template-field="姓名"]').count(), 1);
+    await page.locator('#templateFields input[data-template-field="姓名"]').fill('林青');
+    await page.locator('#templateFields input[data-template-field="项目"]').fill('ClipNest 下一版');
+    await page.locator('#templateFields input[data-template-field="日期"]').fill('2027年1月5日');
+    assert.equal(await page.locator('#templatePreview').textContent(), expected);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    environment_args = [template_name]
+    # The reopen step needs no clipboard permission and can run headless.
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("模板恢复冒烟检查需要 Node.js")
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    command = [node, "-e", browser_script, base_url, *environment_args]
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=BROWSER_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("重启后填空模板浏览器检查失败")
+
+
 def browser_smoke(base_url: str, collection_name: str) -> None:
     """Exercise the generated bookmarklet in Chromium using Playwright."""
     node = shutil.which("node")
@@ -1109,6 +1285,30 @@ def main() -> None:
                 # The browser check starts with an empty inbox and verifies its first save.
                 browser_smoke(base_url, collection["name"])
                 captured_source_url = f"{base_url}/"
+
+                # Exercise template conversion and clipboard use in a real page,
+                # then restart FastAPI before searching and reusing the template.
+                template_collection = request(
+                    base_url, "/api/collections", "POST", {"name": "模板生成结果"}
+                )
+                snippet_template_browser_smoke(base_url, template_collection["name"])
+                template_result_text = (
+                    "各位好，林青负责「ClipNest 下一版」，项目将于2027年1月5日发布。"
+                    "请林青关注后续安排。"
+                )
+                saved_template_results = request(
+                    base_url,
+                    f"/api/clips?{urlencode({'q': '项目发布通知'})}",
+                )
+                assert any(
+                    clip["content"] == template_result_text
+                    and clip["collection_id"] == template_collection["id"]
+                    for clip in saved_template_results
+                ), "生成文字应保存为可搜索且加入收藏集的剪藏"
+                stop_server(server)
+                server, base_url = start_server(database_path)
+                snippet_template_reopen_browser_smoke(base_url, "项目发布通知")
+
                 browser_capture_results = request(
                     base_url,
                     f"/api/clips?{urlencode({'q': '浏览器实际页面标题'})}",

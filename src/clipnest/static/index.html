@@ -114,6 +114,19 @@
     .highlight-jump { display: inline-block; margin-top: 9px; color: var(--green-dark); font-size: 13px; font-weight: 650; text-decoration: none; }
     .highlight-jump:hover { text-decoration: underline; text-underline-offset: 3px; }
     .highlight-empty { margin: 0; color: var(--muted); font-size: 13px; }
+    .template-list { display: grid; gap: 11px; }
+    .template-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .template-card h3 { margin: 0; font-size: 16px; }
+    .template-card p { margin: 6px 0 0; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .template-actions, .template-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .template-editor { display: grid; gap: 15px; }
+    .template-editor label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .template-editor input, .template-editor textarea, .template-editor select { width: 100%; color: var(--ink); font-size: 15px; }
+    .template-editor textarea { min-height: 120px; }
+    .template-field-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .template-preview { margin: 0; min-height: 72px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: #f8faf8; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .template-subheading { margin: 0 0 8px; font-size: 14px; }
+    .template-help { margin: -8px 0 0; color: var(--muted); font-size: 13px; }
     .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr); gap: 18px; align-items: start; }
     .review-source { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
     .review-content { border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -162,6 +175,7 @@
       .clip-card { grid-template-columns: 1fr; }
       .clip-tools { justify-content: start; flex-wrap: wrap; }
       .review-layout { grid-template-columns: 1fr; }
+      .template-card { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -174,6 +188,7 @@
           <span class="nav-name">待整理</span><span class="count" id="inboxCount">0</span>
         </a>
         <a class="nav-item" href="/quick-capture"><span class="nav-name">快速剪藏</span></a>
+        <a class="nav-item" id="templatesLink" href="/?templates=1" aria-current="false"><span class="nav-name">填空模板</span></a>
         <a class="nav-item" href="/topics"><span class="nav-name">主题阅读页</span></a>
         <div class="nav-list" id="collectionList"></div>
         <a class="nav-item" id="settingsLink" href="/?settings=1"><span class="nav-name">设置</span></a>
@@ -248,6 +263,21 @@
       <div id="clipList" class="clip-list" aria-live="polite"><div class="loading">正在载入剪藏…</div></div>
       </div>
 
+      <section id="templatesView" hidden>
+        <section class="section" aria-labelledby="templatesHeading">
+          <div class="results-heading" style="margin: 0 0 14px">
+            <h2 id="templatesHeading">我的填空模板</h2>
+            <button class="primary-button" id="newTemplate" type="button">新建模板</button>
+          </div>
+          <form class="filter-row" id="templateSearchForm">
+            <label class="sr-only" for="templateQuery">搜索模板</label>
+            <input class="search-field" id="templateQuery" name="q" placeholder="搜索模板名称或正文">
+            <button class="primary-button" type="submit">搜索模板</button>
+          </form>
+        </section>
+        <div id="templateList" class="template-list" aria-live="polite"><div class="loading">正在载入模板…</div></div>
+      </section>
+
       <section id="inboxView" hidden>
         <section class="section" aria-labelledby="reviewHeading">
           <div class="results-heading" style="margin-top: 0">
@@ -317,6 +347,7 @@
         <h2 id="detailTitle">剪藏详情</h2>
         <div class="results-actions">
           <a class="quiet-button download-link" id="exportClipEpub" download>下载 EPUB</a>
+          <button class="quiet-button" id="makeTemplateFromClip" type="button" hidden>转为填空模板</button>
           <button class="quiet-button" id="closeDialog" type="button">关闭</button>
         </div>
       </div>
@@ -343,6 +374,34 @@
     </div>
   </dialog>
 
+  <dialog id="templateDialog" aria-labelledby="templateDialogTitle">
+    <form class="dialog-content template-editor" id="templateForm">
+      <div class="dialog-head">
+        <h2 id="templateDialogTitle">新建填空模板</h2>
+        <button class="quiet-button" id="closeTemplateDialog" type="button">关闭</button>
+      </div>
+      <label for="templateName">模板名称<input id="templateName" name="name" maxlength="160" required placeholder="例如：项目进度通知"></label>
+      <label for="templateBody">模板正文<textarea id="templateBody" name="body" required placeholder="你好，{{姓名}}，{{项目}}将于{{日期}}发布。"></textarea></label>
+      <p class="template-help">用 {{字段名}} 标记需要填写的内容；同名字段会共用一次输入。</p>
+      <section aria-labelledby="templateFieldsHeading">
+        <h3 class="template-subheading" id="templateFieldsHeading">填写字段</h3>
+        <div class="template-field-list" id="templateFields"></div>
+      </section>
+      <section aria-labelledby="templatePreviewHeading">
+        <h3 class="template-subheading" id="templatePreviewHeading">生成预览</h3>
+        <pre class="template-preview" id="templatePreview" aria-live="polite"></pre>
+      </section>
+      <label for="templateResultCollection">保存生成结果到收藏集（可选）
+        <select id="templateResultCollection"><option value="">不加入收藏集</option></select>
+      </label>
+      <div class="template-dialog-actions">
+        <button class="primary-button" id="saveTemplate" type="submit">保存模板</button>
+        <button class="quiet-button" id="copyTemplateResult" type="button">复制生成文字</button>
+        <button class="quiet-button" id="saveTemplateResult" type="button">保存生成结果</button>
+      </div>
+    </form>
+  </dialog>
+
   <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
@@ -351,16 +410,21 @@
       activeClipId: null,
       isInbox: window.location.pathname === "/inbox",
       isQuickCapture: window.location.pathname === "/quick-capture",
-      isSettings: new URLSearchParams(window.location.search).get("settings") === "1"
+      isSettings: new URLSearchParams(window.location.search).get("settings") === "1",
+      isTemplates: new URLSearchParams(window.location.search).get("templates") === "1"
     };
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
     const detailDialog = document.querySelector("#detailDialog");
+    const templateDialog = document.querySelector("#templateDialog");
     const homeView = document.querySelector("#homeView");
     const inboxView = document.querySelector("#inboxView");
     const quickCaptureView = document.querySelector("#quickCaptureView");
     const settingsView = document.querySelector("#settingsView");
+    const templatesView = document.querySelector("#templatesView");
+    let activeTemplateId = null;
+    let activeTemplateValues = {};
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -458,6 +522,9 @@
       addRow("保存时间", clipDate(clip.created_at));
       const snapshotSection = document.querySelector("#snapshotSection");
       snapshotSection.hidden = !clip.url;
+      const makeTemplate = document.querySelector("#makeTemplateFromClip");
+      makeTemplate.hidden = !(clip.content && clip.content.trim());
+      makeTemplate.disabled = false;
       document.querySelector("#saveSnapshot").disabled = false;
       document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
       setSnapshotView(null);
@@ -482,15 +549,195 @@
       return String(value || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
     }
 
+    function templateFields(body) {
+      const fields = [];
+      const seen = new Set();
+      for (const match of String(body || "").matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+        const name = match[1].trim();
+        if (name && !seen.has(name)) {
+          seen.add(name);
+          fields.push(name);
+        }
+      }
+      return fields;
+    }
+
+    function fillTemplate(body, values) {
+      return String(body || "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, rawName) => values[rawName.trim()] || "");
+    }
+
+    function readTemplateValues() {
+      for (const input of document.querySelectorAll("#templateFields input[data-template-field]")) {
+        activeTemplateValues[input.dataset.templateField] = input.value;
+      }
+      return { ...activeTemplateValues };
+    }
+
+    function renderTemplateFields() {
+      const container = document.querySelector("#templateFields");
+      const names = templateFields(document.querySelector("#templateBody").value);
+      container.replaceChildren();
+      if (!names.length) {
+        const note = document.createElement("p");
+        note.className = "template-help";
+        note.textContent = "正文中还没有填空字段。可在正文里添加 {{字段名}}。";
+        container.append(note);
+        return;
+      }
+      for (const name of names) {
+        const label = document.createElement("label");
+        label.textContent = name;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.dataset.templateField = name;
+        input.value = activeTemplateValues[name] || "";
+        input.addEventListener("input", () => {
+          activeTemplateValues[name] = input.value;
+          updateTemplatePreview();
+        });
+        label.append(input);
+        container.append(label);
+      }
+    }
+
+    function updateTemplatePreview() {
+      document.querySelector("#templatePreview").textContent = fillTemplate(
+        document.querySelector("#templateBody").value,
+        readTemplateValues()
+      );
+    }
+
+    function resetTemplateFields() {
+      const select = document.querySelector("#templateResultCollection");
+      select.replaceChildren(new Option("不加入收藏集", ""));
+      for (const collection of state.collections) select.append(new Option(collection.name, collection.id));
+    }
+
+    function showTemplateEditor(template = null) {
+      activeTemplateId = template?.id ?? null;
+      activeTemplateValues = {};
+      document.querySelector("#templateDialogTitle").textContent = activeTemplateId ? "填写并编辑模板" : "新建填空模板";
+      document.querySelector("#templateName").value = template?.name || "";
+      document.querySelector("#templateBody").value = template?.body || "";
+      resetTemplateFields();
+      renderTemplateFields();
+      updateTemplatePreview();
+      templateDialog.showModal();
+    }
+
+    async function loadTemplateList(query = document.querySelector("#templateQuery").value.trim()) {
+      const container = document.querySelector("#templateList");
+      container.innerHTML = '<div class="loading">正在载入模板…</div>';
+      const params = new URLSearchParams();
+      if (query) params.set("q", query);
+      const templates = await request(`/api/templates${params.size ? `?${params}` : ""}`);
+      container.replaceChildren();
+      if (!templates.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = query ? "没有找到匹配的模板。" : "还没有填空模板。可以新建模板，或从已有文字剪藏转换。";
+        container.append(empty);
+        return;
+      }
+      for (const template of templates) {
+        const card = document.createElement("article");
+        card.className = "template-card";
+        const summary = document.createElement("div");
+        const title = document.createElement("h3");
+        title.textContent = template.name;
+        const body = document.createElement("p");
+        body.textContent = template.body;
+        summary.append(title, body);
+        const actions = document.createElement("div");
+        actions.className = "template-actions";
+        actions.append(button("打开并填写", "primary-button", "open-template", { "data-id": template.id }));
+        card.append(summary, actions);
+        container.append(card);
+      }
+    }
+
+    async function saveTemplateRecord() {
+      const name = document.querySelector("#templateName").value.trim();
+      const body = document.querySelector("#templateBody").value;
+      if (!name || !body.trim()) throw new Error("请填写模板名称和正文。");
+      const values = { name, body };
+      const template = activeTemplateId
+        ? await request(`/api/templates/${activeTemplateId}`, { method: "PUT", body: JSON.stringify(values) })
+        : await request("/api/templates", { method: "POST", body: JSON.stringify(values) });
+      activeTemplateId = template.id ?? activeTemplateId;
+      document.querySelector("#templateDialogTitle").textContent = "填写并编辑模板";
+      await loadTemplateList();
+      return template;
+    }
+
+    async function renderedTemplateText() {
+      const values = readTemplateValues();
+      if (activeTemplateId) {
+        const rendered = await request(`/api/templates/${activeTemplateId}/render`, {
+          method: "POST", body: JSON.stringify({ values })
+        });
+        document.querySelector("#templatePreview").textContent = rendered.text;
+        return rendered.text;
+      }
+      return fillTemplate(document.querySelector("#templateBody").value, values);
+    }
+
+    async function copyTemplateResult() {
+      await saveTemplateRecord();
+      const text = await renderedTemplateText();
+      if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
+      await navigator.clipboard.writeText(text);
+      showSuccess("生成文字已复制，可以直接粘贴使用。");
+    }
+
+    async function saveTemplateResult() {
+      await saveTemplateRecord();
+      const values = readTemplateValues();
+      const collectionValue = document.querySelector("#templateResultCollection").value;
+      const clip = await request(`/api/templates/${activeTemplateId}/clips`, {
+        method: "POST", body: JSON.stringify({
+          values,
+          title: document.querySelector("#templateName").value.trim(),
+          collection_id: collectionValue ? Number(collectionValue) : null
+        })
+      });
+      showSuccess(collectionValue ? "生成文字已保存并加入收藏集。" : "生成文字已保存为剪藏，可搜索和收藏。");
+      await refresh();
+    }
+
+    async function convertClipToTemplate() {
+      const clipId = state.activeClipId;
+      if (!clipId) return;
+      const control = document.querySelector("#makeTemplateFromClip");
+      control.disabled = true;
+      try {
+        const template = await request(`/api/clips/${clipId}/template`, { method: "POST", body: "{}" });
+        state.isInbox = false;
+        state.isQuickCapture = false;
+        state.isSettings = false;
+        state.isTemplates = true;
+        history.pushState({}, "", "/?templates=1");
+        renderPageMode();
+        await loadTemplateList();
+        detailDialog.close();
+        showTemplateEditor(template);
+      } finally {
+        control.disabled = false;
+      }
+    }
+
     function renderPageMode() {
-      homeView.hidden = state.isInbox || state.isQuickCapture || state.isSettings;
-      inboxView.hidden = !state.isInbox || state.isQuickCapture || state.isSettings;
+      homeView.hidden = state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates;
+      templatesView.hidden = !state.isTemplates;
+      inboxView.hidden = !state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates;
       quickCaptureView.hidden = !state.isQuickCapture;
       settingsView.hidden = !state.isSettings;
       document.querySelector("#pageTitle").textContent = state.isQuickCapture
         ? "保存网页"
         : state.isSettings
           ? "设置"
+          : state.isTemplates
+            ? "填空模板"
           : state.isInbox
             ? "待整理收件箱"
             : state.selectedCollection === null
@@ -500,6 +747,8 @@
         ? "检查页面信息，补充标签和备注后保存。"
         : state.isSettings
           ? "配置浏览器一键剪藏。"
+          : state.isTemplates
+            ? "把常用文字保存为模板，填写字段后预览、复制或保存生成结果。"
           : state.isInbox
             ? "逐条补全标题、标签和备注，再归入收藏集。"
             : "保存链接或文字，按来源与标签快速找回。";
@@ -507,9 +756,10 @@
         ? "返回全部剪藏"
         : `待整理 · ${state.inboxCount} 条`;
       document.querySelector("#inboxShortcut").href = state.isInbox ? "/" : "/inbox";
-      document.querySelector("#inboxShortcut").hidden = state.isInbox || state.isQuickCapture || state.isSettings;
+      document.querySelector("#inboxShortcut").hidden = state.isInbox || state.isQuickCapture || state.isSettings || state.isTemplates;
       document.querySelector("#inboxLink").setAttribute("aria-current", state.isInbox ? "page" : "false");
       document.querySelector("#settingsLink").setAttribute("aria-current", state.isSettings ? "page" : "false");
+      document.querySelector("#templatesLink").setAttribute("aria-current", state.isTemplates ? "page" : "false");
       const collection = state.collections.find(item => item.id === state.selectedCollection);
       const exportLink = document.querySelector("#exportCollectionEpub");
       exportLink.hidden = homeView.hidden || !collection;
@@ -771,6 +1021,15 @@
         renderClips();
         renderReview();
         await loadCollectionHighlights();
+        if (state.isTemplates) {
+          try {
+            await loadTemplateList();
+          } catch (error) {
+            const templates = document.querySelector("#templateList");
+            templates.textContent = "模板载入失败，请检查连接后重试。";
+            showError(error);
+          }
+        }
       } catch (error) {
         clipList.replaceChildren();
         showError(error);
@@ -788,6 +1047,7 @@
           state.isInbox = false;
           state.isQuickCapture = false;
           state.isSettings = false;
+          state.isTemplates = false;
           if (window.location.pathname !== "/") history.pushState({}, "", "/");
         }
         if (control.dataset.action === "rename-collection") {
@@ -814,6 +1074,7 @@
       try {
         const collection = await request("/api/collections", { method: "POST", body: JSON.stringify({ name }) });
         state.selectedCollection = collection.id;
+        state.isTemplates = false;
         input.value = "";
         await refresh();
       } catch (error) { showError(error); }
@@ -943,6 +1204,43 @@
       state.tag = document.querySelector("#tagFilter").value.trim();
       state.source = document.querySelector("#sourceFilter").value.trim();
       refresh();
+    });
+    document.querySelector("#newTemplate").addEventListener("click", () => showTemplateEditor());
+    document.querySelector("#templateSearchForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      try { await loadTemplateList(); } catch (error) { showError(error); }
+    });
+    document.querySelector("#templateList").addEventListener("click", async event => {
+      const control = event.target.closest('button[data-action="open-template"]');
+      if (!control) return;
+      try {
+        const template = await request(`/api/templates/${Number(control.dataset.id)}`);
+        showTemplateEditor(template);
+      } catch (error) { showError(error); }
+    });
+    document.querySelector("#templateBody").addEventListener("input", () => {
+      renderTemplateFields();
+      updateTemplatePreview();
+    });
+    document.querySelector("#templateForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      try {
+        await saveTemplateRecord();
+        showSuccess("模板已保存，可继续填写或编辑。");
+      } catch (error) { showError(error); }
+    });
+    document.querySelector("#closeTemplateDialog").addEventListener("click", () => templateDialog.close());
+    document.querySelector("#copyTemplateResult").addEventListener("click", async () => {
+      try { await copyTemplateResult(); } catch (error) { showError(error); }
+    });
+    document.querySelector("#saveTemplateResult").addEventListener("click", async () => {
+      try { await saveTemplateResult(); } catch (error) { showError(error); }
+    });
+    templateDialog.addEventListener("click", event => {
+      if (event.target === templateDialog) templateDialog.close();
+    });
+    document.querySelector("#makeTemplateFromClip").addEventListener("click", async () => {
+      try { await convertClipToTemplate(); } catch (error) { showError(error); }
     });
     document.querySelector("#clearFilters").addEventListener("click", () => {
       document.querySelector("#filterForm").reset();
