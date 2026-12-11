@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -1438,7 +1440,7 @@ def bundle_export_browser_smoke(
     browser_script = r"""
 const assert = require('node:assert/strict');
 const path = require('node:path');
-    const fs = require('node:fs');
+const fs = require('node:fs');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
 const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
 
@@ -1522,6 +1524,44 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
       }
       await page.locator('#bundleExportDialog[open]').waitFor({ state: 'hidden' });
     }
+
+    await page.goto(`${baseUrl}/?templates=1`);
+    const templateSearch = page.locator('#templateSearchForm');
+    await page.locator('#templateQuery').fill('批量验证模板');
+    await templateSearch.locator('button[type="submit"]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('#templateList h3')?.textContent === '批量验证模板'
+    );
+    assert.equal(await page.locator('#previewTemplateBundleExport').isDisabled(), true);
+    await page.locator('#selectAllTemplates').check();
+    assert.match(await page.locator('#templateExportStatus').textContent(), /已选 1 个模板/);
+    await page.locator('#clearTemplateExportSelection').click();
+    assert.equal(await page.locator('#templateList input[data-template-id]:checked').count(), 0);
+    await page.locator('#templateList input[data-template-id]').check();
+    await page.locator('#templateQuery').fill('没有匹配的批量导出模板');
+    await templateSearch.locator('button[type="submit"]').click();
+    await page.locator('#templateList .empty').waitFor();
+    assert.equal(await page.locator('#selectAllTemplates').isDisabled(), true);
+    assert.match(await page.locator('#templateExportStatus').textContent(), /已选 1 个模板/);
+    await page.locator('#previewTemplateBundleExport').click();
+    await page.locator('#bundleExportDialog[open]').waitFor();
+    assert.match(await page.locator('#bundleExportCount').textContent(), /共选择 1 个模板/);
+    assert.deepEqual(await page.locator('#bundleExportItems li').allTextContents(), ['批量验证模板']);
+    await page.locator('#bundleExportFormat').selectOption('json');
+    const [templateDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#downloadBundleExport').click()
+    ]);
+    const templateDestination = path.join(downloadDirectory, '模板导出.json');
+    await templateDownload.saveAs(templateDestination);
+    const templateRecords = JSON.parse(fs.readFileSync(templateDestination, 'utf8'))['收藏内容'];
+    assert.equal(templateRecords.length, 1);
+    assert.equal(templateRecords[0]['标题'], '批量验证模板');
+    assert.equal(templateRecords[0]['类型'], '模板');
+    assert.equal(templateRecords[0]['正文'], '{{主题}}的资料已整理。');
+    await page.locator('#bundleExportDialog[open]').waitFor({ state: 'hidden' });
+    assert.match(await page.locator('#templateExportStatus').textContent(), /已选 0 个模板/);
+    assert.equal(await page.locator('#previewTemplateBundleExport').isDisabled(), true);
     await context.close();
   } finally {
     await browser.close();
@@ -1534,7 +1574,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     run_browser_script(base_url, browser_script, str(directory), *sorted(expected_titles))
 
     markdown_files = list(directory.glob("*.md"))
-    json_files = list(directory.glob("*.json"))
+    json_files = list(directory.glob("收藏导出.json"))
     zip_files = list(directory.glob("*.zip"))
     assert len(markdown_files) == len(json_files) == len(zip_files) == 1
     markdown = markdown_files[0].read_text(encoding="utf-8")
@@ -1552,7 +1592,22 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
         assert archive.read(image_name) == BUNDLE_SMOKE_IMAGE
         index = archive.read("索引.md").decode("utf-8")
         assert all(title in index for title in expected_titles)
-    print("真实浏览器按标签和搜索筛选、跨筛选批选、预览并下载 Markdown/JSON/ZIP；ZIP 中文索引及原图字节检查通过")
+        assert index == markdown
+        assert json.loads(archive.read("索引.json"))["收藏内容"] == records
+        assert next(
+            record["原图文件"] for record in records if record["类型"] == "图片"
+        ) == image_name
+    print(
+        f"{directory.name} 浏览器标签“中文”命中 1 条，搜索“批量验证图片”命中 1 条，"
+        "跨筛选累积选择后全选共 3 条"
+    )
+    for destination in (markdown_files[0], json_files[0], zip_files[0]):
+        print(f"{directory.name} 下载 {destination.name}，{destination.stat().st_size} 字节，3 条收藏")
+    print(
+        f"{directory.name} ZIP 成员 {json.dumps(sorted(names), ensure_ascii=False)}，"
+        "两份索引与独立下载一致，原图字节一致"
+    )
+    print(f"{directory.name} 模板全选、清空、跨搜索选择、预览及 JSON 内容检查通过")
 
 
 def bundle_export_smoke(
@@ -1564,6 +1619,10 @@ def bundle_export_smoke(
     assert {clip["id"] for clip in selected} == set(clip_ids)
     assert len(request(base_url, f"/api/clips?{urlencode({'tag': '中文', 'q': '批量验证'})}")) == 1
     expected_titles = {clip["title"] for clip in selected}
+    print(
+        f"{directory.name} 标签“导出实跑”与搜索“批量验证”命中 {len(selected)} 条，"
+        f"收藏 ID {sorted(clip_ids)}，标题 {json.dumps(sorted(expected_titles), ensure_ascii=False)}"
+    )
     payload = {"clip_ids": [clip["id"] for clip in selected], "template_ids": [template_id]}
     directory.mkdir()
     for export_format in ("markdown", "json", "zip"):
@@ -1595,14 +1654,71 @@ def bundle_export_smoke(
             assert image_filename.endswith("-重要资料_.png")
             with zipfile.ZipFile(destination) as archive:
                 assert archive.testzip() is None
-                assert set(archive.namelist()) == {"索引.md", "索引.json", image_filename}
+                names = set(archive.namelist())
+                assert names == {"索引.md", "索引.json", image_filename}
+                assert archive.read("索引.md").decode("utf-8") == markdown
+                assert json.loads(archive.read("索引.json"))["收藏内容"] == records
                 archive.extractall(directory / "解压")
-            assert (directory / "解压" / image_filename).read_bytes() == BUNDLE_SMOKE_IMAGE
+            exported_image = (directory / "解压" / image_filename).read_bytes()
+            assert exported_image == BUNDLE_SMOKE_IMAGE
             index = (directory / "解压" / "索引.md").read_text(encoding="utf-8")
             assert "批量验证模板" in index
             assert "https://example.org/export-guide" in index
-    print("标签和搜索筛选、数量与文件名预览、Markdown/JSON/ZIP 下载及中文文件解压检查通过")
+            print(f"{directory.name} ZIP 成员 {json.dumps(sorted(names), ensure_ascii=False)}")
+            print(
+                f"{directory.name} 解压原图 {len(exported_image)} 字节，"
+                f"SHA-256 {hashlib.sha256(exported_image).hexdigest()}，与保存原图一致"
+            )
+        print(
+            f"{directory.name} 下载 {filename}，{destination.stat().st_size} 字节，"
+            f"预览及内容均为 {preview['count']} 条"
+        )
     return expected_titles
+
+
+def bundle_export_restart_smoke() -> None:
+    """用同一份 SQLite 收藏数据验证批量导出与应用重启后的复导出。"""
+    with tempfile.TemporaryDirectory(prefix="clipnest-export-smoke-", dir=ROOT) as temporary_dir:
+        database_path = Path(temporary_dir) / "export-smoke.sqlite3"
+        fixture, fixture_thread, fixture_url = start_fixture_server()
+        server: subprocess.Popen[str] | None = None
+        try:
+            server, base_url = start_server(database_path)
+            clip_ids, template_id = create_bundle_export_fixtures(base_url, fixture_url)
+            print("首次启动，通过真实应用接口保存 3 条收藏和 1 个关联模板")
+            titles = bundle_export_smoke(
+                base_url,
+                Path(temporary_dir) / "首次导出",
+                clip_ids,
+                template_id,
+            )
+            bundle_export_browser_smoke(
+                base_url, Path(temporary_dir) / "首次浏览器导出", titles
+            )
+
+            stop_server(server)
+            server = None
+            print("应用已停止，使用同一 SQLite 数据库重新启动")
+            server, base_url = start_server(database_path)
+            bundle_export_smoke(
+                base_url,
+                Path(temporary_dir) / "重启导出",
+                clip_ids,
+                template_id,
+            )
+            bundle_export_browser_smoke(
+                base_url, Path(temporary_dir) / "重启浏览器导出", titles
+            )
+            for filename in ("收藏导出.md", "收藏导出.json"):
+                assert (Path(temporary_dir) / "首次导出" / filename).read_bytes() == (
+                    Path(temporary_dir) / "重启导出" / filename
+                ).read_bytes()
+            print("重启前后 Markdown 和 JSON 逐字节一致，收藏 ID 与原图均保留")
+        finally:
+            if server is not None:
+                stop_server(server)
+            stop_fixture_server(fixture, fixture_thread)
+    print("批量导出筛选、三种格式、ZIP 原图及重启后复导出检查通过")
 
 
 def main() -> None:
@@ -2120,4 +2236,14 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    argument_parser = argparse.ArgumentParser(description="ClipNest 真实应用冒烟检查")
+    argument_parser.add_argument(
+        "--bundle-export-only",
+        action="store_true",
+        help="仅运行批量导出、ZIP 内容与重启后复导出检查",
+    )
+    arguments = argument_parser.parse_args()
+    if arguments.bundle_export_only:
+        bundle_export_restart_smoke()
+    else:
+        main()

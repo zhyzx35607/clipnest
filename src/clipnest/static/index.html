@@ -1119,25 +1119,67 @@
       renderClips();
     }
 
+    function updateTemplateExportControls() {
+      const selectedCount = state.selectedTemplateIds.size;
+      document.querySelector("#templateExportStatus").textContent = `已选 ${selectedCount} 个模板。更换搜索后已选模板会保留。`;
+      document.querySelector("#clearTemplateExportSelection").disabled = selectedCount === 0;
+      document.querySelector("#previewTemplateBundleExport").disabled = selectedCount === 0;
+
+      const visibleIds = state.templates.map(template => template.id);
+      const visibleSelected = visibleIds.filter(id => state.selectedTemplateIds.has(id)).length;
+      const selectAll = document.querySelector("#selectAllTemplates");
+      selectAll.checked = visibleIds.length > 0 && visibleSelected === visibleIds.length;
+      selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleIds.length;
+      selectAll.disabled = visibleIds.length === 0;
+      for (const control of document.querySelectorAll("#templateList input[data-template-id]")) {
+        control.checked = state.selectedTemplateIds.has(Number(control.dataset.templateId));
+      }
+    }
+
+    function setVisibleTemplatesSelected(checked) {
+      for (const template of state.templates) {
+        if (checked) state.selectedTemplateIds.add(template.id);
+        else state.selectedTemplateIds.delete(template.id);
+      }
+      updateTemplateExportControls();
+    }
+
     function bundleExportFilename(format) {
       const extension = format === "markdown" ? "md" : format;
       return `收藏导出.${extension}`;
     }
 
-    function renderBundleExportPreview() {
-      const clips = selectedClips();
-      document.querySelector("#bundleExportCount").textContent = `共选择 ${clips.length} 条剪藏。列表将按保存时间倒序导出。`;
+    async function renderBundleExportPreview(selection) {
+      const requestId = ++bundlePreviewRequestId;
+      bundlePreviewPayload = null;
+      const payload = {
+        clip_ids: [...selection.clip_ids],
+        template_ids: [...selection.template_ids]
+      };
+      const format = document.querySelector("#bundleExportFormat").value;
+      const preview = await request("/api/bundle-export/preview", {
+        method: "POST",
+        body: JSON.stringify({ ...payload, format })
+      });
+      if (requestId !== bundlePreviewRequestId) return;
+      bundlePreviewPayload = payload;
+
+      const templatesOnly = payload.template_ids.length > 0 && payload.clip_ids.length === 0;
+      if (templatesOnly) {
+        document.querySelector("#bundleExportCount").textContent = `共选择 ${preview.count} 个模板。`;
+      } else {
+        document.querySelector("#bundleExportCount").textContent = `共选择 ${preview.count} 条剪藏。列表将按保存时间倒序导出。`;
+      }
       const list = document.querySelector("#bundleExportItems");
       list.replaceChildren();
-      const previewClips = clips.slice(0, 12);
-      for (const clip of previewClips) {
-        const item = document.createElement("li");
-        item.textContent = clip.title || clip.url || "未命名剪藏";
-        list.append(item);
+      for (const item of preview.items.slice(0, 12)) {
+        const entry = document.createElement("li");
+        entry.textContent = item.title || "未命名收藏";
+        list.append(entry);
       }
-      if (clips.length > previewClips.length) {
+      if (preview.items.length > 12) {
         const remaining = document.createElement("li");
-        remaining.textContent = `其余 ${clips.length - previewClips.length} 条剪藏`;
+        remaining.textContent = `其余 ${preview.items.length - 12} ${templatesOnly ? "个模板" : "条剪藏"}`;
         list.append(remaining);
       }
       updateBundleExportFilename();
@@ -1150,8 +1192,9 @@
     }
 
     async function downloadBundleExport() {
-      const clipIds = selectedClips().map(clip => clip.id);
-      if (!clipIds.length) return;
+      if (!bundlePreviewPayload) return;
+      const selection = bundlePreviewPayload;
+      if (!selection.clip_ids.length && !selection.template_ids.length) return;
       const format = document.querySelector("#bundleExportFormat").value;
       const downloadButton = document.querySelector("#downloadBundleExport");
       downloadButton.disabled = true;
@@ -1161,7 +1204,7 @@
         const response = await fetch("/api/bundle-export/download", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clip_ids: clipIds, format })
+          body: JSON.stringify({ ...selection, format })
         });
         if (!response.ok) {
           let message = `导出失败（${response.status}）`;
@@ -1186,9 +1229,11 @@
         link.download = filename;
         link.click();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-        state.selectedClipIds.clear();
+        for (const id of selection.clip_ids) state.selectedClipIds.delete(id);
+        for (const id of selection.template_ids) state.selectedTemplateIds.delete(id);
         renderClips();
-        bundleExportDialog.close();
+        updateTemplateExportControls();
+        if (bundlePreviewPayload === selection) bundleExportDialog.close();
         showSuccess(`已下载 ${filename}。`);
       } catch (error) {
         showError(error);
@@ -1793,6 +1838,14 @@
         showTemplateEditor(template);
       } catch (error) { showError(error); }
     });
+    document.querySelector("#templateList").addEventListener("change", event => {
+      const control = event.target.closest("input[data-template-id]");
+      if (!control) return;
+      const id = Number(control.dataset.templateId);
+      if (control.checked) state.selectedTemplateIds.add(id);
+      else state.selectedTemplateIds.delete(id);
+      updateTemplateExportControls();
+    });
     document.querySelector("#templateBody").addEventListener("input", () => {
       renderTemplateFields();
       updateTemplatePreview();
@@ -1828,17 +1881,43 @@
     document.querySelector("#selectAllVisible").addEventListener("change", event => {
       setVisibleClipsSelected(event.currentTarget.checked);
     });
+    document.querySelector("#selectAllTemplates").addEventListener("change", event => {
+      setVisibleTemplatesSelected(event.currentTarget.checked);
+    });
+    document.querySelector("#clearTemplateExportSelection").addEventListener("click", () => {
+      state.selectedTemplateIds.clear();
+      updateTemplateExportControls();
+    });
+    document.querySelector("#previewTemplateBundleExport").addEventListener("click", async () => {
+      if (!state.selectedTemplateIds.size) return;
+      try {
+        await renderBundleExportPreview({
+          clip_ids: [],
+          template_ids: [...state.selectedTemplateIds]
+        });
+      } catch (error) { showError(error); }
+    });
     document.querySelector("#clearExportSelection").addEventListener("click", () => {
       state.selectedClipIds.clear();
       renderClips();
     });
-    document.querySelector("#previewBundleExport").addEventListener("click", () => {
-      if (state.selectedClipIds.size) renderBundleExportPreview();
+    document.querySelector("#previewBundleExport").addEventListener("click", async () => {
+      if (!state.selectedClipIds.size) return;
+      try {
+        await renderBundleExportPreview({
+          clip_ids: selectedClips().map(clip => clip.id),
+          template_ids: []
+        });
+      } catch (error) { showError(error); }
     });
     document.querySelector("#bundleExportFormat").addEventListener("change", updateBundleExportFilename);
     document.querySelector("#closeBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#cancelBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#downloadBundleExport").addEventListener("click", () => downloadBundleExport());
+    bundleExportDialog.addEventListener("close", () => {
+      bundlePreviewPayload = null;
+      bundlePreviewRequestId += 1;
+    });
 
     clipList.addEventListener("change", event => {
       const control = event.target.closest("input[data-clip-id]");
