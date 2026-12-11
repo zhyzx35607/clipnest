@@ -1111,10 +1111,17 @@
       selectAll.disabled = visibleIds.length === 0;
     }
 
+    function setVisibleClipsSelected(checked) {
+      for (const clip of state.clips) {
+        if (checked) state.selectedClipIds.add(clip.id);
+        else state.selectedClipIds.delete(clip.id);
+      }
+      renderClips();
+    }
+
     function bundleExportFilename(format) {
-      const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
       const extension = format === "markdown" ? "md" : format;
-      return `ClipNest_收藏导出_${date}.${extension}`;
+      return `收藏导出.${extension}`;
     }
 
     function renderBundleExportPreview() {
@@ -1143,7 +1150,7 @@
     }
 
     async function downloadBundleExport() {
-      const clipIds = [...state.selectedClipIds];
+      const clipIds = selectedClips().map(clip => clip.id);
       if (!clipIds.length) return;
       const format = document.querySelector("#bundleExportFormat").value;
       const downloadButton = document.querySelector("#downloadBundleExport");
@@ -1178,7 +1185,7 @@
         link.href = objectUrl;
         link.download = filename;
         link.click();
-        URL.revokeObjectURL(objectUrl);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         state.selectedClipIds.clear();
         renderClips();
         bundleExportDialog.close();
@@ -1401,11 +1408,20 @@
         empty.className = "empty";
         empty.textContent = "这里还没有剪藏。保存一个链接，或调整筛选条件。";
         clipList.append(empty);
+        updateBulkExportControls();
         return;
       }
       for (const clip of state.clips) {
         const card = document.createElement("article");
         card.className = "clip-card";
+        const selectLabel = document.createElement("label");
+        selectLabel.className = "clip-select";
+        const select = document.createElement("input");
+        select.type = "checkbox";
+        select.dataset.clipId = clip.id;
+        select.setAttribute("aria-label", `选择“${clip.title || clip.url || "未命名剪藏"}”用于导出`);
+        select.checked = state.selectedClipIds.has(clip.id);
+        selectLabel.append(select, "选择导出");
         const summary = document.createElement("div");
         const title = button(clip.title || clip.url, "clip-title", "open-clip", { "data-id": clip.id });
         const meta = document.createElement("div");
@@ -1447,13 +1463,16 @@
           }
           tools.append(select, button("加入收藏集", "quiet-button", "add-clip", { "data-id": clip.id }));
         }
-        card.append(summary, tools);
+        card.append(selectLabel, summary, tools);
         clipList.append(card);
       }
+      updateBulkExportControls();
     }
 
     async function refresh() {
       clearError();
+      state.clips = [];
+      updateBulkExportControls();
       clipList.innerHTML = '<div class="loading">正在载入剪藏…</div>';
       try {
         const params = new URLSearchParams();
@@ -1469,6 +1488,10 @@
         ]);
         state.collections = collections;
         state.allClips = allClips;
+        const existingClipIds = new Set(allClips.map(clip => clip.id));
+        for (const id of state.selectedClipIds) {
+          if (!existingClipIds.has(id)) state.selectedClipIds.delete(id);
+        }
         state.allCount = allClips.length;
         state.clips = clips;
         state.inboxClips = inbox.clips;
@@ -1800,6 +1823,30 @@
       state.tag = "";
       state.source = "";
       refresh();
+    });
+
+    document.querySelector("#selectAllVisible").addEventListener("change", event => {
+      setVisibleClipsSelected(event.currentTarget.checked);
+    });
+    document.querySelector("#clearExportSelection").addEventListener("click", () => {
+      state.selectedClipIds.clear();
+      renderClips();
+    });
+    document.querySelector("#previewBundleExport").addEventListener("click", () => {
+      if (state.selectedClipIds.size) renderBundleExportPreview();
+    });
+    document.querySelector("#bundleExportFormat").addEventListener("change", updateBundleExportFilename);
+    document.querySelector("#closeBundleExport").addEventListener("click", () => bundleExportDialog.close());
+    document.querySelector("#cancelBundleExport").addEventListener("click", () => bundleExportDialog.close());
+    document.querySelector("#downloadBundleExport").addEventListener("click", () => downloadBundleExport());
+
+    clipList.addEventListener("change", event => {
+      const control = event.target.closest("input[data-clip-id]");
+      if (!control) return;
+      const id = Number(control.dataset.clipId);
+      if (control.checked) state.selectedClipIds.add(id);
+      else state.selectedClipIds.delete(id);
+      updateBulkExportControls();
     });
 
     clipList.addEventListener("click", async event => {

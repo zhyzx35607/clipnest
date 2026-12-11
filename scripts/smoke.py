@@ -178,8 +178,8 @@ def next_clip_id(result: dict[str, Any]) -> int | None:
     return next_clip
 
 
-def run_clipboard_browser_script(base_url: str, script: str, *arguments: str) -> None:
-    """用有头 Chromium 执行需要访问桌面剪贴板的真实页面流程。"""
+def run_browser_script(base_url: str, script: str, *arguments: str) -> None:
+    """用真实 Chromium 执行页面流程。"""
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("模板剪贴板冒烟检查需要 Node.js")
@@ -214,7 +214,7 @@ def run_clipboard_browser_script(base_url: str, script: str, *arguments: str) ->
         timeout=BROWSER_SMOKE_TIMEOUT,
     )
     if result.returncode != 0:
-        raise RuntimeError("真实浏览器剪贴板冒烟检查失败")
+        raise RuntimeError("真实浏览器页面冒烟检查失败")
 
 
 def snippet_template_browser_smoke(base_url: str, collection_name: str) -> None:
@@ -298,7 +298,7 @@ const expected = '各位好，林青负责「ClipNest 下一版」，项目将�
   process.exitCode = 1;
 });
 """
-    run_clipboard_browser_script(base_url, browser_script, collection_name)
+    run_browser_script(base_url, browser_script, collection_name)
 
 
 def snippet_template_reopen_browser_smoke(base_url: str, template_name: str) -> None:
@@ -496,7 +496,7 @@ const rightText = '主题：项目通知\n您好，林青：\n请在周五前完
   process.exitCode = 1;
 });
 """;
-    run_clipboard_browser_script(base_url, browser_script)
+    run_browser_script(base_url, browser_script)
 
 
 def browser_smoke(base_url: str, collection_name: str) -> None:
@@ -1430,14 +1430,140 @@ def create_bundle_export_fixtures(base_url: str, source_url: str) -> tuple[list[
     return [text_clip["id"], link_clip["id"], image_clip["id"]], template["id"]
 
 
+def bundle_export_browser_smoke(
+    base_url: str, directory: Path, expected_titles: set[str]
+) -> None:
+    """在页面中筛选、累计选择并通过浏览器下载三种格式。"""
+    directory.mkdir()
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const path = require('node:path');
+    const fs = require('node:fs');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
+
+(async () => {
+  const browser = await chromium.launch({
+    headless: process.env.CLIPNEST_HEADED_SMOKE !== '1',
+    args: ['--no-sandbox', '--disable-dev-shm-usage']
+  });
+  try {
+    const context = await browser.newContext({ acceptDownloads: true });
+    const page = await context.newPage();
+    await page.goto(baseUrl);
+
+    const filter = page.locator('#filterForm');
+    await page.locator('#tagFilter').fill('中文');
+    await filter.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '1 条');
+    assert.deepEqual(
+      (await page.locator('#clipList button[data-action="open-clip"]').allTextContents()).map(title => title.trim()),
+      ['批量验证文字'],
+      '标签筛选应只显示带中文标签的真实剪藏'
+    );
+    await page.locator('#clipList input[data-clip-id]').check();
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 1 条/);
+
+    await page.locator('#tagFilter').fill('');
+    await page.locator('#queryFilter').fill('批量验证图片');
+    await filter.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '1 条');
+    assert.equal(await page.locator('#clipList input[data-clip-id]:checked').count(), 0);
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 1 条/);
+    await page.locator('#clipList input[data-clip-id]').check();
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 2 条/);
+
+    await page.locator('#queryFilter').fill('批量验证');
+    await filter.locator('button[type="submit"]').click();
+    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '3 条');
+    const visibleTitles = (await page.locator('#clipList button[data-action="open-clip"]').allTextContents())
+      .map(title => title.trim()).sort();
+    assert.deepEqual(visibleTitles, [...expectedTitles].sort(), '搜索应显示三条真实剪藏');
+    assert.equal(
+      await page.locator('#clipList input[data-clip-id]:checked').count(),
+      2,
+      '更换筛选后应保留从不可见标签筛选中选择的剪藏'
+    );
+    await page.locator('#selectAllVisible').check();
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 3 条/);
+
+    for (const [index, format] of ['markdown', 'json', 'zip'].entries()) {
+      if (index > 0) {
+        // 成功下载会清空已选项并关闭预览；重新选择后才能预览下一种格式。
+        await page.locator('#selectAllVisible').check();
+        assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 3 条/);
+      }
+      await page.locator('#previewBundleExport').click();
+      await page.locator('#bundleExportDialog[open]').waitFor();
+      assert.equal(await page.locator('#bundleExportCount').textContent(), '共选择 3 条剪藏。列表将按保存时间倒序导出。');
+      assert.deepEqual(
+        (await page.locator('#bundleExportItems li').allTextContents()).map(title => title.trim()).sort(),
+        [...expectedTitles].sort(),
+        '预览应列出全部已选剪藏'
+      );
+      const previewTitles = (await page.locator('#bundleExportItems li').allTextContents())
+        .map(title => title.trim());
+      await page.locator('#bundleExportFormat').selectOption(format);
+      const expectedFilename = (await page.locator('#bundleExportFilename').textContent()).trim();
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#downloadBundleExport').click()
+      ]);
+      assert.equal(download.suggestedFilename(), expectedFilename);
+      const destination = path.join(downloadDirectory, expectedFilename);
+      await download.saveAs(destination);
+      if (format === 'json') {
+        const downloadedRecords = JSON.parse(fs.readFileSync(destination, 'utf8'))['收藏内容'];
+        assert.deepEqual(
+          downloadedRecords.map(record => record['标题']),
+          previewTitles,
+          'JSON 下载顺序应与预览一致'
+        );
+      }
+      await page.locator('#bundleExportDialog[open]').waitFor({ state: 'hidden' });
+    }
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    run_browser_script(base_url, browser_script, str(directory), *sorted(expected_titles))
+
+    markdown_files = list(directory.glob("*.md"))
+    json_files = list(directory.glob("*.json"))
+    zip_files = list(directory.glob("*.zip"))
+    assert len(markdown_files) == len(json_files) == len(zip_files) == 1
+    markdown = markdown_files[0].read_text(encoding="utf-8")
+    assert all(title in markdown for title in expected_titles)
+    records = json.loads(json_files[0].read_text(encoding="utf-8"))["收藏内容"]
+    assert {record["标题"] for record in records} == expected_titles
+    with zipfile.ZipFile(zip_files[0]) as archive:
+        assert archive.testzip() is None
+        names = set(archive.namelist())
+        assert "索引.md" in names and "索引.json" in names
+        image_names = names - {"索引.md", "索引.json"}
+        assert len(image_names) == 1
+        image_name = next(iter(image_names))
+        assert image_name.endswith("-重要资料_.png")
+        assert archive.read(image_name) == BUNDLE_SMOKE_IMAGE
+        index = archive.read("索引.md").decode("utf-8")
+        assert all(title in index for title in expected_titles)
+    print("真实浏览器按标签和搜索筛选、跨筛选批选、预览并下载 Markdown/JSON/ZIP；ZIP 中文索引及原图字节检查通过")
+
+
 def bundle_export_smoke(
     base_url: str, directory: Path, clip_ids: list[int], template_id: int
-) -> None:
+) -> set[str]:
     """筛选真实收藏并下载文件，解压后核对中文索引与原图字节。"""
     query = urlencode({"tag": "导出实跑", "q": "批量验证"})
     selected = request(base_url, f"/api/clips?{query}")
     assert {clip["id"] for clip in selected} == set(clip_ids)
     assert len(request(base_url, f"/api/clips?{urlencode({'tag': '中文', 'q': '批量验证'})}")) == 1
+    expected_titles = {clip["title"] for clip in selected}
     payload = {"clip_ids": [clip["id"] for clip in selected], "template_ids": [template_id]}
     directory.mkdir()
     for export_format in ("markdown", "json", "zip"):
@@ -1476,6 +1602,7 @@ def bundle_export_smoke(
             assert "批量验证模板" in index
             assert "https://example.org/export-guide" in index
     print("标签和搜索筛选、数量与文件名预览、Markdown/JSON/ZIP 下载及中文文件解压检查通过")
+    return expected_titles
 
 
 def main() -> None:
@@ -1558,11 +1685,14 @@ def main() -> None:
                 bundle_clip_ids, bundle_template_id = create_bundle_export_fixtures(
                     base_url, fixture_url
                 )
-                bundle_export_smoke(
+                bundle_titles = bundle_export_smoke(
                     base_url,
                     Path(temporary_dir) / "首次导出",
                     bundle_clip_ids,
                     bundle_template_id,
+                )
+                bundle_export_browser_smoke(
+                    base_url, Path(temporary_dir) / "首次浏览器导出", bundle_titles
                 )
                 stop_server(server)
                 server, base_url = start_server(database_path)
@@ -1571,6 +1701,9 @@ def main() -> None:
                     Path(temporary_dir) / "重启导出",
                     bundle_clip_ids,
                     bundle_template_id,
+                )
+                bundle_export_browser_smoke(
+                    base_url, Path(temporary_dir) / "重启浏览器导出", bundle_titles
                 )
                 snippet_template_reopen_browser_smoke(base_url, "项目发布通知")
 
