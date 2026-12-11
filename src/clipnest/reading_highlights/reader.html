@@ -100,7 +100,7 @@
   </main>
   <script>
     (() => {
-      const clipId = Number(location.pathname.replace(/\/+$/, "").split("/").pop());
+      const clipId = Number(location.pathname.match(/^\/clips\/(\d+)\/read\/?$/)?.[1]);
       const title = document.querySelector("#title");
       const meta = document.querySelector("#meta");
       const articleText = document.querySelector("#articleText");

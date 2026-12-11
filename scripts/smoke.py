@@ -657,10 +657,12 @@ const expectedContent = '重启应用后仍应能读到这段保存的正文';
 def offline_snapshot_reader_browser_smoke(
     base_url: str,
     clip_id: int,
+    collection_id: int,
     clip_title: str,
     page_title: str,
     source_url: str,
     content: str,
+    highlights: list[dict[str, object]],
 ) -> None:
     """重启后重开离线阅读页，检查正文、高亮、批注和摘录跳转。"""
     node = shutil.which("node")
@@ -673,7 +675,8 @@ def offline_snapshot_reader_browser_smoke(
     browser_script = r"""
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
-const [baseUrl, clipId, clipTitle, pageTitle, sourceUrl, expectedContent] = process.argv.slice(1);
+const [baseUrl, clipId, collectionId, clipTitle, pageTitle, sourceUrl, expectedContent, highlightsJson] = process.argv.slice(1);
+const highlights = JSON.parse(highlightsJson);
 const selections = [
   {
     text: '这是一段用于验证离线正文快照的本地文章内容。',
@@ -718,6 +721,20 @@ const selections = [
     await items.nth(1).locator('.excerpt-link').click();
     await page.locator('#articleText mark.flash').waitFor({ state: 'visible' });
     assert.ok((await page.locator('#articleText mark.flash').textContent()).includes(selections[1].text));
+
+    await page.goto(baseUrl);
+    await page.locator(`#collectionList button[data-action="select-collection"][data-id="${collectionId}"]`).click();
+    await page.locator('#collectionHighlightsSection').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector('#collectionHighlightCount')?.textContent === '2 条');
+    const collectionHighlights = page.locator('#collectionHighlights .highlight-card');
+    assert.equal(await collectionHighlights.count(), highlights.length);
+    for (const [index, highlight] of highlights.entries()) {
+      const card = collectionHighlights.nth(index);
+      assert.equal(await card.locator('.highlight-quote').textContent(), highlight.text);
+      assert.equal(await card.locator('.highlight-note').textContent(), highlight.annotation);
+      assert.equal(await card.locator('a.highlight-jump').getAttribute('href'),
+        `/clips/${clipId}/read?highlight=${highlight.id}`);
+    }
   } finally {
     await browser.close();
   }
@@ -730,10 +747,12 @@ const selections = [
             browser_script,
             base_url,
             str(clip_id),
+            str(collection_id),
             clip_title,
             page_title,
             source_url,
             content,
+            json.dumps(highlights, ensure_ascii=False),
         ],
         cwd=ROOT,
         env=environment,
@@ -1317,10 +1336,12 @@ def main() -> None:
                 offline_snapshot_reader_browser_smoke(
                     base_url,
                     offline_clip_id,
+                    collection_id,
                     offline_clip_title,
                     offline_expected_title,
                     fixture_url,
                     offline_expected_content,
+                    offline_highlights,
                 )
                 assert outside_inbox["id"] in {
                     clip["id"] for clip in request(base_url, "/api/clips")
