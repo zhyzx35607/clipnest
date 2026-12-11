@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "ClipNest 网页剪藏",
+  "description": "一键保存当前网页和选中文字到 ClipNest。",
+  "version": "1.0.0",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "保存到 ClipNest",
+    "default_popup": "popup.html"
+  }
+}

@@ -399,6 +399,41 @@
       setSnapshotView(snapshot);
     }
 
+    async function openClip(id) {
+      const clip = await request(`/api/clips/${id}`);
+      state.activeClipId = id;
+      document.querySelector("#detailTitle").textContent = clip.title || clip.url;
+      const body = document.querySelector("#detailBody");
+      body.replaceChildren();
+      const addRow = (label, value, isLink = false) => {
+        const row = document.createElement("div"); row.className = "detail-row";
+        const heading = document.createElement("div"); heading.className = "detail-label"; heading.textContent = label;
+        const content = isLink ? document.createElement("a") : document.createElement("div");
+        content.textContent = value || "—";
+        if (isLink) { content.href = value; content.target = "_blank"; content.rel = "noopener noreferrer"; content.className = "detail-url"; }
+        row.append(heading, content); body.append(row);
+      };
+      addRow("链接", clip.url, true);
+      if (clip.content) addRow("内容", clip.content);
+      addRow("来源", clip.source_domain);
+      addRow("标签", (clip.tags || []).join("、"));
+      addRow("保存时间", clipDate(clip.created_at));
+      const snapshotSection = document.querySelector("#snapshotSection");
+      snapshotSection.hidden = !clip.url;
+      document.querySelector("#saveSnapshot").disabled = false;
+      document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
+      setSnapshotView(null);
+      detailDialog.showModal();
+      if (clip.url) {
+        document.querySelector("#snapshotStatus").textContent = "正在读取已保存的快照…";
+        try {
+          await loadClipSnapshot(id);
+        } catch (error) {
+          if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
+        }
+      }
+    }
+
     function parseTags(value) {
       return String(value || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
     }
@@ -821,37 +856,7 @@
           await request(`/api/collections/${control.dataset.collection}/clips/${id}`, { method: "DELETE" });
           await refresh();
         } else if (control.dataset.action === "open-clip") {
-          const clip = await request(`/api/clips/${id}`);
-          state.activeClipId = id;
-          document.querySelector("#detailTitle").textContent = clip.title || clip.url;
-          const body = document.querySelector("#detailBody");
-          body.replaceChildren();
-          const addRow = (label, value, isLink = false) => {
-            const row = document.createElement("div"); row.className = "detail-row";
-            const heading = document.createElement("div"); heading.className = "detail-label"; heading.textContent = label;
-            const content = isLink ? document.createElement("a") : document.createElement("div");
-            content.textContent = value || "—";
-            if (isLink) { content.href = value; content.target = "_blank"; content.rel = "noopener noreferrer"; content.className = "detail-url"; }
-            row.append(heading, content); body.append(row);
-          };
-          addRow("链接", clip.url, true);
-          addRow("来源", clip.source_domain);
-          addRow("标签", (clip.tags || []).join("、"));
-          addRow("保存时间", clipDate(clip.created_at));
-          const snapshotSection = document.querySelector("#snapshotSection");
-          snapshotSection.hidden = !clip.url;
-          document.querySelector("#saveSnapshot").disabled = false;
-          document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
-          setSnapshotView(null);
-          detailDialog.showModal();
-          if (clip.url) {
-            document.querySelector("#snapshotStatus").textContent = "正在读取已保存的快照…";
-            try {
-              await loadClipSnapshot(id);
-            } catch (error) {
-              if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
-            }
-          }
+          await openClip(id);
         }
       } catch (error) { showError(error); }
     });
@@ -892,6 +897,8 @@
     renderBookmarklet();
     renderCaptureFields();
     refresh();
+    const directClipId = new URLSearchParams(window.location.search).get("clip");
+    if (/^[1-9]\d*$/.test(directClipId || "")) openClip(Number(directClipId)).catch(showError);
   </script>
 </body>
 </html>

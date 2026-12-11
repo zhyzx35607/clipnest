@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 BROWSER_SMOKE_TIMEOUT = 90
+EXTENSION_SMOKE_TIMEOUT = 180
 
 
 class FixtureHandler(BaseHTTPRequestHandler):
@@ -266,6 +267,143 @@ const selectedText = '浏览器实际选中的重点段落。';
     )
     if result.returncode != 0:
         raise RuntimeError("真实浏览器冒烟检查失败")
+
+
+def browser_extension_smoke(
+    base_url: str,
+    source_url: str,
+    collection_name: str,
+    profile_path: Path,
+) -> None:
+    """用已安装的 MV3 扩展保存网页，并从扩展入口回看剪藏。"""
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("扩展冒烟检查需要 Node.js 20 或更高版本")
+    if shutil.which("xdotool") is None:
+        raise RuntimeError("真实扩展工具栏冒烟检查需要 xdotool")
+
+    extension_dir = ROOT / "src" / "clipnest" / "browser_extension"
+    if not (extension_dir / "manifest.json").is_file():
+        raise RuntimeError("找不到本地浏览器扩展")
+
+    environment = os.environ.copy()
+    environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
+        "CLIPNEST_PLAYWRIGHT_MODULE", "playwright"
+    )
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl, sourceUrl, collectionName, extensionDir, profileDir] = process.argv.slice(1);
+const title = '扩展真实浏览器页面标题';
+const selectedText = '通过扩展读取并保存的真实选中文字。';
+
+(async () => {
+  const context = await chromium.launchPersistentContext(profileDir, {
+    headless: false,
+    timeout: 120000,
+    args: [
+      '--no-sandbox',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--window-size=1280,960',
+      `--disable-extensions-except=${extensionDir}`,
+      `--load-extension=${extensionDir}`,
+    ],
+  });
+  try {
+    const source = await context.newPage();
+    await source.goto(sourceUrl);
+    await source.evaluate(({ title, selectedText }) => {
+      document.title = title;
+      const article = document.createElement('article');
+      article.textContent = selectedText;
+      document.body.replaceChildren(article);
+      const range = document.createRange();
+      range.selectNodeContents(article);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }, { title, selectedText });
+
+    await source.bringToFront();
+    const { execFileSync } = require('node:child_process');
+    const windowSearch = execFileSync('xdotool', [
+      'search', '--sync', '--onlyvisible', '--name', title,
+    ], { encoding: 'utf8', timeout: 30000 });
+    const windowId = windowSearch.trim().split('\n')[0];
+    assert.ok(windowId, '找不到显示当前页面的 Chromium 窗口');
+    const geometry = execFileSync('xdotool', [
+      'getwindowgeometry', '--shell', windowId,
+    ], { encoding: 'utf8' });
+    const width = Number(geometry.match(/^WIDTH=(\d+)$/m)?.[1]);
+    assert.ok(width >= 800, 'Chromium 窗口宽度异常');
+    const popupPromise = context.waitForEvent('page');
+    execFileSync('xdotool', ['windowfocus', '--sync', windowId]);
+    execFileSync('xdotool', [
+      'mousemove', '--sync', '--window', windowId, String(width - 72), '68',
+    ]);
+    execFileSync('xdotool', ['click', '1']);
+    const popup = await popupPromise;
+    assert.match(popup.url(), /^chrome-extension:\/\/.+\/popup\.html$/);
+    await popup.waitForFunction(expectedTitle =>
+      document.querySelector('#pageTitle').textContent === expectedTitle, title);
+    assert.equal(await popup.locator('#pageTitle').textContent(), title);
+    assert.equal(await popup.locator('#pageUrl').textContent(), sourceUrl);
+    assert.equal(await popup.locator('#selectedText').inputValue(), selectedText);
+
+    await popup.locator('#serverUrl').fill(baseUrl);
+    await popup.locator('#serverUrl').press('Tab');
+    await popup.locator('#refreshCollections').click();
+    await popup.locator('#collection option').filter({ hasText: collectionName }).waitFor();
+    await popup.locator('#collection').selectOption({ label: collectionName });
+    await popup.locator('#saveClip').click();
+    await popup.locator('#openClip').waitFor({ state: 'visible' });
+    assert.match(await popup.locator('#status').textContent(), /已保存到收件箱并加入所选收藏集/);
+
+    const clipUrl = await popup.locator('#openClip').getAttribute('href');
+    assert.ok(clipUrl);
+    const detail = await context.newPage();
+    await detail.goto(clipUrl);
+    await detail.locator('#detailDialog[open]').waitFor();
+    assert.equal(await detail.locator('#detailTitle').textContent(), title);
+    const detailBody = await detail.locator('#detailBody').textContent();
+    assert.ok(detailBody.includes(sourceUrl));
+    assert.ok(detailBody.includes(selectedText));
+    console.log('真实 Chromium 扩展保存与回看检查通过');
+  } finally {
+    await context.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    command = [
+        node,
+        "-e",
+        browser_script,
+        base_url,
+        source_url,
+        collection_name,
+        str(extension_dir),
+        str(profile_path),
+    ]
+    if not os.environ.get("DISPLAY"):
+        xvfb_run = shutil.which("xvfb-run")
+        if xvfb_run is None:
+            raise RuntimeError("加载本地扩展需要图形环境或 xvfb-run")
+        command = [xvfb_run, "-a", *command]
+
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        check=False,
+        timeout=EXTENSION_SMOKE_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("真实 Chromium 扩展冒烟检查失败")
 
 
 def offline_snapshot_capture_browser_smoke(
@@ -687,6 +825,28 @@ def main() -> None:
                     clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
                 }
 
+                browser_extension_smoke(
+                    base_url,
+                    fixture_url,
+                    collection["name"],
+                    Path(temporary_dir) / "extension-profile",
+                )
+                extension_clips = request(
+                    base_url,
+                    f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
+                )
+                assert len(extension_clips) == 1
+                extension_clip = request(
+                    base_url, f"/api/clips/{extension_clips[0]['id']}"
+                )
+                assert extension_clip["title"] == "扩展真实浏览器页面标题"
+                assert extension_clip["url"] == fixture_url
+                assert extension_clip["content"] == "通过扩展读取并保存的真实选中文字。"
+                assert extension_clip["collection_id"] == collection_id
+                assert extension_clip["id"] in {
+                    clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
+                }
+
                 quick_capture_snapshot_title = "快速剪藏离线快照标题"
                 quick_capture_snapshot_id = quick_capture_snapshot_browser_smoke(
                     base_url, fixture_url, quick_capture_snapshot_title
@@ -759,8 +919,9 @@ def main() -> None:
                     text_clip["id"],
                     second_clip["id"],
                     quick_capture_snapshot_id,
+                    extension_clip["id"],
                 }
-                assert inbox["count"] == 5
+                assert inbox["count"] == 6
                 assert {clip["id"] for clip in inbox["clips"]} == api_clip_ids | {
                     captured_clip["id"]
                 }
@@ -815,11 +976,12 @@ def main() -> None:
                 assert {clip["id"] for clip in collection_clips} == {
                     first_clip["id"],
                     captured_clip["id"],
+                    extension_clip["id"],
                 }
                 collection_list = request(base_url, "/api/collections")
                 assert next(
                     item for item in collection_list if item["id"] == collection_id
-                )["clip_count"] == 2
+                )["clip_count"] == 3
 
                 try:
                     request(
@@ -948,7 +1110,15 @@ def main() -> None:
                 assert {clip["id"] for clip in saved_collection_clips} == {
                     first_clip["id"],
                     captured_clip["id"],
+                    extension_clip["id"],
                 }
+                saved_extension_clip = request(
+                    base_url, f"/api/clips/{extension_clip['id']}"
+                )
+                assert saved_extension_clip["title"] == "扩展真实浏览器页面标题"
+                assert saved_extension_clip["url"] == fixture_url
+                assert saved_extension_clip["content"] == "通过扩展读取并保存的真实选中文字。"
+                assert saved_extension_clip["collection_id"] == collection_id
                 saved_capture = request(base_url, f"/api/clips/{captured_clip['id']}")
                 assert saved_capture["url"] == captured_source_url
                 assert saved_capture["title"] == "浏览器实际页面标题"

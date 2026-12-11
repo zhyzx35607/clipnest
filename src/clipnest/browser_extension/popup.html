@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>保存到 ClipNest</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="mark" aria-hidden="true">C</div>
+        <div>
+          <h1>保存到 ClipNest</h1>
+          <p class="subheading">把当前网页收进你的收藏集</p>
+        </div>
+      </header>
+
+      <section class="connection" aria-label="ClipNest 连接地址">
+        <label for="serverUrl">ClipNest 地址</label>
+        <div class="connection-row">
+          <input id="serverUrl" type="url" value="http://127.0.0.1:8000" spellcheck="false">
+          <button id="refreshCollections" class="quiet" type="button">连接</button>
+        </div>
+      </section>
+
+      <section class="page-card" aria-labelledby="pageHeading">
+        <div class="section-heading">
+          <h2 id="pageHeading">当前网页</h2>
+          <span id="pageState" class="page-state">正在读取</span>
+        </div>
+        <p id="pageTitle" class="page-title">—</p>
+        <p id="pageUrl" class="page-url">—</p>
+        <label for="selectedText">选中文字</label>
+        <textarea id="selectedText" rows="3" placeholder="没有选中文字，可在此补充内容"></textarea>
+      </section>
+
+      <section class="save-options">
+        <label for="collection">保存到收藏集</label>
+        <select id="collection">
+          <option value="">不加入收藏集</option>
+        </select>
+      </section>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <button id="saveClip" class="primary" type="button" disabled>保存网页</button>
+
+      <section id="savedResult" class="saved-result" hidden>
+        <p>剪藏已保存</p>
+        <a id="openClip" href="#" target="_blank" rel="noopener">打开剪藏详情</a>
+      </section>
+    </main>
+  </body>
+</html>
