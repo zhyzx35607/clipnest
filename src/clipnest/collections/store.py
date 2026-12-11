@@ -107,6 +107,75 @@ class CollectionStore:
                 )
             return self._get_clip(clip_id)
 
+    def create_image_clip(
+        self,
+        title: str | None,
+        image_data: bytes | bytearray | memoryview,
+        mime_type: str,
+        filename: str,
+        collection_id: int | str | None = None,
+    ) -> dict[str, object]:
+        if not isinstance(image_data, (bytes, bytearray, memoryview)) or not image_data:
+            raise ValueError("图片内容不能为空")
+        if not isinstance(mime_type, str):
+            raise ValueError("图片类型无效")
+        normalized_mime_type = mime_type.split(";", 1)[0].strip().lower()
+        if not normalized_mime_type.startswith("image/"):
+            raise ValueError("只支持图片文件")
+        if not isinstance(filename, str):
+            raise ValueError("图片文件名无效")
+        normalized_filename = filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        if not normalized_filename:
+            raise ValueError("图片文件名不能为空")
+        if title is not None and not isinstance(title, str):
+            raise ValueError("标题必须是字符串")
+        normalized_title = (title or "").strip() or normalized_filename
+        normalized_collection_id = (
+            self._normalize_id(collection_id) if collection_id is not None else None
+        )
+        created_at = self._now()
+
+        with self._lock, self._connection:
+            if normalized_collection_id is not None:
+                self._require_collection(normalized_collection_id)
+            cursor = self._connection.execute(
+                "INSERT INTO clips (url, title, source_domain, created_at, content, source_type, "
+                "notes, updated_at, in_inbox) VALUES ('', ?, '', ?, '', 'image', '', ?, 0)",
+                (normalized_title, created_at, created_at),
+            )
+            clip_id = cursor.lastrowid
+            self._connection.execute(
+                "INSERT INTO clip_images (clip_id, image_data, mime_type, filename) "
+                "VALUES (?, ?, ?, ?)",
+                (clip_id, bytes(image_data), normalized_mime_type, normalized_filename),
+            )
+            if normalized_collection_id is not None:
+                self._connection.execute(
+                    "INSERT INTO clip_collections (collection_id, clip_id) VALUES (?, ?)",
+                    (normalized_collection_id, clip_id),
+                )
+                self._connection.execute(
+                    "UPDATE collections SET updated_at = ? WHERE id = ?",
+                    (self._now(), normalized_collection_id),
+                )
+            return self._get_clip(clip_id)
+
+    def get_clip_image(self, clip_id: int | str) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT image_data, mime_type, filename FROM clip_images WHERE clip_id = ?",
+                (normalized_id,),
+            ).fetchone()
+            if row is None:
+                self._require_clip(normalized_id)
+                raise LookupError("这条剪藏没有图片")
+            return {
+                "image_data": bytes(row["image_data"]),
+                "mime_type": row["mime_type"],
+                "filename": row["filename"],
+            }
+
     def list_inbox(self) -> list[dict[str, object]]:
         with self._lock:
             rows = self._connection.execute(
@@ -176,6 +245,54 @@ class CollectionStore:
             )
             return self._get_clip(normalized_id)
 
+    def get_image_text(self, clip_id: int | str) -> dict[str, str]:
+        normalized_id = self._normalize_id(clip_id)
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT raw_ocr_text, corrected_ocr_text FROM clips WHERE id = ?",
+                (normalized_id,),
+            ).fetchone()
+            if row is None:
+                raise LookupError("找不到剪藏")
+            return {
+                "raw_ocr_text": row["raw_ocr_text"],
+                "corrected_ocr_text": row["corrected_ocr_text"],
+            }
+
+    def update_image_text(
+        self,
+        clip_id: int | str,
+        raw_ocr_text: str | None = None,
+        corrected_ocr_text: str | None = None,
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        if raw_ocr_text is not None and not isinstance(raw_ocr_text, str):
+            raise ValueError("原始识别文字必须是字符串")
+        if corrected_ocr_text is not None and not isinstance(corrected_ocr_text, str):
+            raise ValueError("修订文字必须是字符串")
+        if raw_ocr_text is None and corrected_ocr_text is None:
+            raise ValueError("请提供原始识别文字或修订文字")
+
+        with self._lock, self._connection:
+            self._require_clip(normalized_id)
+            current = self._connection.execute(
+                "SELECT raw_ocr_text, corrected_ocr_text FROM clips WHERE id = ?",
+                (normalized_id,),
+            ).fetchone()
+            if corrected_ocr_text is None:
+                corrected_ocr_text = current["corrected_ocr_text"]
+                text_is_unmodified = corrected_ocr_text == current["raw_ocr_text"]
+                if raw_ocr_text is not None and text_is_unmodified:
+                    corrected_ocr_text = raw_ocr_text
+            if raw_ocr_text is None:
+                raw_ocr_text = current["raw_ocr_text"]
+            self._connection.execute(
+                "UPDATE clips SET raw_ocr_text = ?, corrected_ocr_text = ?, updated_at = ? "
+                "WHERE id = ?",
+                (raw_ocr_text, corrected_ocr_text, self._now(), normalized_id),
+            )
+            return self._get_clip(normalized_id)
+
     def list_clips(
         self,
         collection_id: int | str | None = None,
@@ -210,10 +327,11 @@ class CollectionStore:
         if query is not None and query.strip():
             search_pattern = f"%{query.strip()}%"
             clauses.append(
-                "(title LIKE ? OR url LIKE ? OR content LIKE ? OR notes LIKE ? OR EXISTS ("
+                "(title LIKE ? OR url LIKE ? OR content LIKE ? OR notes LIKE ? "
+                "OR corrected_ocr_text LIKE ? OR EXISTS ("
                 "SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id AND ct.tag LIKE ?))"
             )
-            parameters.extend([search_pattern] * 5)
+            parameters.extend([search_pattern] * 6)
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
@@ -618,12 +736,21 @@ class CollectionStore:
                     content TEXT NOT NULL DEFAULT '',
                     source_type TEXT NOT NULL DEFAULT 'web',
                     notes TEXT NOT NULL DEFAULT '',
+                    raw_ocr_text TEXT NOT NULL DEFAULT '',
+                    corrected_ocr_text TEXT NOT NULL DEFAULT '',
                     updated_at TEXT,
                     in_inbox INTEGER NOT NULL DEFAULT 0,
                     completed_at TEXT
                 );
                 CREATE INDEX IF NOT EXISTS clips_created_at_idx ON clips(created_at DESC);
                 CREATE INDEX IF NOT EXISTS clips_source_domain_idx ON clips(source_domain);
+
+                CREATE TABLE IF NOT EXISTS clip_images (
+                    clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE,
+                    image_data BLOB NOT NULL,
+                    mime_type TEXT NOT NULL,
+                    filename TEXT NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS clip_tags (
                     clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
@@ -692,6 +819,8 @@ class CollectionStore:
                 "content": "TEXT NOT NULL DEFAULT ''",
                 "source_type": "TEXT NOT NULL DEFAULT 'web'",
                 "notes": "TEXT NOT NULL DEFAULT ''",
+                "raw_ocr_text": "TEXT NOT NULL DEFAULT ''",
+                "corrected_ocr_text": "TEXT NOT NULL DEFAULT ''",
                 "updated_at": "TEXT",
                 "in_inbox": "INTEGER NOT NULL DEFAULT 0",
                 "completed_at": "TEXT",
@@ -758,6 +887,8 @@ class CollectionStore:
             "content": row["content"],
             "source_type": row["source_type"],
             "notes": row["notes"],
+            "raw_ocr_text": row["raw_ocr_text"],
+            "corrected_ocr_text": row["corrected_ocr_text"],
             "updated_at": row["updated_at"],
             "in_inbox": bool(row["in_inbox"]),
             "inbox": bool(row["in_inbox"]),

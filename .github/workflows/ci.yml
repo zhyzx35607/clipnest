@@ -16,8 +16,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: python -m pip install -r requirements.txt
+      - name: 安装本地 OCR 与简体中文测试字体
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng fonts-noto-cjk
+      - run: python -m pip install -r requirements.txt Pillow
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: python -m compileall -q src scripts
+      - run: PYTHONPATH=src python -m unittest tests/test_image_text.py
       - run: python scripts/smoke.py

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.collections import CollectionStore
 from clipnest.epub_export.router import create_router as create_epub_router
+from clipnest.image_text import ImageTextError, recognize_image
 from clipnest.offline_snapshots import SnapshotStore
 from clipnest.quick_capture import create_router
 from clipnest.shared_collections.router import (
@@ -75,6 +77,10 @@ class SnippetTemplateClipInput(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
     title: str | None = None
     collection_id: int | None = None
+
+
+class ImageTextInput(BaseModel):
+    corrected_ocr_text: str
 
 
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
@@ -254,6 +260,81 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             notes=payload.notes,
             collection_id=payload.collection_id,
         )
+
+    @app.post("/api/clips/images", status_code=201)
+    async def create_image_clip(
+        request: Request,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        mime_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        supported_types = {
+            "image/bmp",
+            "image/gif",
+            "image/jpeg",
+            "image/png",
+            "image/tiff",
+            "image/webp",
+        }
+        if mime_type not in supported_types:
+            raise HTTPException(
+                status_code=415,
+                detail="请上传 PNG、JPEG、WebP、GIF、BMP 或 TIFF 图片。",
+            )
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isdigit() and int(content_length) > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="图片不能超过 20 MB。")
+        image_data = await request.body()
+        if not image_data:
+            raise HTTPException(status_code=422, detail="图片内容不能为空。")
+        if len(image_data) > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="图片不能超过 20 MB。")
+
+        filename = unquote(request.headers.get("x-filename", "").strip()) or "图片"
+        title = unquote(request.headers.get("x-title", "").strip()) or filename
+        return store.create_image_clip(
+            title=title,
+            image_data=image_data,
+            mime_type=mime_type,
+            filename=filename,
+        )
+
+    @app.get("/api/clips/{clip_id}/image")
+    def get_clip_image(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> Response:
+        image = store.get_clip_image(clip_id)
+        return Response(content=image["image_data"], media_type=image["mime_type"])
+
+    @app.get("/api/clips/{clip_id}/image-text")
+    def get_image_text(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> dict:
+        if store.get_clip(clip_id)["source_type"] != "image":
+            raise LookupError("这条剪藏没有图片")
+        return store.get_image_text(clip_id)
+
+    @app.put("/api/clips/{clip_id}/image-text")
+    def update_image_text(
+        clip_id: int,
+        payload: ImageTextInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        if store.get_clip(clip_id)["source_type"] != "image":
+            raise LookupError("这条剪藏没有图片")
+        return store.update_image_text(
+            clip_id, corrected_ocr_text=payload.corrected_ocr_text
+        )
+
+    @app.post("/api/clips/{clip_id}/recognize")
+    def recognize_clip_image(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> dict:
+        image = store.get_clip_image(clip_id)
+        try:
+            raw_text = recognize_image(image["image_data"])
+        except ImageTextError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return store.update_image_text(clip_id, raw_ocr_text=raw_text)
 
     @app.get("/api/clips/{clip_id}")
     def get_clip(

@@ -67,6 +67,10 @@
     .save-grid .content-field { grid-column: span 3; }
     .save-option { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
     .save-option input { width: auto; }
+    .image-upload-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr) auto; gap: 10px; align-items: end; }
+    .image-upload-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .image-upload-form input { width: 100%; }
+    .image-upload-help { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
     .filter-row { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
     .filter-row input { width: min(220px, 100%); }
     .filter-row .search-field { width: min(280px, 100%); }
@@ -82,6 +86,7 @@
     .clip-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; color: var(--muted); font-size: 12px; }
     .source { color: var(--green-dark); font-weight: 600; }
     .tag { border-radius: 20px; padding: 3px 8px; background: var(--soft-green); color: #285d41; }
+    .image-summary { display: -webkit-box; margin: 8px 0 0; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .clip-tools { display: flex; justify-content: flex-end; gap: 7px; align-items: center; }
     .clip-tools select { max-width: 160px; padding: 8px; font-size: 13px; }
     .clip-tools button { white-space: nowrap; }
@@ -98,6 +103,13 @@
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
     .detail-url { color: var(--green-dark); }
+    .image-text-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .image-preview { display: block; width: 100%; max-height: 420px; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; object-fit: contain; }
+    .image-text-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .image-text-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .image-text-fields textarea { width: 100%; min-height: 140px; color: var(--ink); font-size: 14px; }
+    .image-text-fields textarea[readonly] { background: #f8faf8; }
+    .image-text-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .snapshot-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
     .snapshot-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .snapshot-status { margin: 9px 0 0; color: var(--muted); font-size: 13px; }
@@ -176,6 +188,7 @@
       .clip-tools { justify-content: start; flex-wrap: wrap; }
       .review-layout { grid-template-columns: 1fr; }
       .template-card { grid-template-columns: 1fr; }
+      .image-upload-form, .image-text-fields { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -230,11 +243,21 @@
         </form>
       </section>
 
+      <section class="section" aria-labelledby="imageUploadHeading">
+        <h2 id="imageUploadHeading">收藏截图</h2>
+        <form id="imageUploadForm" class="image-upload-form">
+          <label for="imageFile">选择图片<input id="imageFile" name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff" required></label>
+          <label for="imageTitle">标题（可选）<input id="imageTitle" name="title" maxlength="300" placeholder="默认使用图片文件名"></label>
+          <button class="primary-button" type="submit">保存截图</button>
+          <p class="image-upload-help" id="imageUploadHelp">图片保存在本地 ClipNest，识别文字后可通过截图内容搜索。</p>
+        </form>
+      </section>
+
       <section class="section" aria-labelledby="filterHeading">
         <h2 id="filterHeading">筛选剪藏</h2>
         <form id="filterForm" class="filter-row">
           <label class="sr-only" for="queryFilter">搜索剪藏</label>
-          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、内容、标签">
+          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、内容、标签和截图文字">
           <label class="sr-only" for="tagFilter">按标签筛选</label>
           <input id="tagFilter" name="tag" list="tagOptions" placeholder="输入标签">
           <datalist id="tagOptions"></datalist>
@@ -353,6 +376,20 @@
       </div>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
+      <section class="image-text-section" id="imageTextSection" hidden aria-labelledby="imageTextHeading">
+        <div class="detail-label" id="imageTextHeading">截图与识别文字</div>
+        <p class="snapshot-status" id="imageTextStatus" aria-live="polite">图片保存在本地，识别在本机完成。</p>
+        <img class="image-preview" id="imagePreview" alt="收藏的截图">
+        <div class="image-text-fields">
+          <label for="rawImageText">原始识别结果<textarea id="rawImageText" rows="6" readonly></textarea></label>
+          <label for="correctedImageText">修订文字（用于搜索）<textarea id="correctedImageText" rows="6"></textarea></label>
+        </div>
+        <div class="image-text-actions">
+          <button class="quiet-button" id="recognizeImageText" type="button">识别文字</button>
+          <button class="primary-button" id="saveImageText" type="button">保存修订</button>
+          <button class="quiet-button" id="copyImageText" type="button">复制修订文字</button>
+        </div>
+      </section>
       <section class="highlight-summary-section" aria-labelledby="detailHighlightsHeading">
         <div class="detail-label" id="detailHighlightsHeading">划线摘录</div>
         <div class="highlight-list" id="detailHighlights" aria-live="polite"><p class="highlight-empty">正在读取摘录…</p></div>
@@ -515,11 +552,27 @@
         if (isLink) { content.href = value; content.target = "_blank"; content.rel = "noopener noreferrer"; content.className = "detail-url"; }
         row.append(heading, content); body.append(row);
       };
-      addRow("链接", clip.url, true);
+      const isImage = clip.source_type === "image";
+      if (isImage) addRow("类型", "图片截图");
+      else addRow("链接", clip.url, true);
       if (clip.content) addRow("内容", clip.content);
-      addRow("来源", clip.source_domain);
+      if (clip.source_domain) addRow("来源", clip.source_domain);
       addRow("标签", (clip.tags || []).join("、"));
       addRow("保存时间", clipDate(clip.created_at));
+      const imageSection = document.querySelector("#imageTextSection");
+      const imagePreview = document.querySelector("#imagePreview");
+      imageSection.hidden = !isImage;
+      if (isImage) {
+        imagePreview.src = `/api/clips/${id}/image`;
+        imagePreview.alt = clip.title || "收藏的截图";
+        document.querySelector("#rawImageText").value = clip.raw_ocr_text || "";
+        document.querySelector("#correctedImageText").value = clip.corrected_ocr_text || "";
+        document.querySelector("#imageTextStatus").textContent = "正在读取已保存的识别文字…";
+      } else {
+        imagePreview.removeAttribute("src");
+        document.querySelector("#rawImageText").value = "";
+        document.querySelector("#correctedImageText").value = "";
+      }
       const snapshotSection = document.querySelector("#snapshotSection");
       snapshotSection.hidden = !clip.url;
       const makeTemplate = document.querySelector("#makeTemplateFromClip");
@@ -529,6 +582,19 @@
       document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
       setSnapshotView(null);
       detailDialog.showModal();
+      if (isImage) {
+        try {
+          const imageText = await request(`/api/clips/${id}/image-text`);
+          if (state.activeClipId !== id) return;
+          document.querySelector("#rawImageText").value = imageText.raw_ocr_text || "";
+          document.querySelector("#correctedImageText").value = imageText.corrected_ocr_text || "";
+          document.querySelector("#imageTextStatus").textContent = imageText.raw_ocr_text
+            ? "已载入识别结果。修订后的文字会参与搜索。"
+            : "尚未识别文字。识别将在本机完成，结果可编辑后保存。";
+        } catch (error) {
+          if (state.activeClipId === id) document.querySelector("#imageTextStatus").textContent = `读取识别文字失败：${error.message}`;
+        }
+      }
       try {
         const highlights = await request(`/api/clips/${id}/highlights`);
         if (state.activeClipId === id) renderHighlightSummary(document.querySelector("#detailHighlights"), highlights);
@@ -964,7 +1030,7 @@
         meta.className = "clip-meta";
         const source = document.createElement("span");
         source.className = "source";
-        source.textContent = clip.source_domain || "未知来源";
+        source.textContent = clip.source_type === "image" ? "截图图片" : clip.source_domain || "未知来源";
         meta.append(source);
         if (clip.created_at) {
           const date = document.createElement("span"); date.textContent = clipDate(clip.created_at); meta.append(date);
@@ -973,6 +1039,13 @@
           const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = value; meta.append(tag);
         }
         summary.append(title, meta);
+        if (clip.source_type === "image") {
+          const imageText = document.createElement("p");
+          imageText.className = "image-summary";
+          const recognizedText = String(clip.corrected_ocr_text || "").replace(/\s+/g, " ").trim();
+          imageText.textContent = recognizedText ? `识别文字：${recognizedText}` : "尚未识别文字";
+          summary.append(imageText);
+        }
 
         const tools = document.createElement("div");
         tools.className = "clip-tools";
@@ -1196,6 +1269,98 @@
       } finally {
         submit.disabled = false;
       }
+    });
+
+    document.querySelector("#imageUploadForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const file = document.querySelector("#imageFile").files[0];
+      if (!file) return;
+      const submit = form.querySelector('button[type="submit"]');
+      const help = document.querySelector("#imageUploadHelp");
+      submit.disabled = true;
+      help.textContent = "正在保存截图…";
+      clearError();
+      try {
+        const title = document.querySelector("#imageTitle").value.trim();
+        const clip = await request("/api/clips/images", {
+          method: "POST",
+          headers: {
+            "Content-Type": file.type,
+            "X-Filename": encodeURIComponent(file.name),
+            ...(title ? { "X-Title": encodeURIComponent(title) } : {})
+          },
+          body: file
+        });
+        form.reset();
+        help.textContent = "图片保存在本地 ClipNest，识别文字后可通过截图内容搜索。";
+        showSuccess("截图已收藏。打开的详情中可以识别、修订和复制文字。");
+        await refresh();
+        await openClip(clip.id);
+      } catch (error) {
+        help.textContent = "截图保存失败，请检查图片格式和大小后重试。";
+        showError(error);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    document.querySelector("#recognizeImageText").addEventListener("click", async event => {
+      const clipId = state.activeClipId;
+      if (!clipId) return;
+      const button = event.currentTarget;
+      const status = document.querySelector("#imageTextStatus");
+      button.disabled = true;
+      status.textContent = "正在本机识别截图文字…";
+      try {
+        const imageText = await request(`/api/clips/${clipId}/recognize`, { method: "POST" });
+        if (state.activeClipId !== clipId) return;
+        document.querySelector("#rawImageText").value = imageText.raw_ocr_text || "";
+        document.querySelector("#correctedImageText").value = imageText.corrected_ocr_text || "";
+        status.textContent = imageText.raw_ocr_text
+          ? "识别完成。可修订文字，再保存后用于搜索。"
+          : "识别完成，但没有检测到文字。可手动填写修订文字并保存。";
+        await refresh();
+      } catch (error) {
+        if (state.activeClipId === clipId) status.textContent = `识别失败：${error.message}`;
+        showError(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    document.querySelector("#saveImageText").addEventListener("click", async event => {
+      const clipId = state.activeClipId;
+      if (!clipId) return;
+      const button = event.currentTarget;
+      const status = document.querySelector("#imageTextStatus");
+      button.disabled = true;
+      status.textContent = "正在保存修订文字…";
+      try {
+        const imageText = await request(`/api/clips/${clipId}/image-text`, {
+          method: "PUT",
+          body: JSON.stringify({ corrected_ocr_text: document.querySelector("#correctedImageText").value })
+        });
+        if (state.activeClipId !== clipId) return;
+        document.querySelector("#rawImageText").value = imageText.raw_ocr_text || "";
+        document.querySelector("#correctedImageText").value = imageText.corrected_ocr_text || "";
+        status.textContent = "修订文字已保存，可通过搜索找到这张截图。";
+        await refresh();
+      } catch (error) {
+        if (state.activeClipId === clipId) status.textContent = `保存修订失败：${error.message}`;
+        showError(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    document.querySelector("#copyImageText").addEventListener("click", async () => {
+      const text = document.querySelector("#correctedImageText").value;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
+        await navigator.clipboard.writeText(text);
+        showSuccess("修订文字已复制到剪贴板。");
+      } catch (error) { showError(error); }
     });
 
     document.querySelector("#filterForm").addEventListener("submit", event => {
