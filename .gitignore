@@ -10,3 +10,4 @@ node_modules/
 /.extension-inspect-profile*/
 /.profile-debug*/
 /.profile-inspect*/
+.task-tmp/
