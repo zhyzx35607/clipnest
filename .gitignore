@@ -11,5 +11,6 @@ node_modules/
 /.profile-debug*/
 /.profile-inspect*/
 .task-tmp/
+.smoke-temp/
 /.cache/
 /clipnest-extension-diagnosis-*/
