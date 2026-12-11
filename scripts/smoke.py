@@ -210,7 +210,7 @@ def run_clipboard_browser_script(base_url: str, script: str, *arguments: str) ->
         timeout=BROWSER_SMOKE_TIMEOUT,
     )
     if result.returncode != 0:
-        raise RuntimeError("填空模板真实浏览器冒烟检查失败")
+        raise RuntimeError("真实浏览器剪贴板冒烟检查失败")
 
 
 def snippet_template_browser_smoke(base_url: str, collection_name: str) -> None:
@@ -348,6 +348,151 @@ const expected = '各位好，林青负责「ClipNest 下一版」，项目将�
     )
     if result.returncode != 0:
         raise RuntimeError("重启后填空模板浏览器检查失败")
+
+
+def text_compare_browser_smoke(base_url: str) -> None:
+    """从剪藏列表打开文字对比，逐处查看差异并复制两侧原文。"""
+    browser_script = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
+const [baseUrl] = process.argv.slice(1);
+const leftTitle = '对比检查·原稿';
+const rightTitle = '对比检查·修订稿';
+const leftText = '主题：项目通知\n您好，王宁：\n请在 周五 前完成接口。\n状态：旧版仅支持单条收藏\n删除：旧方案\n保留：部署日期不变\n旧版专属：批量导出关闭\n结尾：谢谢';
+const rightText = '主题：项目通知\n您好，林青：\n请在周五前完成接口。\n状态：现在支持并排比较\n保留：部署日期不变\n新增：可以比较收藏\n新增：复制任意一侧原文\n结尾：谢谢';
+
+(async () => {
+  const browser = await chromium.launch({
+    headless: process.env.CLIPNEST_HEADED_SMOKE !== '1',
+    args: ['--no-sandbox', '--disable-dev-shm-usage']
+  });
+  try {
+    const context = await browser.newContext();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseUrl });
+    const page = await context.newPage();
+    const failedRequests = [];
+    page.on('requestfailed', request => failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText || 'failed'}`));
+    page.on('response', response => {
+      if (response.status() >= 400) failedRequests.push(`${response.status()} ${response.url()}`);
+    });
+    await page.goto(baseUrl);
+
+    async function saveTextClip(title, content) {
+      await page.locator('#clipTitle').fill(title);
+      await page.locator('#clipContent').fill(content);
+      await page.locator('#sendToInbox').uncheck();
+      await page.locator('#clipForm button[type="submit"]').click();
+      try {
+        await page.waitForFunction(() =>
+          document.querySelector('#successNotice')?.textContent.includes('剪藏已保存'));
+      } catch (error) {
+        const state = await page.evaluate(() => ({
+          successNotice: document.querySelector('#successNotice')?.textContent,
+          notice: document.querySelector('#notice')?.textContent,
+          title: document.querySelector('#clipTitle')?.value,
+          content: document.querySelector('#clipContent')?.value,
+          savedTitles: [...document.querySelectorAll('#clipList .clip-card h3')].map(node => node.textContent)
+        }));
+        console.error('保存文字收藏失败：', JSON.stringify({ title, state, failedRequests }));
+        throw error;
+      }
+    }
+    await saveTextClip(leftTitle, leftText);
+    await saveTextClip(rightTitle, rightText);
+
+    await page.locator('#queryFilter').fill(leftTitle);
+    await page.locator('#filterForm button[type="submit"]').click();
+    const leftCard = page.locator('#clipList .clip-card').filter({ hasText: leftTitle });
+    await leftCard.waitFor();
+    await leftCard.locator('[data-action="compare-clip"]').click();
+    await page.locator('#compareLeftClip').waitFor();
+    const leftId = await page.locator('#compareLeftClip').inputValue();
+    assert.ok(leftId, '从收藏列表打开的左侧应自动选中原稿');
+    await page.locator('#compareRightClip').selectOption({ label: rightTitle });
+    await page.locator('#runCompare').click();
+    await page.locator('#comparisonResults .diff-row').first().waitFor();
+
+    const diffRows = page.locator('#comparisonResults .diff-row');
+    assert.ok(await diffRows.count() >= 5, '应展示行级新增、删除和改动');
+    assert.ok(await page.locator('.diff-row[data-kind="insert"]').count() >= 1, '应突出新增行');
+    assert.ok(await page.locator('.diff-row[data-kind="delete"]').count() >= 1, '应突出删除行');
+    assert.ok(await page.locator('.diff-inline-added').count() >= 1, '应突出行内新增');
+    assert.ok(await page.locator('.diff-inline-removed').count() >= 1, '应突出行内删除');
+    assert.ok((await diffRows.allTextContents()).join('\n').includes('王宁'));
+    assert.ok((await diffRows.allTextContents()).join('\n').includes('林青'));
+
+    const changePosition = page.locator('#changePosition');
+    await page.locator('#nextChange').click();
+    const secondPosition = await changePosition.textContent();
+    assert.match(secondPosition, /2\s*\//, '下一处应跳到第 2 处改动');
+    const currentBeforePrevious = await page.locator('.diff-row.current').textContent();
+    await page.locator('#previousChange').click();
+    assert.match(await changePosition.textContent(), /1\s*\//, '上一处应返回第 1 处改动');
+    assert.notEqual(await page.locator('.diff-row.current').textContent(), currentBeforePrevious,
+      '跳转应更新当前改动行');
+
+    const changedWithWhitespace = await page.locator('.diff-row.changed').count();
+    await page.locator('#ignoreWhitespace').check();
+    await page.waitForFunction(expected =>
+      document.querySelectorAll('#comparisonResults .diff-row.changed').length < expected,
+      changedWithWhitespace);
+    const changedIgnoringWhitespace = await page.locator('.diff-row.changed').count();
+    assert.ok(changedIgnoringWhitespace < changedWithWhitespace,
+      '忽略空白后，只有空格不同的行应不再显示为改动');
+    await page.locator('#ignoreWhitespace').uncheck();
+    await page.waitForFunction(expected =>
+      document.querySelectorAll('#comparisonResults .diff-row.changed').length === expected,
+      changedWithWhitespace);
+
+    await page.locator('#copyLeftText').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), leftText,
+      '复制左侧应得到未带差异标记的完整原文');
+    await page.locator('#copyRightText').click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), rightText,
+      '复制右侧应得到未带差异标记的完整原文');
+
+    const saved = await page.evaluate(async ({ leftTitle, rightTitle }) => {
+      const response = await fetch('/api/clips');
+      const clips = await response.json();
+      return clips.filter(clip => [leftTitle, rightTitle].includes(clip.title));
+    }, { leftTitle, rightTitle });
+    assert.equal(saved.find(clip => clip.title === leftTitle).content, leftText,
+      '对比不能修改原收藏');
+    assert.equal(saved.find(clip => clip.title === rightTitle).content, rightText,
+      '对比不能修改原收藏');
+
+    const pastedLeftText = '临时粘贴的提示词\n中文称呼：周岚\n仅用于本次对比';
+    await page.locator('#compareLeftText').fill(pastedLeftText);
+    await page.locator('#runCompare').click();
+    assert.ok((await diffRows.allTextContents()).join('\n').includes('临时粘贴的提示词'),
+      '左侧应支持临时粘贴内容进行对比');
+    const savedAfterPaste = await page.evaluate(async ({ leftTitle, rightTitle }) => {
+      const clips = await (await fetch('/api/clips')).json();
+      return clips.filter(clip => [leftTitle, rightTitle].includes(clip.title));
+    }, { leftTitle, rightTitle });
+    assert.equal(savedAfterPaste.find(clip => clip.title === leftTitle).content, leftText,
+      '临时粘贴不能覆盖左侧原收藏');
+    assert.equal(savedAfterPaste.find(clip => clip.title === rightTitle).content, rightText,
+      '临时粘贴不能覆盖右侧原收藏');
+
+    await page.goto(baseUrl);
+    await page.locator('#queryFilter').fill(leftTitle);
+    await page.locator('#filterForm button[type="submit"]').click();
+    await page.locator('#clipList button[data-action="open-clip"]').filter({ hasText: leftTitle }).click();
+    await page.locator('#detailDialog[open]').waitFor();
+    await page.locator('#compareClipFromDetail').click();
+    await page.waitForURL(url => url.pathname === '/compare' && url.searchParams.get('left') === leftId);
+    console.log('文字对比列表入口、中文行内与行级差异、改动跳转、空白切换、原文复制和临时粘贴检查通过');
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+""";
+    run_clipboard_browser_script(base_url, browser_script)
 
 
 def browser_smoke(base_url: str, collection_name: str) -> None:
@@ -1292,6 +1437,7 @@ def main() -> None:
                     base_url, "/api/collections", "POST", {"name": "模板生成结果"}
                 )
                 snippet_template_browser_smoke(base_url, template_collection["name"])
+                text_compare_browser_smoke(base_url)
                 template_result_text = (
                     "各位好，林青负责「ClipNest 下一版」，项目将于2027年1月5日发布。"
                     "请林青关注后续安排。"

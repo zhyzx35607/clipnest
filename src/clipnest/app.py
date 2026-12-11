@@ -25,6 +25,7 @@ from clipnest.snippet_templates import (
     extract_fields,
     fill_template,
 )
+from clipnest.text_compare import compare_text
 
 
 class ClipInput(BaseModel):
@@ -83,6 +84,12 @@ class ImageTextInput(BaseModel):
     corrected_ocr_text: str
 
 
+class TextCompareInput(BaseModel):
+    left_text: str
+    right_text: str
+    ignore_whitespace: bool = False
+
+
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
     app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
@@ -138,6 +145,18 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     @app.get("/inbox", include_in_schema=False)
     def inbox_page() -> Response:
         return home()
+
+    @app.get("/compare", include_in_schema=False)
+    def compare_page() -> Response:
+        return home()
+
+    @app.post("/api/text-compare")
+    def text_compare(payload: TextCompareInput) -> dict:
+        return compare_text(
+            payload.left_text,
+            payload.right_text,
+            ignore_whitespace=payload.ignore_whitespace,
+        )
 
     @app.get("/api/clips")
     def list_clips(

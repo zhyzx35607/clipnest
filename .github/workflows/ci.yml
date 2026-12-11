@@ -25,4 +25,5 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: python -m compileall -q src scripts
       - run: PYTHONPATH=src python -m unittest tests/test_image_text.py
+      - run: PYTHONPATH=src python -m unittest tests/test_text_compare.py
       - run: python scripts/smoke.py
