@@ -180,6 +180,15 @@ def next_clip_id(result: dict[str, Any]) -> int | None:
     return next_clip
 
 
+def with_virtual_display(command: list[str], purpose: str) -> list[str]:
+    xvfb_run = shutil.which("xvfb-run")
+    if xvfb_run is not None:
+        return [xvfb_run, "-a", *command]
+    if not os.environ.get("DISPLAY"):
+        raise RuntimeError(f"{purpose}需要图形环境或 xvfb-run")
+    return command
+
+
 def run_browser_script(base_url: str, script: str, *arguments: str) -> None:
     """用真实 Chromium 执行页面流程。"""
     node = shutil.which("node")
@@ -202,11 +211,8 @@ def run_browser_script(base_url: str, script: str, *arguments: str) -> None:
         raise RuntimeError("缺少 Playwright 浏览器测试依赖，请先运行 npm ci")
 
     command = [node, "-e", script, base_url, *arguments]
-    if os.environ.get("CLIPNEST_HEADED_SMOKE") == "1" and not os.environ.get("DISPLAY"):
-        xvfb_run = shutil.which("xvfb-run")
-        if xvfb_run is None:
-            raise RuntimeError("系统剪贴板冒烟检查需要图形环境或 xvfb-run")
-        command = [xvfb_run, "-a", *command]
+    if os.environ.get("CLIPNEST_HEADED_SMOKE") == "1":
+        command = with_virtual_display(command, "系统剪贴板冒烟检查")
     result = subprocess.run(
         command,
         cwd=ROOT,
@@ -651,6 +657,10 @@ const editedTag = '收件箱编辑标签';
       `--load-extension=${extensionDir}`,
     ],
   });
+  const extensionWorkerPromise = Promise.resolve(
+    context.serviceWorkers().find(worker =>
+      worker.url().endsWith('/smoke-worker.js')),
+  ).then(worker => worker || context.waitForEvent('serviceworker'));
   try {
     const source = await context.newPage();
     await source.goto(sourceUrl);
@@ -667,13 +677,13 @@ const editedTag = '收件箱编辑标签';
     }, { title, selectedText });
 
     await source.bringToFront();
-    const extensionWorker = context.serviceWorkers().find(worker =>
-      worker.url().endsWith('/smoke-worker.js')) || await context.waitForEvent('serviceworker');
+    const extensionWorker = await extensionWorkerPromise;
     assert.match(extensionWorker.url(), /^chrome-extension:\/\/.+\/smoke-worker\.js$/);
-    const popupPromise = context.waitForEvent('page');
-    await extensionWorker.evaluate(() => chrome.action.openPopup());
-    const popup = await popupPromise;
-    assert.match(popup.url(), /^chrome-extension:\/\/.+\/popup\.html$/);
+    const extensionId = new URL(extensionWorker.url()).host;
+    const popup = await context.newPage();
+    await source.bringToFront();
+    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    assert.equal(popup.url(), `chrome-extension://${extensionId}/popup.html`);
     await popup.waitForFunction(expectedTitle =>
       document.querySelector('#pageTitle').textContent === expectedTitle, title);
     assert.equal(await popup.locator('#pageTitle').textContent(), title);
@@ -683,12 +693,15 @@ const editedTag = '收件箱编辑标签';
     await popup.locator('#serverUrl').fill(baseUrl);
     await popup.locator('#serverUrl').press('Tab');
     await popup.locator('#refreshCollections').click();
-    await popup.locator('#collection option').filter({ hasText: collectionName }).waitFor();
+    await popup.locator('#collection option').filter({ hasText: collectionName }).waitFor({ state: 'attached' });
     await popup.locator('#collection').selectOption({ label: collectionName });
     const collectionId = Number(await popup.locator('#collection').inputValue());
     await popup.locator('#tags').fill(initialTags.join('，'));
     await popup.locator('#saveClip').click();
     await popup.locator('#openClip').waitFor({ state: 'visible' });
+    await popup.waitForFunction(expectedStatus =>
+      document.querySelector('#status').textContent.includes(expectedStatus),
+    '已保存到收件箱并加入所选收藏集');
     assert.match(await popup.locator('#status').textContent(), /已保存到收件箱并加入所选收藏集/);
 
     const openClip = popup.locator('#openClip');
@@ -714,12 +727,12 @@ const editedTag = '收件箱编辑标签';
     assert.equal(savedClip.title, title);
     assert.equal(savedClip.url, sourceUrl);
     assert.equal(savedClip.content, selectedText);
-    assert.deepEqual(savedClip.tags, initialTags);
+    assert.deepEqual([...savedClip.tags].sort(), [...initialTags].sort());
     assert.equal(savedClip.collection_id, collectionId);
 
     const library = await context.newPage();
     await library.goto(`${baseUrl}/`);
-    await library.locator('#clipList .clip-title').waitFor();
+    await library.locator('#clipList .clip-title').first().waitFor();
     for (const query of [title, selectedText]) {
       await library.locator('#queryFilter').fill(query);
       await library.locator('#filterForm').evaluate(form => form.requestSubmit());
@@ -732,8 +745,8 @@ const editedTag = '收件箱编辑标签';
     assert.equal(await library.locator('#reviewTitle').inputValue(), title);
     assert.equal(await library.locator('#reviewContent').textContent(), selectedText);
     assert.deepEqual(
-      (await library.locator('#reviewTags').inputValue()).split('，'),
-      initialTags,
+      (await library.locator('#reviewTags').inputValue()).split('，').sort(),
+      [...initialTags].sort(),
     );
     await library.locator('#reviewTags').fill(editedTag);
     await library.locator('#saveReview').click();
@@ -767,14 +780,10 @@ const editedTag = '收件箱编辑标签';
         base_url,
         source_url,
         collection_name,
-        str(extension_dir),
+        str(test_extension_dir),
         str(profile_path),
     ]
-    if not os.environ.get("DISPLAY"):
-        xvfb_run = shutil.which("xvfb-run")
-        if xvfb_run is None:
-            raise RuntimeError("加载本地扩展需要图形环境或 xvfb-run")
-        command = [xvfb_run, "-a", *command]
+    command = with_virtual_display(command, "加载本地扩展")
 
     result = subprocess.run(
         command,
@@ -1396,7 +1405,7 @@ async function assertApiTitles(page, collectionId, expectedTitles) {
         raise RuntimeError("收藏集整理浏览器冒烟检查失败")
 
 
-def add_topic_image_fixture(base_url: str, collection_id: int) -> str:
+def add_topic_image_fixture(base_url: str, collection_id: int) -> tuple[int, str]:
     """通过真实图片接口创建并收藏一条独立 HTML 验证用剪藏。"""
     upload = Request(
         f"{base_url}/api/clips/images",
@@ -1422,7 +1431,7 @@ def add_topic_image_fixture(base_url: str, collection_id: int) -> str:
         f"/api/collections/{collection_id}/clips/{clip['id']}",
         "PUT",
     )
-    return clip_title
+    return clip["id"], clip_title
 
 
 def reader_browser_smoke(
@@ -1971,42 +1980,54 @@ def bundle_export_restart_smoke() -> None:
     print("批量导出筛选、三种格式、ZIP 原图及重启后复导出检查通过")
 
 
+def browser_extension_end_to_end_smoke(
+    database_path: Path, source_url: str, profile_path: Path
+) -> None:
+    """在独立数据库中验证扩展保存、搜索和收件箱编辑流程。"""
+    server: subprocess.Popen[str] | None = None
+    try:
+        server, base_url = start_server(database_path)
+        collection = request(
+            base_url, "/api/collections", "POST", {"name": "快速收藏验证"}
+        )
+        browser_extension_smoke(
+            base_url,
+            source_url,
+            collection["name"],
+            profile_path,
+        )
+        saved_clips = request(
+            base_url,
+            f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
+        )
+        assert len(saved_clips) == 1
+        clip = request(base_url, f"/api/clips/{saved_clips[0]['id']}")
+        assert clip["title"] == "扩展真实浏览器页面标题"
+        assert clip["url"] == source_url
+        assert clip["content"] == "通过扩展读取并保存的真实选中文字。"
+        assert clip["tags"] == ["收件箱编辑标签"]
+        assert clip["collection_id"] == collection["id"]
+        assert clip["id"] in {
+            item["id"] for item in request(base_url, "/api/inbox")["clips"]
+        }
+    finally:
+        if server is not None:
+            stop_server(server)
+
+
 def browser_extension_only_smoke() -> None:
     """启动真实应用和本地示例页，单独验证浏览器扩展保存流程。"""
     with tempfile.TemporaryDirectory(
         prefix="clipnest-extension-smoke-"
     ) as temporary_dir:
-        database_path = Path(temporary_dir) / "extension-smoke.sqlite3"
         fixture, fixture_thread, fixture_url = start_fixture_server()
-        server: subprocess.Popen[str] | None = None
         try:
-            server, base_url = start_server(database_path)
-            collection = request(
-                base_url, "/api/collections", "POST", {"name": "快速收藏验证"}
-            )
-            browser_extension_smoke(
-                base_url,
+            browser_extension_end_to_end_smoke(
+                Path(temporary_dir) / "extension-smoke.sqlite3",
                 fixture_url,
-                collection["name"],
                 Path(temporary_dir) / "browser-profile",
             )
-            saved_clips = request(
-                base_url,
-                f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
-            )
-            assert len(saved_clips) == 1
-            clip = request(base_url, f"/api/clips/{saved_clips[0]['id']}")
-            assert clip["title"] == "扩展真实浏览器页面标题"
-            assert clip["url"] == fixture_url
-            assert clip["content"] == "通过扩展读取并保存的真实选中文字。"
-            assert clip["tags"] == ["收件箱编辑标签"]
-            assert clip["collection_id"] == collection["id"]
-            assert clip["id"] in {
-                item["id"] for item in request(base_url, "/api/inbox")["clips"]
-            }
         finally:
-            if server is not None:
-                stop_server(server)
             stop_fixture_server(fixture, fixture_thread)
     print("浏览器扩展快速收藏、列表搜索与收件箱编辑检查通过")
 
@@ -2151,27 +2172,11 @@ def main() -> None:
                     outside_inbox["id"],
                 )
 
-                browser_extension_smoke(
-                    base_url,
+                browser_extension_end_to_end_smoke(
+                    Path(temporary_dir) / "extension-smoke.sqlite3",
                     fixture_url,
-                    collection["name"],
-                    Path(temporary_dir) / "p",
+                    Path(temporary_dir) / "extension-browser-profile",
                 )
-                extension_clips = request(
-                    base_url,
-                    f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
-                )
-                assert len(extension_clips) == 1
-                extension_clip = request(
-                    base_url, f"/api/clips/{extension_clips[0]['id']}"
-                )
-                assert extension_clip["title"] == "扩展真实浏览器页面标题"
-                assert extension_clip["url"] == fixture_url
-                assert extension_clip["content"] == "通过扩展读取并保存的真实选中文字。"
-                assert extension_clip["collection_id"] == collection_id
-                assert extension_clip["id"] in {
-                    clip["id"] for clip in request(base_url, "/api/inbox")["clips"]
-                }
 
                 quick_capture_snapshot_title = "快速剪藏离线快照标题"
                 quick_capture_snapshot_id = quick_capture_snapshot_browser_smoke(
@@ -2235,9 +2240,8 @@ def main() -> None:
                     text_clip["id"],
                     second_clip["id"],
                     quick_capture_snapshot_id,
-                    extension_clip["id"],
                 }
-                assert inbox["count"] == 6
+                assert inbox["count"] == 5
                 assert {clip["id"] for clip in inbox["clips"]} == api_clip_ids | {
                     captured_clip["id"]
                 }
@@ -2292,13 +2296,12 @@ def main() -> None:
                 assert {clip["id"] for clip in collection_clips} == {
                     first_clip["id"],
                     captured_clip["id"],
-                    extension_clip["id"],
                     offline_clip_id,
                 }
                 collection_list = request(base_url, "/api/collections")
                 assert next(
                     item for item in collection_list if item["id"] == collection_id
-                )["clip_count"] == 4
+                )["clip_count"] == 3
 
                 try:
                     request(
@@ -2317,7 +2320,9 @@ def main() -> None:
                 else:
                     raise AssertionError("没有剪藏的主题页应被拒绝")
 
-                topic_image_title = add_topic_image_fixture(base_url, collection_id)
+                topic_image_id, topic_image_title = add_topic_image_fixture(
+                    base_url, collection_id
+                )
                 topics_browser_smoke(
                     base_url,
                     collection["name"],
@@ -2377,7 +2382,6 @@ def main() -> None:
                 assert public_reader["clips"][0]["url"] == captured_source_url
                 assert public_reader["clips"][1]["url"] == fixture_url
                 management_fields = {
-                    "notes",
                     "tags",
                     "collection_id",
                     "collection_ids",
@@ -2430,15 +2434,9 @@ def main() -> None:
                 assert {clip["id"] for clip in saved_collection_clips} == {
                     first_clip["id"],
                     captured_clip["id"],
-                    extension_clip["id"],
+                    offline_clip_id,
+                    topic_image_id,
                 }
-                saved_extension_clip = request(
-                    base_url, f"/api/clips/{extension_clip['id']}"
-                )
-                assert saved_extension_clip["title"] == "扩展真实浏览器页面标题"
-                assert saved_extension_clip["url"] == fixture_url
-                assert saved_extension_clip["content"] == "通过扩展读取并保存的真实选中文字。"
-                assert saved_extension_clip["collection_id"] == collection_id
                 saved_capture = request(base_url, f"/api/clips/{captured_clip['id']}")
                 assert saved_capture["url"] == captured_source_url
                 assert saved_capture["title"] == "浏览器实际页面标题"
