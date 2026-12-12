@@ -196,6 +196,19 @@ npx playwright install chromium
 "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke.py
 ```
 
+### 截图文字浏览器端到端复验
+
+复验需要 Tesseract、`chi_sim` 和 `eng` 语言数据、Noto CJK 字体、Pillow、Node.js 20 或更高版本、Playwright 和 Chromium。Debian 或 Ubuntu 可按前文安装 Tesseract 与语言包，并运行 `sudo apt install fonts-noto-cjk` 安装测试字体。项目依赖和浏览器可用以下命令准备：
+
+```sh
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -r requirements.txt Pillow
+npm ci
+npx playwright install chromium
+"${TMPDIR:-/tmp}/venv/bin/python" scripts/image_text_e2e.py
+```
+
+脚本生成一张含中英文的临时截图，用真实 Tesseract 和 Chromium 验证上传、识别、修订、复制、同一 SQLite 数据库重启后的修订文字搜索和命中高亮、原图完整保留，以及缺少 Tesseract 或 `chi_sim` 时的安装提示。每个阶段会输出 JSON 验证摘要，也可通过 `CLIPNEST_TEST_FONT` 指定 Noto CJK 字体路径。
+
 ### 批量导出与重启复验
 
 单独复验批量导出可运行以下命令。脚本通过真实接口保存文字、链接、图片和关联模板，再启动 Chromium 筛选、跨筛选累积选择并下载三种格式。应用停止后会使用同一份 SQLite 数据库重启并重复导出，终端输出收藏 ID、文件大小、ZIP 成员和原图 SHA-256。
