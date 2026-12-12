@@ -28,6 +28,8 @@ from clipnest.snippet_templates import (
 )
 from clipnest.text_compare import compare_text
 
+MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024
+
 
 class ClipInput(BaseModel):
     url: str | None = None
@@ -87,6 +89,12 @@ class SnippetTemplateClipInput(BaseModel):
 
 class ImageTextInput(BaseModel):
     corrected_ocr_text: str
+
+
+class TextCompareInput(BaseModel):
+    left_text: str
+    right_text: str
+    ignore_whitespace: bool = False
 
 
 class BundleExportInput(BaseModel):
@@ -336,19 +344,25 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                 detail="请上传 PNG、JPEG、WebP、GIF、BMP 或 TIFF 图片。",
             )
         content_length = request.headers.get("content-length")
-        if content_length and content_length.isdigit() and int(content_length) > 20 * 1024 * 1024:
+        if (
+            content_length
+            and content_length.isdigit()
+            and int(content_length) > MAX_IMAGE_SIZE_BYTES
+        ):
             raise HTTPException(status_code=413, detail="图片不能超过 20 MB。")
-        image_data = await request.body()
+        image_data = bytearray()
+        async for chunk in request.stream():
+            if len(image_data) + len(chunk) > MAX_IMAGE_SIZE_BYTES:
+                raise HTTPException(status_code=413, detail="图片不能超过 20 MB。")
+            image_data.extend(chunk)
         if not image_data:
             raise HTTPException(status_code=422, detail="图片内容不能为空。")
-        if len(image_data) > 20 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="图片不能超过 20 MB。")
 
         filename = unquote(request.headers.get("x-filename", "").strip()) or "图片"
         title = unquote(request.headers.get("x-title", "").strip()) or filename
         return store.create_image_clip(
             title=title,
-            image_data=image_data,
+            image_data=bytes(image_data),
             mime_type=mime_type,
             filename=filename,
         )
