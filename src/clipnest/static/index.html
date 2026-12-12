@@ -100,6 +100,8 @@
     .image-result-preview { display: block; width: 100%; height: 100%; object-fit: cover; }
     .image-summary { display: -webkit-box; min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     .image-summary mark { border-radius: 2px; background: #fff0a9; color: var(--ink); }
+    .clip-summary { display: -webkit-box; margin: 9px 0 0; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+    .clip-source-link { display: inline-block; max-width: 100%; margin-top: 7px; overflow: hidden; color: var(--green-dark); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
     .clip-tools { display: flex; justify-content: flex-end; gap: 7px; align-items: center; }
     .clip-tools select { max-width: 160px; padding: 8px; font-size: 13px; }
     .clip-tools button { white-space: nowrap; }
@@ -441,7 +443,7 @@
           <form class="capture-form" id="quickCaptureForm">
             <label for="captureTitle">标题<input id="captureTitle" name="title" maxlength="300" placeholder="留空时使用网页地址"></label>
             <label for="captureUrl">网页地址<input id="captureUrl" name="url" type="url" required></label>
-            <label for="captureContent">选中的文字<textarea id="captureContent" name="content" rows="5" placeholder="可以补充页面中的文字"></textarea></label>
+            <label for="captureContent">网页正文<textarea id="captureContent" name="content" rows="5" placeholder="已自动提取正文，也可以在此编辑或补充"></textarea></label>
             <label for="captureTags">标签<input id="captureTags" name="tags" placeholder="用逗号分隔"></label>
             <label for="captureNotes">备注<textarea id="captureNotes" name="notes" rows="3"></textarea></label>
             <label for="captureCollection">收藏集<select id="captureCollection" name="collection_id"><option value="">保存到收件箱</option></select></label>
@@ -454,12 +456,12 @@
       <section id="settingsView" hidden>
         <section class="section" aria-labelledby="bookmarkletHeading">
           <h2 id="bookmarkletHeading">浏览器一键剪藏</h2>
-          <p>将下面的按钮拖到浏览器书签栏。浏览网页时点击它，即可把页面和选中文字发送到当前 ClipNest。</p>
+          <p>将下面的按钮拖到浏览器书签栏。浏览网页时点击它，即可把页面标题、地址和可读正文发送到当前 ClipNest。</p>
           <a class="bookmarklet-link" id="bookmarkletLink" draggable="true">保存到 ClipNest</a>
           <ol class="settings-instructions">
             <li>先启动本地 ClipNest，再打开此设置页。</li>
             <li>将“保存到 ClipNest”拖入书签栏；如果书签栏未显示，请在浏览器菜单中启用。</li>
-            <li>浏览网页时选中需要保存的文字，再点击书签按钮。</li>
+            <li>浏览网页时点击书签按钮；系统会优先提取最长的文章或正文区域，也可以在保存页编辑内容。</li>
           </ol>
           <label class="sr-only" for="bookmarkletCode">书签按钮代码</label>
           <input class="bookmarklet-code" id="bookmarkletCode" readonly aria-label="书签按钮代码">
@@ -1042,7 +1044,7 @@
 
     function renderBookmarklet() {
       const target = new URL("/quick-capture", window.location.origin).href;
-      const script = `(()=>{const f=document.createElement("form");f.method="post";f.action=${JSON.stringify(target)};f.target="_blank";for(const [name,value] of [["url",location.href],["title",document.title],["content",String(window.getSelection()||"").trim()]]){const input=document.createElement("input");input.type="hidden";input.name=name;input.value=value;f.append(input)}document.body.append(f);f.submit();f.remove()})();void(0);`;
+      const script = `(()=>{const text=e=>(e?.innerText||e?.textContent||"").replace(/[ \\t]+\\n/g,"\\n").replace(/\\n[ \\t]+/g,"\\n").replace(/\\n{3,}/g,"\\n\\n").trim();const content=[...document.querySelectorAll("article,main")].map(text).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||text(document.body);const f=document.createElement("form");f.method="post";f.action=${JSON.stringify(target)};f.target="_blank";for(const [name,value] of [["url",location.href],["title",document.title],["content",content]]){const input=document.createElement("input");input.type="hidden";input.name=name;input.value=value;f.append(input)}document.body.append(f);f.submit();f.remove()})();void(0);`;
       const bookmarklet = `javascript:${script}`;
       document.querySelector("#bookmarkletLink").href = bookmarklet;
       document.querySelector("#bookmarkletCode").value = bookmarklet;
@@ -1583,6 +1585,29 @@
           renderImageTextSummary(imageText, clip.corrected_ocr_text, state.query);
           imageRow.append(imageButton, imageText);
           summary.append(imageRow);
+        } else {
+          const content = String(clip.content || "").trim();
+          if (content) {
+            const excerpt = document.createElement("p");
+            excerpt.className = "clip-summary";
+            excerpt.textContent = content.length > 360 ? `${content.slice(0, 360)}…` : content;
+            summary.append(excerpt);
+          }
+          if (clip.url) {
+            try {
+              const sourceUrl = new URL(clip.url, window.location.href);
+              if (sourceUrl.protocol === "http:" || sourceUrl.protocol === "https:") {
+                const sourceLink = document.createElement("a");
+                sourceLink.className = "clip-source-link";
+                sourceLink.href = sourceUrl.href;
+                sourceLink.target = "_blank";
+                sourceLink.rel = "noopener noreferrer";
+                sourceLink.textContent = sourceUrl.href;
+                sourceLink.title = sourceUrl.href;
+                summary.append(sourceLink);
+              }
+            } catch {}
+          }
         }
 
         const tools = document.createElement("div");

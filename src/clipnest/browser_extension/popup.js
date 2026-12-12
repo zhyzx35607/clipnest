@@ -5,7 +5,7 @@ const refreshButton = document.querySelector("#refreshCollections");
 const pageTitle = document.querySelector("#pageTitle");
 const pageUrl = document.querySelector("#pageUrl");
 const pageState = document.querySelector("#pageState");
-const selectedText = document.querySelector("#selectedText");
+const pageContent = document.querySelector("#pageContent");
 const collectionSelect = document.querySelector("#collection");
 const tagsInput = document.querySelector("#tags");
 const status = document.querySelector("#status");
@@ -115,11 +115,24 @@ async function readActivePage() {
   try {
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => ({
-        title: document.title,
-        url: location.href,
-        selection: window.getSelection()?.toString() || "",
-      }),
+      func: () => {
+        const readText = (element) =>
+          (element?.innerText || element?.textContent || "")
+            .replace(/[ \t]+\n/g, "\n")
+            .replace(/\n[ \t]+/g, "\n")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim();
+        const content = [...document.querySelectorAll("article, main")]
+          .map(readText)
+          .filter(Boolean)
+          .sort((left, right) => right.length - left.length)[0] || readText(document.body);
+
+        return {
+          title: document.title,
+          url: location.href,
+          content,
+        };
+      },
     });
     details = result?.result || {};
   } catch {
@@ -131,7 +144,7 @@ async function readActivePage() {
   activePage = { title, url };
   pageTitle.textContent = title || "无标题网页";
   pageUrl.textContent = url || "无法读取网页地址";
-  selectedText.value = details.selection || "";
+  pageContent.value = details.content || "";
 
   if (!/^https?:\/\//i.test(url)) {
     pageState.textContent = "此页面不可剪藏";
@@ -140,14 +153,16 @@ async function readActivePage() {
     return;
   }
 
-  pageState.textContent = details.selection
-    ? "已读取选中文字"
-    : details.selection === undefined
-      ? "无法读取选中文字"
-      : "可编辑选中文字";
+  pageState.textContent = details.content === undefined
+    ? "无法读取网页正文"
+    : details.content
+      ? "已提取网页正文"
+      : "未找到网页正文";
   saveButton.disabled = false;
-  if (details.selection === undefined) {
-    setStatus("当前页面无法读取选中文字，仍可保存标题和网址");
+  if (details.content === undefined) {
+    setStatus("当前页面无法读取网页正文，可手动填写后保存");
+  } else if (!details.content) {
+    setStatus("当前页面没有可提取的正文，可手动填写后保存");
   }
 }
 
@@ -167,7 +182,7 @@ async function savePage() {
         url: activePage.url,
         title: activePage.title,
         tags: selectedTags(),
-        content: selectedText.value,
+        content: pageContent.value,
         source_type: "web",
         send_to_inbox: true,
         collection_id: collectionId ? Number(collectionId) : null,
