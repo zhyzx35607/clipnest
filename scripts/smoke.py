@@ -1996,6 +1996,9 @@ def browser_extension_end_to_end_smoke(
             collection["name"],
             profile_path,
         )
+        stop_server(server)
+        server = None
+        server, base_url = start_server(database_path)
         saved_clips = request(
             base_url,
             f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
@@ -2007,9 +2010,25 @@ def browser_extension_end_to_end_smoke(
         assert clip["content"] == "通过扩展读取并保存的真实选中文字。"
         assert clip["tags"] == ["收件箱编辑标签"]
         assert clip["collection_id"] == collection["id"]
+        assert clip["in_inbox"] is True
         assert clip["id"] in {
             item["id"] for item in request(base_url, "/api/inbox")["clips"]
         }
+        assert [item["id"] for item in request(
+            base_url, f"/api/clips?collection={collection['id']}"
+        )] == [clip["id"]]
+        persisted_collection = next(
+            item
+            for item in request(base_url, "/api/collections")
+            if item["id"] == collection["id"]
+        )
+        assert persisted_collection["clip_count"] == 1
+        assert [item["id"] for item in request(
+            base_url, f"/api/clips?{urlencode({'q': '读取并保存的真实选中文字'})}"
+        )] == [clip["id"]]
+        assert [item["id"] for item in request(
+            base_url, f"/api/clips?{urlencode({'q': '收件箱编辑标签'})}"
+        )] == [clip["id"]]
     finally:
         if server is not None:
             stop_server(server)
@@ -2380,7 +2399,9 @@ def main() -> None:
                 ]
                 assert public_reader["clips"][0]["content"] == selected_text
                 assert public_reader["clips"][0]["url"] == captured_source_url
+                assert public_reader["clips"][0]["notes"] == "由真实浏览器执行书签按钮保存。"
                 assert public_reader["clips"][1]["url"] == fixture_url
+                assert public_reader["clips"][1]["notes"] == "已核对内容并归入收藏集。"
                 management_fields = {
                     "tags",
                     "collection_id",
