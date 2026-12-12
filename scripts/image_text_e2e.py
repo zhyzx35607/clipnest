@@ -46,14 +46,11 @@ def create_screenshot(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def reserve_port() -> int:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
 def start_server(database_path: Path, log_path: Path, path_override: str | None = None):
-    port = reserve_port()
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
     base_url = f"http://127.0.0.1:{port}"
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
@@ -66,25 +63,29 @@ def start_server(database_path: Path, log_path: Path, path_override: str | None 
         environment["PATH"] = path_override
 
     log = log_path.open("w", encoding="utf-8")
-    server = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "clipnest.app:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--log-level",
-            "warning",
-        ],
-        cwd=ROOT,
-        env=environment,
-        stdout=subprocess.DEVNULL,
-        stderr=log,
-        text=True,
-    )
+    try:
+        server = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "clipnest.app:app",
+                "--host",
+                "127.0.0.1",
+                "--fd",
+                str(listener.fileno()),
+                "--log-level",
+                "warning",
+            ],
+            cwd=ROOT,
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+            text=True,
+            pass_fds=(listener.fileno(),),
+        )
+    finally:
+        listener.close()
     for _ in range(300):
         if server.poll() is not None:
             log.close()

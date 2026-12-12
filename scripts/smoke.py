@@ -75,12 +75,6 @@ def stop_fixture_server(
     thread.join(timeout=5)
 
 
-def free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
-
-
 def request(
     base_url: str,
     path: str,
@@ -117,7 +111,10 @@ def post_form_page(base_url: str, path: str, fields: dict[str, str]) -> str:
 
 
 def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
-    port = free_port()
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = listener.getsockname()[1]
     base_url = f"http://127.0.0.1:{port}"
     environment = os.environ.copy()
     source_path = str(ROOT / "src")
@@ -126,25 +123,29 @@ def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
     )
     environment["CLIPNEST_DB_PATH"] = str(database_path)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    server = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "clipnest.app:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--log-level",
-            "warning",
-        ],
-        cwd=ROOT,
-        env=environment,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    try:
+        server = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "clipnest.app:app",
+                "--host",
+                "127.0.0.1",
+                "--fd",
+                str(listener.fileno()),
+                "--log-level",
+                "warning",
+            ],
+            cwd=ROOT,
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            pass_fds=(listener.fileno(),),
+        )
+    finally:
+        listener.close()
 
     for _ in range(300):
         if server.poll() is not None:

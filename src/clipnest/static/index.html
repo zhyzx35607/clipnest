@@ -60,11 +60,13 @@
     .subtitle { margin: 7px 0 0; color: var(--muted); }
     .section { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 20px; margin-bottom: 17px; }
     .section h2 { margin: 0 0 15px; font-size: 15px; }
-    .save-grid { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(140px, 1fr) minmax(140px, 1fr) auto; gap: 9px; align-items: center; }
-    .save-grid input, .save-grid textarea { width: 100%; }
-    .save-grid .url-field, .save-grid textarea { grid-column: span 2; }
+    .save-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
+    .save-field { display: grid; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 650; }
+    .save-field input, .save-field textarea { width: 100%; color: var(--ink); font-size: 15px; font-weight: 400; }
+    .save-field.url-field, .save-field.content-field { grid-column: 1 / -1; }
+    .save-help { margin: -5px 0 13px; color: var(--muted); font-size: 13px; }
     .save-grid textarea, textarea { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 10px 11px; color: var(--ink); resize: vertical; }
-    .save-grid .content-field { grid-column: span 3; }
+    .save-grid .primary-button { grid-column: 2; justify-self: end; }
     .save-option { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
     .save-option input { width: auto; }
     .image-upload-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr) auto; gap: 10px; align-items: end; }
@@ -208,9 +210,7 @@
     @media (max-width: 820px) {
       .shell { grid-template-columns: 210px minmax(0, 1fr); }
       main { padding: 34px 24px 56px; }
-      .save-grid { grid-template-columns: 1fr 1fr; }
-      .save-grid .url-field, .save-grid .content-field, .save-grid textarea { grid-column: span 2; }
-      .save-grid .save-option { grid-column: span 2; }
+      .save-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 620px) {
       .shell { display: block; }
@@ -226,7 +226,8 @@
       .page-heading { margin-bottom: 20px; }
       .section { padding: 16px; }
       .save-grid { grid-template-columns: 1fr; }
-      .save-grid .url-field, .save-grid .content-field, .save-grid textarea, .save-grid .save-option { grid-column: auto; }
+      .save-field.url-field, .save-field.content-field, .save-grid .save-option, .save-grid .primary-button { grid-column: auto; }
+      .save-grid .primary-button { justify-self: stretch; }
       .clip-card { grid-template-columns: 1fr; }
       .clip-card { grid-template-columns: auto minmax(0, 1fr); }
       .clip-card > .clip-tools { grid-column: 2; }
@@ -278,17 +279,22 @@
       <div id="homeView">
       <section class="section" aria-labelledby="saveHeading">
         <h2 id="saveHeading">保存剪藏</h2>
-        <form id="clipForm" class="save-grid">
-          <label class="sr-only" for="clipUrl">链接地址</label>
-          <input class="url-field" id="clipUrl" name="url" type="url" placeholder="粘贴网页链接（可选）">
-          <label class="sr-only" for="clipContent">文字内容</label>
-          <textarea class="content-field" id="clipContent" name="content" rows="2" placeholder="或粘贴一段文字内容"></textarea>
-          <label class="sr-only" for="clipTitle">标题</label>
-          <input id="clipTitle" name="title" placeholder="标题（可选）" maxlength="300">
-          <label class="sr-only" for="clipTags">标签</label>
-          <input id="clipTags" name="tags" placeholder="标签，用逗号分隔">
+        <p class="save-help" id="saveHelp">网页链接或文字内容至少填写一项；标题和标签可选。</p>
+        <form id="clipForm" class="save-grid" aria-describedby="saveHelp">
+          <label class="save-field url-field">网页链接
+            <input id="clipUrl" name="url" type="url" placeholder="粘贴 https:// 开头的网页链接">
+          </label>
+          <label class="save-field content-field">文字内容
+            <textarea id="clipContent" name="content" rows="3" placeholder="粘贴摘录、笔记或其他需要保存的文字"></textarea>
+          </label>
+          <label class="save-field">标题
+            <input id="clipTitle" name="title" placeholder="可留空，之后也能修改" maxlength="300">
+          </label>
+          <label class="save-field">标签
+            <input id="clipTags" name="tags" placeholder="多个标签用逗号分隔">
+          </label>
           <label class="save-option"><input id="sendToInbox" name="send_to_inbox" type="checkbox" checked> 保存到收件箱</label>
-          <label class="save-option"><input id="saveSnapshotOnCreate" type="checkbox"> 保存时同时抓取网页正文快照</label>
+          <label class="save-option"><input id="saveSnapshotOnCreate" type="checkbox"> 同时保存网页正文快照</label>
           <button class="primary-button" type="submit">保存</button>
         </form>
       </section>
@@ -1713,6 +1719,13 @@
       const values = new FormData(form);
       const url = String(values.get("url") || "").trim();
       const content = String(values.get("content") || "").trim();
+      const urlInput = form.elements.url;
+      if (!url && !content) {
+        urlInput.setCustomValidity("请填写网页链接或文字内容。");
+        urlInput.reportValidity();
+        return;
+      }
+      urlInput.setCustomValidity("");
       const saveSnapshot = document.querySelector("#saveSnapshotOnCreate").checked;
       try {
         const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
@@ -1740,6 +1753,13 @@
         await refresh();
         showSuccess(`剪藏已保存。${snapshotMessage}`);
       } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#clipUrl").addEventListener("input", () => {
+      document.querySelector("#clipUrl").setCustomValidity("");
+    });
+    document.querySelector("#clipContent").addEventListener("input", () => {
+      document.querySelector("#clipUrl").setCustomValidity("");
     });
 
     async function saveReview(complete = false) {

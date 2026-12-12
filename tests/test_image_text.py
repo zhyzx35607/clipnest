@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -14,7 +16,39 @@ from clipnest.image_text import recognize_image
 
 FONT_PATH = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
 
+
 class ImageTextTests(unittest.TestCase):
+    def test_recognize_image_normalizes_language_list(self) -> None:
+        language_list = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout=b"List of available languages in \"tessdata\" (2):\nchi_sim\neng\n",
+            stderr=b"",
+        )
+        recognition = subprocess.CompletedProcess(
+            args=[],
+            returncode=0,
+            stdout="识别结果".encode(),
+            stderr=b"",
+        )
+
+        with (
+            patch(
+                "clipnest.image_text.recognizer.shutil.which",
+                return_value="/usr/bin/tesseract",
+            ),
+            patch(
+                "clipnest.image_text.recognizer.subprocess.run",
+                side_effect=[language_list, recognition],
+            ) as run,
+        ):
+            result = recognize_image(b"image", lang=" chi_sim + eng ")
+
+        self.assertEqual(result, "识别结果")
+        self.assertEqual(
+            run.call_args_list[1].args[0][-2:], ["-l", "chi_sim+eng"]
+        )
+
     def test_image_ocr_revision_survives_restart_and_drives_search(self) -> None:
         image = Image.new("RGB", (720, 110), "white")
         draw = ImageDraw.Draw(image)

@@ -32,6 +32,7 @@ def recognize_image(
     requested_languages = [language.strip() for language in lang.split("+")]
     if not requested_languages or any(not language for language in requested_languages):
         raise ValueError("OCR 语言参数无效")
+    normalized_lang = "+".join(requested_languages)
 
     try:
         available = subprocess.run(
@@ -56,7 +57,7 @@ def recognize_image(
             f"sudo apt install {packages}。"
         )
 
-    command_args = [command, "stdin", "stdout", "-l", lang]
+    command_args = [command, "stdin", "stdout", "-l", normalized_lang]
     input_bytes: bytes | None = None
     if isinstance(image, (bytes, bytearray, memoryview)):
         input_bytes = bytes(image)

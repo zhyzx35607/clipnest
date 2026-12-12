@@ -216,13 +216,4 @@ npx playwright install chromium
 ```sh
 "${TMPDIR:-/tmp}/venv/bin/python" -u scripts/smoke.py --bundle-export-only
 PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m unittest discover -s tests -v
-gitleaks detect --source . --no-git --redact --no-banner --exit-code 1
 ```
-
-本轮使用真实接口保存的临时收藏实跑，重启时复用已保存的数据。可核对的结果如下。
-
-- 标签“中文”命中 1 条，搜索“批量验证图片”命中 1 条，跨筛选累积选择后全选共 3 条，收藏 ID 为 `[1, 2, 3]`。
-- 浏览器成功下载 `收藏导出.md`、`收藏导出.json` 和 `收藏导出.zip`，每份包含 3 条收藏。接口另验证 3 条收藏及 1 个关联模板的联合导出。
-- ZIP 通过 CRC 检查，成员为 `索引.md`、`索引.json` 和 `图片/3-重要资料_.png`。两份索引与单独下载的内容一致，解压原图为 68 字节，SHA-256 为 `431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460`。
-- 同库重启后再次完成筛选和三种格式下载，Markdown、JSON 与首次接口导出的文件逐字节一致。
-- 本地 6 项单元测试、编译检查、差异空白检查和当前工作树的脱敏密钥扫描通过。
