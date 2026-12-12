@@ -471,6 +471,7 @@ const rightText = '主题：项目通知\n您好，林青：\n请在周五前完
     const pastedLeftText = '临时粘贴的提示词\n中文称呼：周岚\n仅用于本次对比';
     await page.locator('#compareLeftText').fill(pastedLeftText);
     await page.locator('#runCompare').click();
+    await page.locator('#comparisonResults .diff-row').filter({ hasText: '临时粘贴的提示词' }).waitFor();
     assert.ok((await diffRows.allTextContents()).join('\n').includes('临时粘贴的提示词'),
       '左侧应支持临时粘贴内容进行对比');
     const savedAfterPaste = await page.evaluate(async ({ leftTitle, rightTitle }) => {
