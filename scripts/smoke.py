@@ -1261,9 +1261,9 @@ def collection_browser_smoke(base_url: str) -> None:
 
     collection_name = "浏览器合集整理流程"
     fixture_titles = [
-        "列表加入的合集条目",
-        "详情加入后移出的条目",
-        "顺序调整验证条目",
+        "可见列表加入的合集条目",
+        "隐藏详情加入后移出的条目",
+        "可见顺序调整验证条目",
     ]
     fixture_clips = [
         request(
@@ -1367,6 +1367,24 @@ async function assertApiTitles(page, collectionId, expectedTitles) {
     await movedThirdCard.locator('button[data-action="move-clip-down"]').click();
     await waitForCollectionTitles(page, [titles[0], titles[2]]);
     await assertApiTitles(page, collectionId, [titles[0], titles[2]]);
+
+    const restoreHiddenClip = await page.request.put(
+      `${baseUrl}/api/collections/${collectionId}/clips/${ids[1]}`,
+    );
+    assert.equal(restoreHiddenClip.status(), 200);
+    const resetOrder = await page.request.put(
+      `${baseUrl}/api/collections/${collectionId}/clips/order`,
+      { data: { clip_ids: ids } },
+    );
+    assert.equal(resetOrder.status(), 200);
+    await page.locator('#queryFilter').fill('可见');
+    await page.locator('#filterForm button[type="submit"]').click();
+    await waitForCollectionTitles(page, [titles[0], titles[2]]);
+
+    const filteredThirdCard = page.locator('#clipList .clip-card').filter({ hasText: titles[2] });
+    await filteredThirdCard.locator('button[data-action="move-clip-up"]').click();
+    await waitForCollectionTitles(page, [titles[2], titles[0]]);
+    await assertApiTitles(page, collectionId, [titles[2], titles[1], titles[0]]);
     console.log('收藏集创建、加入、移出与顺序调整浏览器检查通过');
   } finally {
     await browser.close();

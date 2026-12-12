@@ -2068,17 +2068,22 @@
           await refresh();
         } else if (control.dataset.action === "move-clip-up" || control.dataset.action === "move-clip-down") {
           const collectionId = state.selectedCollection;
-          const orderedClips = await request(`/api/clips?collection=${collectionId}`);
-          const clipIds = orderedClips.map(clip => clip.id);
-          const index = clipIds.indexOf(id);
+          const visibleClipIds = state.clips.map(clip => clip.id);
+          const index = visibleClipIds.indexOf(id);
           const nextIndex = index + (control.dataset.action === "move-clip-up" ? -1 : 1);
-          if (index !== -1 && nextIndex >= 0 && nextIndex < clipIds.length) {
-            [clipIds[index], clipIds[nextIndex]] = [clipIds[nextIndex], clipIds[index]];
-            await request(`/api/collections/${collectionId}/clips/order`, {
-              method: "PUT",
-              body: JSON.stringify({ clip_ids: clipIds })
-            });
-            await refresh();
+          if (index !== -1 && nextIndex >= 0 && nextIndex < visibleClipIds.length) {
+            const orderedClips = await request(`/api/clips?collection=${collectionId}`);
+            const clipIds = orderedClips.map(clip => clip.id);
+            const currentOrderIndex = clipIds.indexOf(id);
+            const nextOrderIndex = clipIds.indexOf(visibleClipIds[nextIndex]);
+            if (currentOrderIndex !== -1 && nextOrderIndex !== -1) {
+              [clipIds[currentOrderIndex], clipIds[nextOrderIndex]] = [clipIds[nextOrderIndex], clipIds[currentOrderIndex]];
+              await request(`/api/collections/${collectionId}/clips/order`, {
+                method: "PUT",
+                body: JSON.stringify({ clip_ids: clipIds })
+              });
+              await refresh();
+            }
           }
         } else if (control.dataset.action === "open-clip") {
           await openClip(id);
