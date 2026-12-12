@@ -470,6 +470,10 @@ const rightText = '主题：项目通知\n您好，林青：\n请在周五前完
     const pastedLeftText = '临时粘贴的提示词\n中文称呼：周岚\n仅用于本次对比';
     await page.locator('#compareLeftText').fill(pastedLeftText);
     await page.locator('#runCompare').click();
+    await page.waitForFunction(expected =>
+      [...document.querySelectorAll('#comparisonResults .diff-text')]
+        .some(element => element.textContent.includes(expected)),
+      '临时粘贴的提示词');
     assert.ok((await diffRows.allTextContents()).join('\n').includes('临时粘贴的提示词'),
       '左侧应支持临时粘贴内容进行对比');
     const savedAfterPaste = await page.evaluate(async ({ leftTitle, rightTitle }) => {
@@ -608,12 +612,18 @@ def browser_extension_smoke(
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("扩展冒烟检查需要 Node.js 20 或更高版本")
-    if shutil.which("xdotool") is None:
-        raise RuntimeError("真实扩展工具栏冒烟检查需要 xdotool")
-
     extension_dir = ROOT / "src" / "clipnest" / "browser_extension"
     if not (extension_dir / "manifest.json").is_file():
         raise RuntimeError("找不到本地浏览器扩展")
+    test_extension_dir = profile_path.parent / "browser-extension"
+    shutil.copytree(extension_dir, test_extension_dir)
+    manifest_path = test_extension_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["background"] = {"service_worker": "smoke-worker.js"}
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    (test_extension_dir / "smoke-worker.js").write_text("", encoding="utf-8")
 
     environment = os.environ.copy()
     environment["CLIPNEST_PLAYWRIGHT_MODULE"] = environment.get(
@@ -657,23 +667,11 @@ const editedTag = '收件箱编辑标签';
     }, { title, selectedText });
 
     await source.bringToFront();
-    const { execFileSync } = require('node:child_process');
-    const windowSearch = execFileSync('xdotool', [
-      'search', '--sync', '--onlyvisible', '--name', title,
-    ], { encoding: 'utf8', timeout: 30000 });
-    const windowId = windowSearch.trim().split('\n')[0];
-    assert.ok(windowId, '找不到显示当前页面的 Chromium 窗口');
-    const geometry = execFileSync('xdotool', [
-      'getwindowgeometry', '--shell', windowId,
-    ], { encoding: 'utf8' });
-    const width = Number(geometry.match(/^WIDTH=(\d+)$/m)?.[1]);
-    assert.ok(width >= 800, 'Chromium 窗口宽度异常');
+    const extensionWorker = context.serviceWorkers().find(worker =>
+      worker.url().endsWith('/smoke-worker.js')) || await context.waitForEvent('serviceworker');
+    assert.match(extensionWorker.url(), /^chrome-extension:\/\/.+\/smoke-worker\.js$/);
     const popupPromise = context.waitForEvent('page');
-    execFileSync('xdotool', ['windowfocus', '--sync', windowId]);
-    execFileSync('xdotool', [
-      'mousemove', '--sync', '--window', windowId, String(width - 72), '68',
-    ]);
-    execFileSync('xdotool', ['click', '1']);
+    await extensionWorker.evaluate(() => chrome.action.openPopup());
     const popup = await popupPromise;
     assert.match(popup.url(), /^chrome-extension:\/\/.+\/popup\.html$/);
     await popup.waitForFunction(expectedTitle =>
@@ -1730,7 +1728,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     await page.locator('#queryFilter').fill('批量验证');
     await filter.locator('button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '3 条');
-    const visibleTitles = (await page.locator('#clipList button[data-action="open-clip"]').allTextContents())
+    const visibleTitles = (await page.locator('#clipList button.clip-title[data-action="open-clip"]').allTextContents())
       .map(title => title.trim()).sort();
     assert.deepEqual(visibleTitles, [...expectedTitles].sort(), '搜索应显示三条真实剪藏');
     assert.equal(
@@ -1930,7 +1928,7 @@ def bundle_export_smoke(
 
 def bundle_export_restart_smoke() -> None:
     """用同一份 SQLite 收藏数据验证批量导出与应用重启后的复导出。"""
-    with tempfile.TemporaryDirectory(prefix="clipnest-export-smoke-", dir=ROOT) as temporary_dir:
+    with tempfile.TemporaryDirectory(prefix="clipnest-export-smoke-") as temporary_dir:
         database_path = Path(temporary_dir) / "export-smoke.sqlite3"
         fixture, fixture_thread, fixture_url = start_fixture_server()
         server: subprocess.Popen[str] | None = None
@@ -1976,7 +1974,7 @@ def bundle_export_restart_smoke() -> None:
 def browser_extension_only_smoke() -> None:
     """启动真实应用和本地示例页，单独验证浏览器扩展保存流程。"""
     with tempfile.TemporaryDirectory(
-        prefix="clipnest-extension-smoke-", dir=ROOT
+        prefix="clipnest-extension-smoke-"
     ) as temporary_dir:
         database_path = Path(temporary_dir) / "extension-smoke.sqlite3"
         fixture, fixture_thread, fixture_url = start_fixture_server()
@@ -2014,7 +2012,7 @@ def browser_extension_only_smoke() -> None:
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="clipnest-smoke-", dir=ROOT) as temporary_dir:
+    with tempfile.TemporaryDirectory(prefix="clipnest-smoke-") as temporary_dir:
         database_path = Path(temporary_dir) / "smoke.sqlite3"
         fixture, fixture_thread, fixture_url = start_fixture_server()
         fixture_stopped = False

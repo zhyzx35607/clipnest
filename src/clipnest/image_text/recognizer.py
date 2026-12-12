@@ -6,6 +6,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
+LANGUAGE_LIST_TIMEOUT_SECONDS = 10
+RECOGNITION_TIMEOUT_SECONDS = 120
+
 
 class ImageTextError(RuntimeError):
     """图片识别失败，或本机缺少 OCR 依赖。"""
@@ -38,7 +41,10 @@ def recognize_image(
             [command, "--list-langs"],
             capture_output=True,
             check=True,
+            timeout=LANGUAGE_LIST_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise ImageTextError("读取 Tesseract 语言包列表超时。") from exc
     except subprocess.CalledProcessError as exc:
         detail = exc.stderr.decode("utf-8", errors="replace").strip()
         raise ImageTextError(f"无法读取 Tesseract 语言包列表：{detail}") from exc
@@ -74,7 +80,10 @@ def recognize_image(
             input=input_bytes,
             capture_output=True,
             check=True,
+            timeout=RECOGNITION_TIMEOUT_SECONDS,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise ImageTextError("Tesseract 识别超时，请尝试较小的图片。") from exc
     except subprocess.CalledProcessError as exc:
         detail = exc.stderr.decode("utf-8", errors="replace").strip()
         raise ImageTextError(f"Tesseract 识别失败：{detail}") from exc
