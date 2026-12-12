@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ClipNest 网页剪藏",
-  "description": "一键保存当前网页和选中文字到 ClipNest。",
+  "description": "一键保存当前网页标题、地址和可读正文到 ClipNest。",
   "version": "1.0.0",
   "permissions": [
     "activeTab",

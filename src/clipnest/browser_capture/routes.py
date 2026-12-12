@@ -13,7 +13,7 @@ router = APIRouter()
 
 @router.post("/quick-capture", include_in_schema=False)
 async def prepare_quick_capture(request: Request) -> Response:
-    """Prefill the capture page without placing selected text in its URL."""
+    """Prefill the capture page without placing page content in its URL."""
     form = parse_qs((await request.body()).decode("utf-8"), keep_blank_values=True)
     capture_data = {
         name: form.get(name, [""])[0]

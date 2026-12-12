@@ -537,7 +537,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
 const [baseUrl, collectionName] = process.argv.slice(1);
 const title = '浏览器实际页面标题';
-const selectedText = '浏览器实际选中的重点段落。';
+const pageContent = '浏览器实际文章正文，不依赖文字选区。';
 
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -550,22 +550,17 @@ const selectedText = '浏览器实际选中的重点段落。';
 
     const source = await context.newPage();
     await source.goto(`${baseUrl}/`);
-    await source.evaluate(({ title, selectedText, bookmarklet }) => {
+    await source.evaluate(({ title, pageContent, bookmarklet }) => {
       document.title = title;
-      const article = document.createElement('p');
-      article.textContent = selectedText;
+      const article = document.createElement('article');
+      article.textContent = pageContent;
       document.body.replaceChildren(article);
-      const selection = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(article);
-      selection.removeAllRanges();
-      selection.addRange(range);
       const run = document.createElement('a');
       run.id = 'runBookmarklet';
       run.href = bookmarklet;
       run.textContent = '运行书签按钮';
       document.body.append(run);
-    }, { title, selectedText, bookmarklet });
+    }, { title, pageContent, bookmarklet });
 
     const popupPromise = source.waitForEvent('popup');
     await source.locator('#runBookmarklet').click();
@@ -573,7 +568,7 @@ const selectedText = '浏览器实际选中的重点段落。';
     await capture.locator('#captureUrl').waitFor();
     assert.equal(await capture.locator('#captureTitle').inputValue(), title);
     assert.equal(await capture.locator('#captureUrl').inputValue(), `${baseUrl}/`);
-    assert.equal(await capture.locator('#captureContent').inputValue(), selectedText);
+    assert.equal(await capture.locator('#captureContent').inputValue(), pageContent);
 
     await capture.locator('#captureTags').fill('浏览器, 自动保存');
     await capture.locator('#captureNotes').fill('由真实浏览器执行书签按钮保存。');
@@ -585,7 +580,7 @@ const selectedText = '浏览器实际选中的重点段落。';
     await capture.goto(`${baseUrl}/inbox`);
     await capture.locator('#reviewTitle').waitFor();
     assert.equal(await capture.locator('#reviewTitle').inputValue(), title);
-    assert.equal(await capture.locator('#reviewContent').textContent(), selectedText);
+    assert.equal(await capture.locator('#reviewContent').textContent(), pageContent);
     assert.equal(await capture.locator('#reviewCounter').textContent(), '1 条待整理');
     console.log('真实浏览器书签按钮检查通过');
   } finally {
@@ -640,7 +635,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.CLIPNEST_PLAYWRIGHT_MODULE);
 const [baseUrl, sourceUrl, collectionName, extensionDir, profileDir] = process.argv.slice(1);
 const title = '扩展真实浏览器页面标题';
-const selectedText = '通过扩展读取并保存的真实选中文字。';
+const pageContent = '扩展读取并保存的真实网页正文。';
 const initialTags = ['扩展初始标签', '快速收藏'];
 const editedTag = '收件箱编辑标签';
 
@@ -664,17 +659,12 @@ const editedTag = '收件箱编辑标签';
   try {
     const source = await context.newPage();
     await source.goto(sourceUrl);
-    await source.evaluate(({ title, selectedText }) => {
+    await source.evaluate(({ title, pageContent }) => {
       document.title = title;
       const article = document.createElement('article');
-      article.textContent = selectedText;
+      article.textContent = pageContent;
       document.body.replaceChildren(article);
-      const range = document.createRange();
-      range.selectNodeContents(article);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }, { title, selectedText });
+    }, { title, pageContent });
 
     await source.bringToFront();
     const extensionWorker = await extensionWorkerPromise;
@@ -688,7 +678,7 @@ const editedTag = '收件箱编辑标签';
       document.querySelector('#pageTitle').textContent === expectedTitle, title);
     assert.equal(await popup.locator('#pageTitle').textContent(), title);
     assert.equal(await popup.locator('#pageUrl').textContent(), sourceUrl);
-    assert.equal(await popup.locator('#selectedText').inputValue(), selectedText);
+    assert.equal(await popup.locator('#pageContent').inputValue(), pageContent);
 
     await popup.locator('#serverUrl').fill(baseUrl);
     await popup.locator('#serverUrl').press('Tab');
@@ -716,7 +706,7 @@ const editedTag = '收件箱编辑标签';
     assert.equal(await detail.locator('#detailTitle').textContent(), title);
     const detailBody = await detail.locator('#detailBody').textContent();
     assert.ok(detailBody.includes(sourceUrl));
-    assert.ok(detailBody.includes(selectedText));
+    assert.ok(detailBody.includes(pageContent));
 
     const clipId = Number(clipUrl.searchParams.get('clip'));
     const savedClip = await detail.evaluate(async id => {
@@ -726,14 +716,14 @@ const editedTag = '收件箱编辑标签';
     }, clipId);
     assert.equal(savedClip.title, title);
     assert.equal(savedClip.url, sourceUrl);
-    assert.equal(savedClip.content, selectedText);
+    assert.equal(savedClip.content, pageContent);
     assert.deepEqual([...savedClip.tags].sort(), [...initialTags].sort());
     assert.equal(savedClip.collection_id, collectionId);
 
     const library = await context.newPage();
     await library.goto(`${baseUrl}/`);
     await library.locator('#clipList .clip-title').first().waitFor();
-    for (const query of [title, selectedText]) {
+    for (const query of [title, pageContent]) {
       await library.locator('#queryFilter').fill(query);
       await library.locator('#filterForm').evaluate(form => form.requestSubmit());
       await library.locator('#clipList .clip-title').filter({ hasText: title }).waitFor();
@@ -743,7 +733,7 @@ const editedTag = '收件箱编辑标签';
     await library.goto(`${baseUrl}/inbox`);
     await library.locator('#reviewTitle').waitFor();
     assert.equal(await library.locator('#reviewTitle').inputValue(), title);
-    assert.equal(await library.locator('#reviewContent').textContent(), selectedText);
+    assert.equal(await library.locator('#reviewContent').textContent(), pageContent);
     assert.deepEqual(
       (await library.locator('#reviewTags').inputValue()).split('，').sort(),
       [...initialTags].sort(),
@@ -1224,7 +1214,7 @@ const description = '先读浏览器剪藏，再读 SQLite 指南。';
     assert.equal(await standalone.locator('.description').textContent(), description);
     const exportedArticles = standalone.locator('.reading-list article');
     assert.deepEqual(await exportedArticles.locator('h2').allTextContents(), expectedTitles);
-    assert.ok((await exportedArticles.nth(0).textContent()).includes('浏览器实际选中的重点段落'));
+    assert.ok((await exportedArticles.nth(0).textContent()).includes('浏览器实际文章正文'));
     assert.ok((await exportedArticles.nth(1).textContent()).includes('SQLite 持久化指南'));
     const exportedImage = exportedArticles.nth(2).locator('img.clip-image');
     assert.equal(await exportedImage.count(), 1, '独立 HTML 应包含图片剪藏');
@@ -2007,7 +1997,7 @@ def browser_extension_end_to_end_smoke(
         clip = request(base_url, f"/api/clips/{saved_clips[0]['id']}")
         assert clip["title"] == "扩展真实浏览器页面标题"
         assert clip["url"] == source_url
-        assert clip["content"] == "通过扩展读取并保存的真实选中文字。"
+        assert clip["content"] == "扩展读取并保存的真实网页正文。"
         assert clip["tags"] == ["收件箱编辑标签"]
         assert clip["collection_id"] == collection["id"]
         assert clip["in_inbox"] is True
@@ -2024,7 +2014,7 @@ def browser_extension_end_to_end_smoke(
         )
         assert persisted_collection["clip_count"] == 1
         assert [item["id"] for item in request(
-            base_url, f"/api/clips?{urlencode({'q': '读取并保存的真实选中文字'})}"
+            base_url, f"/api/clips?{urlencode({'q': '真实网页正文'})}"
         )] == [clip["id"]]
         assert [item["id"] for item in request(
             base_url, f"/api/clips?{urlencode({'q': '收件箱编辑标签'})}"
@@ -2066,11 +2056,11 @@ def main() -> None:
                 preview_page = page(base_url, "/quick-capture")
                 assert 'id="captureForm"' in preview_page
                 assert 'fetch("/api/quick-capture/preview"' in preview_page
-                selected_text = "浏览器实际选中的重点段落。"
+                page_content = "浏览器实际文章正文，不依赖文字选区。"
                 posted_fields = {
                     "url": "https://example.net/article?from=bookmarklet",
                     "title": "从浏览器一键剪藏",
-                    "content": selected_text,
+                    "content": page_content,
                 }
                 prefilled_page = post_form_page(base_url, "/quick-capture", posted_fields)
                 embedded_capture = json.dumps(posted_fields, ensure_ascii=False)
@@ -2162,7 +2152,7 @@ def main() -> None:
                 captured_clip = request(
                     base_url, f"/api/clips/{browser_capture_results[0]['id']}"
                 )
-                assert captured_clip["content"] == selected_text
+                assert captured_clip["content"] == page_content
                 assert captured_clip["url"] == captured_source_url
                 assert captured_clip["title"] == "浏览器实际页面标题"
                 assert set(captured_clip["tags"]) == {"浏览器", "自动保存"}
@@ -2397,7 +2387,7 @@ def main() -> None:
                     captured_clip["title"],
                     first_clip["title"],
                 ]
-                assert public_reader["clips"][0]["content"] == selected_text
+                assert public_reader["clips"][0]["content"] == page_content
                 assert public_reader["clips"][0]["url"] == captured_source_url
                 assert public_reader["clips"][0]["notes"] == "由真实浏览器执行书签按钮保存。"
                 assert public_reader["clips"][1]["url"] == fixture_url
@@ -2461,7 +2451,7 @@ def main() -> None:
                 saved_capture = request(base_url, f"/api/clips/{captured_clip['id']}")
                 assert saved_capture["url"] == captured_source_url
                 assert saved_capture["title"] == "浏览器实际页面标题"
-                assert saved_capture["content"] == selected_text
+                assert saved_capture["content"] == page_content
                 assert set(saved_capture["tags"]) == {"浏览器", "自动保存"}
                 assert saved_capture["notes"] == "由真实浏览器执行书签按钮保存。"
                 saved_offline_clip = request(base_url, f"/api/clips/{offline_clip_id}")
