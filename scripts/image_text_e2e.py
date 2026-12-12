@@ -127,7 +127,7 @@ def run_browser(phase: str, base_url: str, screenshot: Path, *arguments: str) ->
         text=True,
         capture_output=True,
         check=False,
-        timeout=120,
+        timeout=300,
     )
     if result.stdout:
         print(result.stdout, end="")

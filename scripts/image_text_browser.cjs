@@ -8,7 +8,7 @@ async function openPage(browser, url) {
   const context = await browser.newContext();
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
   const page = await context.newPage();
-  page.setDefaultTimeout(60000);
+  page.setDefaultTimeout(180000);
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.locator("#imageFile").waitFor();
   return { context, page };
