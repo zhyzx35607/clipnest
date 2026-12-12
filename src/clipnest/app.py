@@ -79,6 +79,12 @@ class SnippetTemplateRenderInput(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
 
 
+class TextCompareInput(BaseModel):
+    left_text: str
+    right_text: str
+    ignore_whitespace: bool = False
+
+
 class SnippetTemplateClipInput(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
     title: str | None = None

@@ -1731,7 +1731,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     await page.locator('#queryFilter').fill('批量验证');
     await filter.locator('button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '3 条');
-    const visibleTitles = (await page.locator('#clipList button[data-action="open-clip"]').allTextContents())
+    const visibleTitles = (await page.locator('#clipList .clip-title[data-action="open-clip"]').allTextContents())
       .map(title => title.trim()).sort();
     assert.deepEqual(visibleTitles, [...expectedTitles].sort(), '搜索应显示三条真实剪藏');
     assert.equal(
