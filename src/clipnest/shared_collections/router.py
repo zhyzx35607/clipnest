@@ -79,8 +79,9 @@ def create_router(get_store: Callable[..., CollectionStore]) -> APIRouter:
     @router.delete("/api/shared-collections/{page_id}", status_code=204)
     def delete_shared_collection(
         page_id: int, store: CollectionStore = Depends(get_store)
-    ) -> None:
+    ) -> Response:
         store.delete_shared_collection(page_id)
+        return Response(status_code=204)
 
     @router.get("/api/shared/{share_id}")
     def get_shared_collection_for_reader(

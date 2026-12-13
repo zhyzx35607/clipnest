@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:,">
   <title>ClipNest · 剪藏</title>
   <style>
     :root {
@@ -183,6 +184,19 @@
     .bookmarklet-link:hover { background: var(--green-dark); }
     .settings-instructions { margin: 14px 0 0; padding-left: 22px; color: var(--muted); line-height: 1.8; }
     .bookmarklet-code { width: 100%; margin-top: 14px; font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+    .bookmark-import-form { display: grid; gap: 13px; max-width: 760px; }
+    .bookmark-import-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .bookmark-import-form input, .bookmark-import-form select { width: 100%; color: var(--ink); font-size: 15px; }
+    .bookmark-import-help, .bookmark-import-status, .bookmark-import-limit { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .bookmark-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .bookmark-import-summary { margin: 0 0 10px; font-weight: 650; }
+    .bookmark-import-list { display: grid; gap: 8px; max-height: 430px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+    .bookmark-import-item { display: grid; gap: 4px; min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 11px 12px; }
+    .bookmark-import-item-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 650; overflow-wrap: anywhere; }
+    .bookmark-import-item-url, .bookmark-import-item-folders { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .bookmark-import-item-status { border-radius: 999px; padding: 2px 7px; background: var(--soft-green); color: var(--green-dark); font-size: 11px; font-weight: 650; }
+    .bookmark-import-item-status.is-duplicate { background: #fff0d6; color: #80521a; }
+    .bookmark-import-return { display: inline-flex; width: fit-content; text-decoration: none; }
     .compare-view { display: grid; gap: 16px; }
     .compare-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .compare-pickers label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
@@ -466,6 +480,33 @@
           <label class="sr-only" for="bookmarkletCode">书签按钮代码</label>
           <input class="bookmarklet-code" id="bookmarkletCode" readonly aria-label="书签按钮代码">
         </section>
+        <section class="section" aria-labelledby="bookmarkImportHeading">
+          <h2 id="bookmarkImportHeading">导入浏览器书签</h2>
+          <p class="bookmark-import-help" id="bookmarkImportHelp">选择浏览器导出的 HTML 书签文件。文件只在此页面内暂存；预览会检查内容但不会写入剪藏，点击确认后才会导入。</p>
+          <form class="bookmark-import-form" id="bookmarkImportForm">
+            <label for="bookmarkImportFile">书签 HTML 文件
+              <input id="bookmarkImportFile" type="file" accept=".html,.htm,text/html" aria-describedby="bookmarkImportHelp" required>
+            </label>
+            <label for="bookmarkImportFolderMode">文件夹处理方式
+              <select id="bookmarkImportFolderMode" name="folder_mode">
+                <option value="collections">将文件夹导入为收藏集</option>
+                <option value="tags">将文件夹路径作为标签</option>
+              </select>
+            </label>
+            <p class="bookmark-import-help">选择“收藏集”会按书签文件夹归类；选择“标签”会把文件夹路径用作标签。</p>
+            <div class="bookmark-import-actions">
+              <button class="quiet-button" id="previewBookmarkImport" type="submit" disabled>预览书签</button>
+              <button class="primary-button" id="confirmBookmarkImport" type="button" disabled>确认导入</button>
+            </div>
+            <p class="bookmark-import-status" id="bookmarkImportStatus" role="status" aria-live="polite"></p>
+            <div id="bookmarkImportPreview" hidden>
+              <p class="bookmark-import-summary" id="bookmarkImportSummary"></p>
+              <ul class="bookmark-import-list" id="bookmarkImportList" aria-label="书签预览"></ul>
+              <p class="bookmark-import-limit" id="bookmarkImportLimit" hidden></p>
+            </div>
+            <a class="primary-button bookmark-import-return" id="bookmarkImportReturn" href="/" hidden>查看剪藏列表</a>
+          </form>
+        </section>
       </section>
     </main>
   </div>
@@ -610,6 +651,11 @@
     let compareChoicesInitialized = false;
     let activeTemplateId = null;
     let activeTemplateValues = {};
+    let bookmarkImportHtml = "";
+    let bookmarkImportPreview = null;
+    let bookmarkImportReadId = 0;
+    let bookmarkImportBusy = false;
+    let bookmarkImportReading = false;
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -1048,6 +1094,66 @@
       const bookmarklet = `javascript:${script}`;
       document.querySelector("#bookmarkletLink").href = bookmarklet;
       document.querySelector("#bookmarkletCode").value = bookmarklet;
+    }
+
+    function updateBookmarkImportControls() {
+      document.querySelector("#bookmarkImportFile").disabled = bookmarkImportBusy;
+      document.querySelector("#bookmarkImportFolderMode").disabled = bookmarkImportBusy;
+      document.querySelector("#previewBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportHtml;
+      document.querySelector("#confirmBookmarkImport").disabled = bookmarkImportBusy || !bookmarkImportHtml || !bookmarkImportPreview;
+    }
+
+    function clearBookmarkImportPreview() {
+      bookmarkImportPreview = null;
+      document.querySelector("#bookmarkImportPreview").hidden = true;
+      document.querySelector("#bookmarkImportSummary").textContent = "";
+      document.querySelector("#bookmarkImportList").replaceChildren();
+      document.querySelector("#bookmarkImportLimit").hidden = true;
+      document.querySelector("#bookmarkImportLimit").textContent = "";
+    }
+
+    function renderBookmarkImportPreview(preview) {
+      const bookmarks = Array.isArray(preview.bookmarks) ? preview.bookmarks : [];
+      const count = Number.isFinite(Number(preview.count)) ? Number(preview.count) : bookmarks.length;
+      const importableCount = Number(preview.importable_count) || 0;
+      const duplicateCount = Number(preview.duplicate_count) || 0;
+      document.querySelector("#bookmarkImportSummary").textContent = `${count} 个书签 · ${importableCount} 个可导入 · ${duplicateCount} 个重复项（确认时跳过）`;
+
+      const list = document.querySelector("#bookmarkImportList");
+      list.replaceChildren();
+      const visibleBookmarks = bookmarks.slice(0, 100);
+      if (!visibleBookmarks.length) {
+        const emptyItem = document.createElement("li");
+        emptyItem.className = "bookmark-import-item";
+        emptyItem.textContent = "没有可预览的书签。";
+        list.append(emptyItem);
+      }
+      for (const bookmark of visibleBookmarks) {
+        const item = document.createElement("li");
+        item.className = "bookmark-import-item";
+        const heading = document.createElement("div");
+        heading.className = "bookmark-import-item-title";
+        const title = document.createElement("span");
+        title.textContent = bookmark.title || bookmark.url || "（无标题）";
+        const status = document.createElement("span");
+        status.className = `bookmark-import-item-status${bookmark.duplicate ? " is-duplicate" : ""}`;
+        status.textContent = bookmark.duplicate ? "重复，确认时跳过" : "可导入";
+        heading.append(title, status);
+        const url = document.createElement("div");
+        url.className = "bookmark-import-item-url";
+        url.textContent = bookmark.url || "（无网址）";
+        const folders = document.createElement("div");
+        folders.className = "bookmark-import-item-folders";
+        folders.textContent = `文件夹：${Array.isArray(bookmark.folders) && bookmark.folders.length ? bookmark.folders.join(" / ") : "未分类"}`;
+        item.append(heading, url, folders);
+        list.append(item);
+      }
+      const limit = document.querySelector("#bookmarkImportLimit");
+      limit.hidden = bookmarks.length <= visibleBookmarks.length;
+      limit.textContent = `书签较多，仅显示前 ${visibleBookmarks.length} 项；上方统计包含全部书签。`;
+      document.querySelector("#bookmarkImportPreview").hidden = false;
+      bookmarkImportPreview = preview;
+      updateBookmarkImportControls();
     }
 
     function renderReview() {
@@ -2182,6 +2288,99 @@
     detailDialog.addEventListener("click", event => {
       if (event.target === detailDialog) detailDialog.close();
     });
+    document.querySelector("#bookmarkImportFile").addEventListener("change", async event => {
+      const file = event.currentTarget.files[0];
+      const readId = ++bookmarkImportReadId;
+      bookmarkImportHtml = "";
+      bookmarkImportReading = false;
+      clearBookmarkImportPreview();
+      document.querySelector("#bookmarkImportReturn").hidden = true;
+      const status = document.querySelector("#bookmarkImportStatus");
+      status.textContent = "";
+      if (!file) {
+        updateBookmarkImportControls();
+        return;
+      }
+
+      bookmarkImportReading = true;
+      status.textContent = "正在读取书签文件…";
+      updateBookmarkImportControls();
+      try {
+        const html = await file.text();
+        if (readId !== bookmarkImportReadId) return;
+        bookmarkImportHtml = html;
+        status.textContent = `“${file.name}”已载入，请先预览内容。`;
+      } catch (error) {
+        if (readId === bookmarkImportReadId) status.textContent = `读取文件失败：${error.message}`;
+      } finally {
+        if (readId === bookmarkImportReadId) {
+          bookmarkImportReading = false;
+          updateBookmarkImportControls();
+        }
+      }
+    });
+
+    document.querySelector("#bookmarkImportFolderMode").addEventListener("change", () => {
+      clearBookmarkImportPreview();
+      if (bookmarkImportHtml) {
+        document.querySelector("#bookmarkImportStatus").textContent = "文件夹处理方式已更改，请重新预览。";
+      }
+      updateBookmarkImportControls();
+    });
+
+    document.querySelector("#bookmarkImportForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!bookmarkImportHtml || bookmarkImportBusy || bookmarkImportReading) return;
+      bookmarkImportBusy = true;
+      clearBookmarkImportPreview();
+      document.querySelector("#bookmarkImportReturn").hidden = true;
+      document.querySelector("#bookmarkImportStatus").textContent = "正在生成预览…";
+      updateBookmarkImportControls();
+      try {
+        const preview = await request("/api/bookmark-import/preview", {
+          method: "POST",
+          body: JSON.stringify({
+            html: bookmarkImportHtml,
+            folder_mode: document.querySelector("#bookmarkImportFolderMode").value
+          })
+        });
+        renderBookmarkImportPreview(preview);
+        document.querySelector("#bookmarkImportStatus").textContent = "预览已完成；确认前不会写入剪藏。";
+      } catch (error) {
+        document.querySelector("#bookmarkImportStatus").textContent = `预览失败：${error.message}`;
+      } finally {
+        bookmarkImportBusy = false;
+        updateBookmarkImportControls();
+      }
+    });
+
+    document.querySelector("#confirmBookmarkImport").addEventListener("click", async () => {
+      if (!bookmarkImportHtml || !bookmarkImportPreview || bookmarkImportBusy) return;
+      bookmarkImportBusy = true;
+      document.querySelector("#bookmarkImportStatus").textContent = "正在导入书签…";
+      document.querySelector("#bookmarkImportReturn").hidden = true;
+      updateBookmarkImportControls();
+      try {
+        const result = await request("/api/bookmark-import/confirm", {
+          method: "POST",
+          body: JSON.stringify({
+            html: bookmarkImportHtml,
+            folder_mode: document.querySelector("#bookmarkImportFolderMode").value
+          })
+        });
+        bookmarkImportHtml = "";
+        document.querySelector("#bookmarkImportFile").value = "";
+        document.querySelector("#bookmarkImportStatus").textContent = `导入完成：已导入 ${Number(result.imported_count) || 0} 条，跳过 ${Number(result.skipped_count) || 0} 条。`;
+        document.querySelector("#bookmarkImportReturn").hidden = false;
+        await refresh();
+      } catch (error) {
+        document.querySelector("#bookmarkImportStatus").textContent = `导入失败：${error.message}`;
+      } finally {
+        bookmarkImportBusy = false;
+        updateBookmarkImportControls();
+      }
+    });
+    updateBookmarkImportControls();
     renderBookmarklet();
     renderCaptureFields();
     refresh();
