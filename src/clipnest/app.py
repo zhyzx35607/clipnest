@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from clipnest.browser_capture.routes import router as browser_capture_router
+from clipnest.bookmark_export import export_bookmarks_html
 from clipnest.bookmark_import import parse_bookmarks
 from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
@@ -548,6 +549,34 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         collection_id: int, store: CollectionStore = Depends(get_store)
     ) -> list[dict]:
         return store.list_collection_highlights(collection_id)
+
+    @app.get("/api/collections/{collection_id}/bookmarks.html")
+    def export_collection_bookmarks(
+        collection_id: int, store: CollectionStore = Depends(get_store)
+    ) -> Response:
+        collection = store.get_collection(collection_id)
+        clips = collection["clips"]
+        html, invalid_count = export_bookmarks_html(
+            str(collection["name"]), clips
+        )
+        if invalid_count >= len(clips):
+            raise HTTPException(
+                status_code=422,
+                detail="该收藏集没有可导出的有效网页链接",
+            )
+
+        filename = f"{collection['name']}.html"
+        return Response(
+            content=html,
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    f"{quote(filename, safe='')}"
+                ),
+                "X-ClipNest-Invalid-URL-Count": str(invalid_count),
+            },
+        )
 
     @app.post("/api/clips/{clip_id}/snapshot")
     def create_clip_snapshot(
