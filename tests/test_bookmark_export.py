@@ -1,0 +1,86 @@
+"""Tests for Netscape bookmark HTML export."""
+
+from __future__ import annotations
+
+import unittest
+from html.parser import HTMLParser
+
+from clipnest.bookmark_export import export_bookmarks_html
+
+
+class _BookmarkParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.folders: list[str] = []
+        self.bookmarks: list[tuple[str | None, str]] = []
+        self._heading = False
+        self._link: tuple[str | None, list[str]] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "h3":
+            self._heading = True
+        elif tag == "a":
+            self._link = (dict(attrs).get("href"), [])
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "h3":
+            self._heading = False
+        elif tag == "a" and self._link is not None:
+            url, title = self._link
+            self.bookmarks.append((url, "".join(title)))
+            self._link = None
+
+    def handle_data(self, data: str) -> None:
+        if self._heading:
+            self.folders.append(data)
+        if self._link is not None:
+            self._link[1].append(data)
+
+
+class BookmarkExportTests(unittest.TestCase):
+    def test_exports_collection_folder_and_ordered_escaped_bookmarks(self) -> None:
+        html, omitted_count = export_bookmarks_html(
+            'Reading <& "later"',
+            [
+                {
+                    "title": 'First <article> & "notes"',
+                    "url": "https://example.com/?a=1&b=2",
+                },
+                {"title": "Second", "url": "http://example.org/path"},
+            ],
+        )
+
+        parser = _BookmarkParser()
+        parser.feed(html)
+        self.assertEqual(omitted_count, 0)
+        self.assertIn("<!DOCTYPE NETSCAPE-Bookmark-file-1>", html)
+        self.assertEqual(parser.folders, ['Reading <& "later"'])
+        self.assertEqual(
+            parser.bookmarks,
+            [
+                ("https://example.com/?a=1&b=2", 'First <article> & "notes"'),
+                ("http://example.org/path", "Second"),
+            ],
+        )
+
+    def test_omits_invalid_and_non_http_urls_and_reports_count(self) -> None:
+        html, omitted_count = export_bookmarks_html(
+            "Links",
+            [
+                {"title": "Valid", "url": "https://example.com"},
+                {"title": "Script", "url": "javascript:alert(1)"},
+                {"title": "Relative", "url": "/relative/path"},
+                {"title": "No host", "url": "https:///missing-host"},
+                {"title": "Malformed", "url": "http://[invalid"},
+                {"title": "Missing"},
+            ],
+        )
+
+        parser = _BookmarkParser()
+        parser.feed(html)
+        self.assertEqual(omitted_count, 5)
+        self.assertEqual(parser.bookmarks, [("https://example.com", "Valid")])
+
+
+if __name__ == "__main__":
+    unittest.main()

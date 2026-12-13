@@ -340,6 +340,7 @@
         <div class="results-actions">
           <span class="result-count" id="resultCount"></span>
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
+          <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载书签 HTML</button>
         </div>
       </div>
       <section class="section bulk-export-bar" aria-label="批量导出">
@@ -1076,6 +1077,7 @@
       const exportLink = document.querySelector("#exportCollectionEpub");
       exportLink.hidden = homeView.hidden || !collection;
       if (collection) exportLink.href = `/api/collections/${collection.id}/epub`;
+      document.querySelector("#exportCollectionBookmarks").hidden = homeView.hidden || !collection;
     }
 
     function renderCaptureFields() {
@@ -2281,6 +2283,42 @@
       if (!collection || !collection.clip_count) {
         event.preventDefault();
         showError(new Error("当前收藏集没有可导出的剪藏，请先添加剪藏。"));
+      }
+    });
+
+    document.querySelector("#exportCollectionBookmarks").addEventListener("click", async event => {
+      const collection = state.collections.find(item => item.id === state.selectedCollection);
+      if (!collection) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = "正在准备书签 HTML…";
+      clearError();
+      try {
+        const response = await fetch(`/api/collections/${collection.id}/bookmarks.html`);
+        if (!response.ok) {
+          let message = `导出失败（${response.status}）`;
+          try {
+            const body = await response.json();
+            if (body.detail) message = typeof body.detail === "string" ? body.detail : message;
+          } catch {}
+          throw new Error(message);
+        }
+        const invalidUrlCount = Number(response.headers.get("X-ClipNest-Invalid-URL-Count"));
+        const content = await response.blob();
+        const objectUrl = URL.createObjectURL(content);
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = `bookmarks-${collection.id}.html`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        showSuccess(invalidUrlCount > 0
+          ? `已下载书签 HTML；注意：${invalidUrlCount} 个无效链接已在导出中省略。`
+          : "已下载书签 HTML。");
+      } catch (error) {
+        showError(error);
+      } finally {
+        button.disabled = false;
+        button.textContent = "下载书签 HTML";
       }
     });
 
