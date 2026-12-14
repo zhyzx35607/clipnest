@@ -155,6 +155,11 @@
     .export-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
+    .detail-tag-input-label { display: grid; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+    .detail-tag-input-label input { width: 100%; }
+    .detail-tag-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; }
+    .detail-tag-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    .detail-tag-status[data-state="error"] { color: var(--danger); }
     .detail-collection-controls, .detail-collection-memberships { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
     .detail-collection-controls select { min-width: min(240px, 100%); }
     .detail-url { color: var(--green-dark); }
@@ -894,7 +899,38 @@
       const contentBody = clip.content ? addRow("内容", clip.content) : null;
       if (contentBody) contentBody.dataset.detailContent = "true";
       if (clip.source_domain) addRow("来源", clip.source_domain);
-      addRow("标签", (clip.tags || []).join("、"));
+      const tagsRow = document.createElement("div");
+      tagsRow.className = "detail-row";
+      const tagsHeading = document.createElement("div");
+      tagsHeading.className = "detail-label";
+      tagsHeading.textContent = "标签";
+      const tagsLabel = document.createElement("label");
+      tagsLabel.className = "detail-tag-input-label";
+      tagsLabel.htmlFor = "detailTagsInput";
+      tagsLabel.append("多个标签用逗号分隔");
+      const tagsInput = document.createElement("input");
+      tagsInput.id = "detailTagsInput";
+      tagsInput.type = "text";
+      tagsInput.value = (clip.tags || []).join(", ");
+      tagsInput.placeholder = "例如：待读, 项目";
+      tagsInput.setAttribute("aria-describedby", "detailTagsStatus");
+      tagsLabel.append(tagsInput);
+      const tagsActions = document.createElement("div");
+      tagsActions.className = "detail-tag-actions";
+      const saveTagsButton = document.createElement("button");
+      saveTagsButton.className = "primary-button";
+      saveTagsButton.type = "button";
+      saveTagsButton.textContent = "保存标签";
+      saveTagsButton.dataset.action = "save-tags";
+      saveTagsButton.dataset.clipId = clip.id;
+      const tagsStatus = document.createElement("p");
+      tagsStatus.className = "detail-tag-status";
+      tagsStatus.id = "detailTagsStatus";
+      tagsStatus.setAttribute("role", "status");
+      tagsStatus.setAttribute("aria-live", "polite");
+      tagsActions.append(saveTagsButton, tagsStatus);
+      tagsRow.append(tagsHeading, tagsLabel, tagsActions);
+      body.append(tagsRow);
       addRow("保存时间", clipDate(clip.created_at));
       contentEditorSection.hidden = isImage;
       contentEditor.value = clip.content || "";
@@ -2384,6 +2420,40 @@
         showError(error);
       } finally {
         button.disabled = false;
+      }
+    });
+
+    document.querySelector("#detailBody").addEventListener("click", async event => {
+      const button = event.target.closest('button[data-action="save-tags"]');
+      if (!button) return;
+      const clipId = Number(button.dataset.clipId);
+      const editor = button.closest(".detail-row")?.querySelector("#detailTagsInput");
+      const status = button.closest(".detail-row")?.querySelector("#detailTagsStatus");
+      if (!clipId || !editor || !status || state.activeClipId !== clipId) return;
+
+      button.disabled = true;
+      editor.disabled = true;
+      status.dataset.state = "";
+      status.textContent = "正在保存标签…";
+      try {
+        const clip = await request(`/api/clips/${clipId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ tags: parseTags(editor.value) })
+        });
+        const savedTags = Array.isArray(clip?.tags) ? clip.tags : parseTags(editor.value);
+        if (state.activeClipId === clipId && editor.isConnected) {
+          editor.value = savedTags.join(", ");
+          status.textContent = "标签已保存。";
+        }
+        await refresh();
+      } catch (error) {
+        if (state.activeClipId === clipId && editor.isConnected) {
+          status.dataset.state = "error";
+          status.textContent = `保存标签失败：${error.message}`;
+        }
+      } finally {
+        button.disabled = false;
+        editor.disabled = false;
       }
     });
 
