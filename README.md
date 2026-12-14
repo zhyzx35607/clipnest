@@ -171,6 +171,44 @@ python scripts/smoke_bookmark_html_import.py
 
 在搜索框中用直引号（`"离线阅读"`）或弯引号（`“离线阅读”`）括住文字，即可搜索完整短语。结果会标出匹配来源，并在摘要中高亮短语。命中剪藏内容或已保存网页正文快照时，点击“打开并定位”会打开剪藏并滚动到正文中的匹配处。只命中标题、标签等收藏信息，或没有已保存正文时，可点击“打开剪藏”。详情会说明无法定位原文。
 
+### 复制即跑：启动并验证带空格的引号查询
+
+先按“安装与运行”完成依赖安装，然后在项目根目录的终端运行以下命令。示例会使用临时 SQLite 数据库启动本机服务，录入一条示例剪藏，查询正文中带空格的完整短语，并在结束时停止服务、删除临时数据库。请确认本机 `8000` 端口未被占用。
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+export PYTHONPATH=src
+export PATH="$TMPDIR/venv/bin:$PATH"
+demo_dir="$(mktemp -d "$TMPDIR/clipnest-quoted-search.XXXXXX")"
+db_path="$demo_dir/clipnest.sqlite3"
+python -m clipnest --db-path "$db_path" &
+server_pid=$!
+cleanup() {
+  kill "$server_pid" 2>/dev/null || true
+  wait "$server_pid" 2>/dev/null || true
+  rm -rf -- "$demo_dir"
+}
+trap cleanup EXIT
+attempt=0
+until curl -fsS http://127.0.0.1:8000/ >/dev/null; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 30 ]; then
+    echo "ClipNest 服务启动失败" >&2
+    exit 1
+  fi
+  sleep 1
+done
+curl -fsS -X POST http://127.0.0.1:8000/api/clips \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.test/weekend-hike","title":"周末徒步记录","content":"路线备忘：青山竹影 徒步路线，早晨八点出发。","source_type":"web"}'
+printf '\n带空格的完整短语查询结果：\n'
+curl -fsS --get --data-urlencode 'q="青山竹影 徒步路线"' \
+  http://127.0.0.1:8000/api/clips
+printf '\n'
+```
+
+查询结果应包含“周末徒步记录”及 `match_phrase` 字段。`--data-urlencode` 会正确编码空格和引号；搜索会去掉成对的直引号，并将引号内含空格的文字作为一个完整短语匹配。
+
 列表中的已选剪藏会在更换筛选条件后保留，因此可以跨多个收藏集、标签或搜索结果累积选择，再进行批量导出。
 
 ## 批量导出书签 HTML 并导入浏览器

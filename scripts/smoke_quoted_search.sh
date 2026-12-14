@@ -16,10 +16,10 @@ const ROOT = fs.realpathSync(process.cwd());
 const TARGET_TITLE = "读书札记：古籍修复记录";
 const NEAR_MATCH_TITLE = "藏书整理：文献归档记录";
 const METADATA_TITLE = "只有标题的纸鹤档案条目";
-const TARGET_PHRASE = "青山竹影古籍档案标记";
+const TARGET_PHRASE = '青山竹影 "古籍档案标记"';
 const METADATA_PHRASE = "纸鹤档案条目";
 const TARGET_BODY =
-  "田野笔记：夜间扫描结束后，请在青山竹影古籍档案标记旁补充修复日期，" +
+  '田野笔记：夜间扫描结束后，请在青山竹影 "古籍档案标记"旁补充修复日期，' +
   "并把原始标签与这篇读书札记一同保存。";
 const NEAR_MATCH_BODY =
   "田野笔记：青山藏书架上有一枚古籍档案标记，夜间扫描结束后再整理书目。";
@@ -434,7 +434,7 @@ async function runInitialBrowserCheck(browser, baseUrl, fixtureUrl, diagnostics)
   await expectContainedText(
     page,
     ".clip-match-excerpt",
-    "夜间扫描结束后，请在青山竹影古籍档案标记旁",
+    `夜间扫描结束后，请在${TARGET_PHRASE}旁`,
   );
   await expectText(page, ".clip-match-excerpt mark", TARGET_PHRASE);
   await expectText(page, ".clip-match-action", "打开并定位");
@@ -461,6 +461,11 @@ async function runInitialBrowserCheck(browser, baseUrl, fixtureUrl, diagnostics)
 
   await search(page, `“${TARGET_PHRASE}”`, 0);
   await expectVisible(page.locator("#clipList .empty"));
+  await expectText(
+    page,
+    "#clipList .empty",
+    "没有符合筛选条件的剪藏。请调整或清除筛选条件。",
+  );
   await search(page, `“${UPDATED_PHRASE}”`, 1);
   assert.equal(await page.locator("#clipList > .clip-card").count(), 1);
   await expectText(page, ".clip-match-sources", "匹配来源：剪藏内容");
