@@ -102,6 +102,11 @@
     .image-summary { display: -webkit-box; min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     .image-summary mark { border-radius: 2px; background: #fff0a9; color: var(--ink); }
     .clip-summary { display: -webkit-box; margin: 9px 0 0; overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+    .clip-match { margin-top: 9px; padding: 10px 12px; border: 1px solid #e5e0c7; border-radius: 8px; background: #fffdf4; }
+    .clip-match-sources { margin: 0; color: var(--muted); font-size: 12px; }
+    .clip-match-excerpt { display: -webkit-box; margin: 5px 0 0; overflow: hidden; color: var(--ink); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+    .clip-match-excerpt mark, .match-location-mark { border-radius: 2px; background: #fff0a9; color: var(--ink); }
+    .clip-match-action { margin-top: 8px; padding: 6px 9px; font-size: 12px; }
     .clip-source-link { display: inline-block; max-width: 100%; margin-top: 7px; overflow: hidden; color: var(--green-dark); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
     .clip-tools { display: flex; justify-content: flex-end; gap: 7px; align-items: center; }
     .clip-tools select { max-width: 160px; padding: 8px; font-size: 13px; }
@@ -116,6 +121,13 @@
     .dialog-head { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
     .dialog-head h2 { margin: 0; font-size: 22px; line-height: 1.4; }
     .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
+    .match-location-status { margin: 14px 0 0; padding: 9px 12px; border-radius: 8px; background: #fff8dc; color: #594b17; font-size: 13px; }
+    .match-location-status[hidden] { display: none; }
+    .detail-content-editor { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .detail-content-editor label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
+    .detail-content-editor textarea { width: 100%; min-height: 150px; margin-top: 6px; color: var(--ink); font-size: 14px; line-height: 1.6; }
+    .detail-content-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; }
+    .detail-content-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
     .export-preview { margin: 16px 0 0; padding: 14px 17px; border: 1px solid var(--line); border-radius: 9px; background: #f8faf8; }
     .export-preview li { padding: 3px 0; overflow-wrap: anywhere; }
     .export-format { display: grid; gap: 7px; margin-top: 17px; color: var(--muted); font-size: 13px; }
@@ -525,6 +537,15 @@
       </div>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
+      <p class="match-location-status" id="matchLocationStatus" aria-live="polite" hidden></p>
+      <section class="detail-content-editor" id="detailContentEditorSection" hidden aria-labelledby="detailContentHeading">
+        <label id="detailContentHeading" for="detailContentEditor">剪藏正文</label>
+        <textarea id="detailContentEditor" rows="8"></textarea>
+        <div class="detail-content-actions">
+          <button class="primary-button" id="saveClipContent" type="button">保存正文</button>
+          <p class="detail-content-status" id="detailContentStatus" aria-live="polite"></p>
+        </div>
+      </section>
       <section class="detail-row" id="detailCollectionsSection" aria-labelledby="detailCollectionsHeading">
         <div class="detail-label" id="detailCollectionsHeading">收藏集</div>
         <div class="detail-collection-controls">
@@ -727,11 +748,100 @@
       const snapshot = await request(`/api/clips/${clipId}/snapshot`);
       if (state.activeClipId !== clipId) return;
       setSnapshotView(snapshot);
+      return snapshot;
     }
 
-    async function openClip(id) {
+    function findPhraseIndex(text, phrase, offset = null) {
+      const value = String(text || "");
+      const needle = String(phrase || "").trim();
+      if (!needle) return -1;
+      if (Number.isInteger(offset) && offset >= 0) {
+        const codePointOffset = Array.from(value).slice(0, offset).join("").length;
+        if (value.slice(codePointOffset, codePointOffset + needle.length).toLowerCase() === needle.toLowerCase()) return codePointOffset;
+        if (offset + needle.length <= value.length && value.slice(offset, offset + needle.length).toLowerCase() === needle.toLowerCase()) return offset;
+      }
+      return value.toLowerCase().indexOf(needle.toLowerCase());
+    }
+
+    function renderMatchedText(target, text, phrase, offset = null) {
+      const value = String(text || "");
+      const needle = String(phrase || "").trim();
+      const index = findPhraseIndex(value, needle, offset);
+      target.replaceChildren();
+      if (index < 0) {
+        target.textContent = value;
+        return null;
+      }
+      target.append(document.createTextNode(value.slice(0, index)));
+      const mark = document.createElement("mark");
+      mark.textContent = value.slice(index, index + needle.length);
+      target.append(mark, document.createTextNode(value.slice(index + needle.length)));
+      return mark;
+    }
+
+    function showMatchLocation(message) {
+      const status = document.querySelector("#matchLocationStatus");
+      status.textContent = message;
+      status.hidden = false;
+    }
+
+    function locateClipMatch(match, contentBody, snapshot) {
+      const phrase = String(match.match_phrase || "").trim();
+      let targetBody = null;
+      let savedBody = "";
+      if (match.match_target === "content") {
+        savedBody = String(contentBody?.textContent || "");
+        targetBody = contentBody;
+      } else if (match.match_target === "snapshot") {
+        savedBody = String(snapshot?.content || "");
+        targetBody = document.querySelector("#offlineSnapshotContent");
+      } else {
+        showMatchLocation(match.match_body_available === false
+          ? "没有已保存的正文，无法定位原文。"
+          : "此结果命中标题、标签等收藏信息，未命中已保存正文。");
+        return;
+      }
+      if (!savedBody.trim()) {
+        showMatchLocation("没有已保存的正文，无法定位原文。");
+        return;
+      }
+      if (!phrase || !targetBody) {
+        showMatchLocation("剪藏已打开，但无法确定匹配文字的位置。");
+        return;
+      }
+      if (match.match_target === "snapshot") {
+        const offlineSnapshot = document.querySelector("#offlineSnapshot");
+        const toggle = document.querySelector("#toggleOfflineSnapshot");
+        offlineSnapshot.hidden = false;
+        toggle.textContent = "收起离线正文";
+        toggle.setAttribute("aria-expanded", "true");
+      }
+      const mark = renderMatchedText(targetBody, savedBody, phrase, match.match_offset);
+      if (!mark) {
+        showMatchLocation("剪藏已打开，但保存的正文中未找到匹配原文。");
+        return;
+      }
+      showMatchLocation(match.match_target === "snapshot"
+        ? "已在网页正文快照中定位匹配原文。"
+        : "已在剪藏内容中定位匹配原文。");
+      mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    }
+
+    async function openClip(id, match = null) {
       state.activeClipId = id;
       renderHighlightMessage(document.querySelector("#detailHighlights"), "正在读取摘录…");
+      const matchLocationStatus = document.querySelector("#matchLocationStatus");
+      matchLocationStatus.hidden = true;
+      matchLocationStatus.textContent = "";
+      const contentEditorSection = document.querySelector("#detailContentEditorSection");
+      const contentEditor = document.querySelector("#detailContentEditor");
+      const contentSaveButton = document.querySelector("#saveClipContent");
+      const contentStatus = document.querySelector("#detailContentStatus");
+      contentEditorSection.hidden = true;
+      contentEditor.value = "";
+      contentEditor.disabled = false;
+      contentSaveButton.disabled = false;
+      contentStatus.textContent = "";
       const clip = await request(`/api/clips/${id}`);
       if (state.activeClipId !== id) return;
       renderDetailCollections(clip);
@@ -749,14 +859,18 @@
         content.textContent = value || "—";
         if (isLink) { content.href = value; content.target = "_blank"; content.rel = "noopener noreferrer"; content.className = "detail-url"; }
         row.append(heading, content); body.append(row);
+        return content;
       };
       const isImage = clip.source_type === "image";
       if (isImage) addRow("类型", "图片截图");
       else addRow("链接", clip.url, true);
-      if (clip.content) addRow("内容", clip.content);
+      const contentBody = clip.content ? addRow("内容", clip.content) : null;
+      if (contentBody) contentBody.dataset.detailContent = "true";
       if (clip.source_domain) addRow("来源", clip.source_domain);
       addRow("标签", (clip.tags || []).join("、"));
       addRow("保存时间", clipDate(clip.created_at));
+      contentEditorSection.hidden = isImage;
+      contentEditor.value = clip.content || "";
       const imageSection = document.querySelector("#imageTextSection");
       const imagePreview = document.querySelector("#imagePreview");
       imageSection.hidden = !isImage;
@@ -801,12 +915,43 @@
       }
       if (clip.url) {
         document.querySelector("#snapshotStatus").textContent = "正在读取已保存的快照…";
+        let snapshot = null;
         try {
-          await loadClipSnapshot(id);
+          snapshot = await loadClipSnapshot(id);
         } catch (error) {
           if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
         }
+        if (match && state.activeClipId === id) locateClipMatch(match, contentBody, snapshot);
+      } else if (match && state.activeClipId === id) {
+        locateClipMatch(match, contentBody, null);
       }
+    }
+
+    function updateDetailContentDisplay(content) {
+      const detailBody = document.querySelector("#detailBody");
+      const existingContent = detailBody.querySelector("[data-detail-content]");
+      const value = String(content || "");
+      if (!value) {
+        existingContent?.closest(".detail-row").remove();
+        return;
+      }
+      if (existingContent) {
+        existingContent.textContent = value;
+        return;
+      }
+
+      const row = document.createElement("div");
+      row.className = "detail-row";
+      const heading = document.createElement("div");
+      heading.className = "detail-label";
+      heading.textContent = "内容";
+      const body = document.createElement("div");
+      body.dataset.detailContent = "true";
+      body.textContent = value;
+      row.append(heading, body);
+      const linkRow = detailBody.querySelector(".detail-url")?.closest(".detail-row");
+      if (linkRow) linkRow.after(row);
+      else detailBody.prepend(row);
     }
 
     function renderDetailCollections(clip) {
@@ -1635,6 +1780,67 @@
       if (end < normalized.length) target.append(document.createTextNode("…"));
     }
 
+    function matchSourceLabel(source) {
+      const labels = {
+        title: "标题",
+        url: "链接",
+        source_domain: "来源",
+        content: "剪藏内容",
+        clip_content: "剪藏内容",
+        snapshot: "网页正文快照",
+        website_snapshot: "网页正文快照",
+        tags: "标签",
+        tag: "标签",
+        notes: "备注",
+        ocr: "截图识别文字",
+        image_text: "截图识别文字",
+        corrected_ocr_text: "修订后的截图文字",
+        raw_ocr_text: "原始截图识别文字"
+      };
+      return labels[source] || String(source || "其他");
+    }
+
+    function appendMatchSummary(target, clip) {
+      const sources = Array.isArray(clip.match_sources) ? clip.match_sources : [];
+      const excerpt = String(clip.match_excerpt || "");
+      const phrase = String(clip.match_phrase || "");
+      const targetBody = clip.match_target === "content" || clip.match_target === "snapshot";
+      if (!sources.length && !excerpt.trim() && !phrase.trim() && !targetBody) return;
+
+      const match = document.createElement("div");
+      match.className = "clip-match";
+      if (sources.length) {
+        const sourceLabels = document.createElement("p");
+        sourceLabels.className = "clip-match-sources";
+        sourceLabels.textContent = `匹配来源：${[...new Set(sources.map(matchSourceLabel))].join("、")}`;
+        match.append(sourceLabels);
+      }
+      if (excerpt) {
+        const context = document.createElement("p");
+        context.className = "clip-match-excerpt";
+        renderMatchedText(context, excerpt, phrase);
+        match.append(context);
+      }
+      if (clip.match_body_available === false) {
+        const unavailable = document.createElement("p");
+        unavailable.className = "clip-match-sources";
+        unavailable.textContent = "没有已保存的正文，无法定位原文。";
+        match.append(unavailable);
+      } else if (!targetBody) {
+        const metadataMatch = document.createElement("p");
+        metadataMatch.className = "clip-match-sources";
+        metadataMatch.textContent = "命中的是标题、标签等收藏信息，并非正文。";
+        match.append(metadataMatch);
+      }
+      const action = button(targetBody ? "打开并定位" : "打开剪藏", "quiet-button clip-match-action", "open-match", { "data-id": clip.id });
+      action.dataset.matchTarget = clip.match_target || "";
+      action.dataset.matchPhrase = phrase;
+      action.dataset.matchOffset = Number.isInteger(clip.match_offset) ? clip.match_offset : "";
+      action.dataset.matchBodyAvailable = typeof clip.match_body_available === "boolean" ? clip.match_body_available : "";
+      match.append(action);
+      target.append(match);
+    }
+
     function renderClips() {
       clipList.replaceChildren();
       document.querySelector("#resultCount").textContent = `${state.clips.length} 条`;
@@ -1672,6 +1878,7 @@
           const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = value; meta.append(tag);
         }
         summary.append(title, meta);
+        appendMatchSummary(summary, clip);
         if (clip.source_type === "image") {
           const imageRow = document.createElement("div");
           imageRow.className = "image-summary-row";
@@ -2016,6 +2223,40 @@
       }
     });
 
+    document.querySelector("#saveClipContent").addEventListener("click", async event => {
+      const clipId = state.activeClipId;
+      if (!clipId) return;
+      const button = event.currentTarget;
+      const editor = document.querySelector("#detailContentEditor");
+      const status = document.querySelector("#detailContentStatus");
+      const content = editor.value;
+      button.disabled = true;
+      editor.disabled = true;
+      status.textContent = "正在保存正文…";
+      try {
+        const clip = await request(`/api/clips/${clipId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ content })
+        });
+        const savedContent = String(clip?.content ?? content);
+        if (state.activeClipId === clipId) {
+          editor.value = savedContent;
+          updateDetailContentDisplay(savedContent);
+          document.querySelector("#epubContentHint").hidden = Boolean(savedContent.trim());
+          document.querySelector("#compareClipFromDetail").hidden = !savedContent.trim();
+          document.querySelector("#makeTemplateFromClip").hidden = !savedContent.trim();
+          status.textContent = "正文已保存。";
+        }
+        await refresh();
+      } catch (error) {
+        if (state.activeClipId === clipId) status.textContent = `保存正文失败：${error.message}`;
+        showError(error);
+      } finally {
+        button.disabled = false;
+        editor.disabled = false;
+      }
+    });
+
     document.querySelector("#saveImageText").addEventListener("click", async event => {
       const clipId = state.activeClipId;
       if (!clipId) return;
@@ -2195,6 +2436,15 @@
           }
         } else if (control.dataset.action === "open-clip") {
           await openClip(id);
+        } else if (control.dataset.action === "open-match") {
+          const matchOffset = control.dataset.matchOffset;
+          const bodyAvailability = control.dataset.matchBodyAvailable;
+          await openClip(id, {
+            match_target: control.dataset.matchTarget || null,
+            match_phrase: control.dataset.matchPhrase || "",
+            match_offset: matchOffset === "" ? null : Number(matchOffset),
+            match_body_available: bodyAvailability === "" ? null : bodyAvailability === "true"
+          });
         }
       } catch (error) { showError(error); }
     });
