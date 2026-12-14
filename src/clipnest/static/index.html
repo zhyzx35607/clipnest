@@ -68,6 +68,23 @@
     .save-grid .content-field { grid-column: span 3; }
     .save-option { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
     .save-option input { width: auto; }
+    .bulk-capture-section { padding: 0; overflow: hidden; }
+    .bulk-capture-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 18px 20px; cursor: pointer; font-size: 15px; font-weight: 700; }
+    .bulk-capture-summary::marker { color: var(--green); }
+    .bulk-capture-hint, .bulk-capture-help { color: var(--muted); font-size: 13px; font-weight: 400; }
+    .bulk-capture-form { display: grid; gap: 9px; padding: 0 20px 20px; }
+    .bulk-capture-form label { font-size: 13px; font-weight: 650; }
+    .bulk-capture-form textarea { width: 100%; }
+    .bulk-capture-help { margin: 0; }
+    .bulk-capture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .bulk-capture-status { color: var(--muted); font-size: 13px; }
+    .bulk-capture-results { border-top: 1px solid var(--line); padding: 16px 20px 20px; }
+    .bulk-capture-counts { margin: 0 0 10px; font-weight: 650; }
+    .bulk-capture-result-list { display: grid; gap: 7px; max-height: 320px; overflow-y: auto; margin: 0; padding-left: 25px; }
+    .bulk-capture-result { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; align-items: baseline; overflow-wrap: anywhere; }
+    .bulk-capture-result-status { color: var(--green-dark); font-size: 13px; font-weight: 700; }
+    .bulk-capture-result-status[data-status="invalid"] { color: var(--danger); }
+    .bulk-capture-result-detail { grid-column: 2; color: var(--muted); font-size: 12px; }
     .image-upload-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 1fr) auto; gap: 10px; align-items: end; }
     .image-upload-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
     .image-upload-form input { width: 100%; }
@@ -344,6 +361,26 @@
           <button class="primary-button" type="submit">保存</button>
         </form>
       </section>
+
+      <details class="section bulk-capture-section">
+        <summary class="bulk-capture-summary">
+          <span>批量收藏网址</span>
+          <span class="bulk-capture-hint">每行一个网址，也可用“标题 + Tab + 网址”保留标题</span>
+        </summary>
+        <form id="bulkCaptureForm" class="bulk-capture-form">
+          <label for="bulkCaptureItems">网址列表</label>
+          <textarea id="bulkCaptureItems" name="items" rows="7" required placeholder="https://example.com/article&#10;我的标题&#9;https://example.com/another-article"></textarea>
+          <p class="bulk-capture-help">空行会忽略；标题与网址之间用 Tab 分隔。</p>
+          <div class="bulk-capture-actions">
+            <button class="primary-button" id="submitBulkCapture" type="submit">批量收藏</button>
+            <span class="bulk-capture-status" id="bulkCaptureStatus" aria-live="polite"></span>
+          </div>
+        </form>
+        <div class="bulk-capture-results" id="bulkCaptureResults" aria-live="polite" hidden>
+          <p class="bulk-capture-counts" id="bulkCaptureCounts"></p>
+          <ol class="bulk-capture-result-list" id="bulkCaptureResultList"></ol>
+        </div>
+      </details>
 
       <section class="section" aria-labelledby="imageUploadHeading">
         <h2 id="imageUploadHeading">收藏截图</h2>
@@ -2285,6 +2322,95 @@
         input.value = "";
         await refresh();
       } catch (error) { showError(error); }
+    });
+
+    function parseBulkCaptureItems(value) {
+      return value.split(/\r?\n/).filter(line => line.trim()).map(line => {
+        const tabIndex = line.indexOf("\t");
+        if (tabIndex < 0) return { url: line.trim(), title: null };
+        return {
+          title: line.slice(0, tabIndex).trim() || null,
+          url: line.slice(tabIndex + 1).trim()
+        };
+      });
+    }
+
+    document.querySelector("#bulkCaptureForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const input = document.querySelector("#bulkCaptureItems");
+      const button = document.querySelector("#submitBulkCapture");
+      const status = document.querySelector("#bulkCaptureStatus");
+      const resultsPanel = document.querySelector("#bulkCaptureResults");
+      const countsLabel = document.querySelector("#bulkCaptureCounts");
+      const resultList = document.querySelector("#bulkCaptureResultList");
+      const items = parseBulkCaptureItems(input.value);
+      status.textContent = "";
+      resultsPanel.hidden = true;
+      countsLabel.textContent = "";
+      resultList.replaceChildren();
+      if (!items.length) {
+        status.textContent = "请至少输入一个网址。";
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "正在提交…";
+      status.textContent = "正在逐条收藏网址…";
+      try {
+        const response = await request("/api/clips/bulk", {
+          method: "POST",
+          body: JSON.stringify({ items })
+        });
+        const results = Array.isArray(response.results) ? response.results : [];
+        const totals = { created: 0, duplicate: 0, invalid: 0 };
+        const labels = { created: "已新增", duplicate: "重复", invalid: "无效" };
+        for (const [index, result] of results.entries()) {
+          const resultStatus = String(result.status || "unknown");
+          if (Object.hasOwn(totals, resultStatus)) totals[resultStatus] += 1;
+          const submittedItem = items[index];
+          const clip = result.clip || {};
+          const itemLabel = clip.title || clip.url || submittedItem?.title || submittedItem?.url || `第 ${index + 1} 条`;
+          const row = document.createElement("li");
+          row.className = "bulk-capture-result";
+          const resultLabel = document.createElement("span");
+          resultLabel.className = "bulk-capture-result-status";
+          resultLabel.dataset.status = resultStatus;
+          resultLabel.textContent = labels[resultStatus] || resultStatus;
+          const resultItem = document.createElement("span");
+          resultItem.textContent = String(itemLabel);
+          row.append(resultLabel, resultItem);
+          if (result.error) {
+            const detail = document.createElement("span");
+            detail.className = "bulk-capture-result-detail";
+            const errorText = typeof result.error === "object"
+              ? result.error.message || result.error.detail || JSON.stringify(result.error)
+              : result.error;
+            detail.textContent = String(errorText);
+            row.append(detail);
+          }
+          resultList.append(row);
+        }
+        countsLabel.textContent = `共 ${items.length} 条：新增 ${totals.created}，重复 ${totals.duplicate}，无效 ${totals.invalid}`;
+        resultsPanel.hidden = false;
+        form.reset();
+        state.selectedCollection = null;
+        state.query = "";
+        state.tag = "";
+        state.source = "";
+        document.querySelector("#queryFilter").value = "";
+        document.querySelector("#tagFilter").value = "";
+        document.querySelector("#sourceFilter").value = "";
+        await refresh();
+        status.textContent = "已刷新全部剪藏列表，可直接打开新收藏。";
+        showSuccess(`批量收藏完成：新增 ${totals.created}，重复 ${totals.duplicate}，无效 ${totals.invalid}。`);
+      } catch (error) {
+        status.textContent = error.message || "批量收藏失败，请稍后重试。";
+        showError(error);
+      } finally {
+        button.disabled = false;
+        button.textContent = "批量收藏";
+      }
     });
 
     document.querySelector("#clipForm").addEventListener("submit", async event => {

@@ -64,6 +64,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: python -m compileall -q src scripts
       - run: python -m pytest -q
+      - name: 验证批量网址收藏入口
+        run: python scripts/smoke_bulk_url_capture.py
       - run: ruff check .
       - run: python scripts/smoke_collection_ci_recovery.py
       - run: python scripts/smoke_bookmark_html_import.py

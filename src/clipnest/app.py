@@ -46,6 +46,15 @@ class ClipInput(BaseModel):
     collection_id: int | None = None
 
 
+class BulkClipItem(BaseModel):
+    url: str | None = None
+    title: str | None = None
+
+
+class BulkClipInput(BaseModel):
+    items: list[BulkClipItem] = Field(default_factory=list)
+
+
 class ClipUpdate(BaseModel):
     title: str | None = None
     tags: list[str] | None = None
@@ -360,6 +369,61 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         return store.list_clips(
             collection_id=collection, tag=tag, source=source, query=q
         )
+
+    @app.post("/api/clips/bulk")
+    def create_clips_bulk(
+        payload: BulkClipInput, store: CollectionStore = Depends(get_store)
+    ) -> dict:
+        existing_clips = {
+            str(clip["url"]): clip
+            for clip in store.list_clips()
+            if clip.get("url")
+        }
+        results = []
+        created_count = 0
+        duplicate_count = 0
+        invalid_count = 0
+
+        for item in payload.items:
+            url = item.url.strip() if isinstance(item.url, str) else ""
+            if not url:
+                results.append(
+                    {
+                        "url": item.url,
+                        "status": "invalid",
+                        "error": "请输入有效的 http 或 https 链接",
+                    }
+                )
+                invalid_count += 1
+                continue
+
+            existing_clip = existing_clips.get(url)
+            if existing_clip is not None:
+                results.append(
+                    {"url": item.url, "status": "duplicate", "clip": existing_clip}
+                )
+                duplicate_count += 1
+                continue
+
+            try:
+                clip = store.create_clip(url=url, title=item.title)
+            except ValueError as error:
+                results.append(
+                    {"url": item.url, "status": "invalid", "error": str(error)}
+                )
+                invalid_count += 1
+                continue
+
+            existing_clips[str(clip["url"])] = clip
+            results.append({"url": item.url, "status": "created", "clip": clip})
+            created_count += 1
+
+        return {
+            "results": results,
+            "created_count": created_count,
+            "duplicate_count": duplicate_count,
+            "invalid_count": invalid_count,
+        }
 
     @app.get("/api/inbox")
     def list_inbox(store: CollectionStore = Depends(get_store)) -> dict:
