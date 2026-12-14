@@ -391,6 +391,10 @@ async function search(page, query, expectedCount) {
   await page.locator("#queryFilter").fill(query);
   await page.locator('#filterForm button[type="submit"]').click();
   await expectText(page, "#resultCount", `${expectedCount} 条`);
+  await page.waitForFunction(
+    (count) => document.querySelectorAll("#clipList > .clip-card").length === count,
+    expectedCount,
+  );
 }
 
 async function runInitialBrowserCheck(browser, baseUrl, fixtureUrl, diagnostics) {
