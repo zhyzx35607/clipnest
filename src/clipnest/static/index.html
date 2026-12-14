@@ -399,6 +399,12 @@
           <select id="collectionFilter" name="collection">
             <option value="">全部剪藏</option>
           </select>
+          <label for="archivedFilter">归档状态</label>
+          <select id="archivedFilter" name="archived">
+            <option value="all">全部状态</option>
+            <option value="unarchived">未归档</option>
+            <option value="archived">已归档</option>
+          </select>
           <label class="sr-only" for="queryFilter">搜索标题、网址、备注等内容</label>
           <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、网址、备注、正文、标签、来源域名、网页快照或修订截图文字">
           <label class="sr-only" for="tagFilter">按标签筛选</label>
@@ -416,19 +422,23 @@
         <h2>剪藏</h2>
         <div class="results-actions">
           <span class="result-count" id="resultCount" role="status" aria-live="polite" aria-atomic="true"></span>
+          <span class="result-count" id="archiveFilterStatus" aria-live="polite" aria-atomic="true"></span>
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
           <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载书签 HTML</button>
         </div>
       </div>
-      <section class="section bulk-export-bar" aria-label="批量导出">
+      <section class="section bulk-export-bar" aria-label="批量操作与导出">
         <div class="bulk-export-options">
           <label for="selectAllVisible"><input id="selectAllVisible" type="checkbox">全选当前结果</label>
           <span class="bulk-export-status" id="bulkExportStatus" aria-live="polite">已选 0 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。</span>
         </div>
         <div class="bulk-export-options">
+          <button class="primary-button" id="archiveSelected" type="button">批量归档</button>
+          <button class="quiet-button" id="unarchiveSelected" type="button">取消归档</button>
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
+          <span class="bulk-export-status archive-action-status" id="archiveActionStatus" role="status" aria-live="polite" aria-atomic="true"></span>
         </div>
       </section>
       <section class="section selected-clip-review" id="selectedClipReview" aria-labelledby="selectedClipReviewHeading" hidden>
@@ -725,7 +735,7 @@
   <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
-      collections: [], selectedCollection: null, tag: "", source: "", query: "",
+      collections: [], selectedCollection: null, tag: "", source: "", query: "", archivedFilter: "all",
       clips: [], inboxClips: [], inboxCount: 0, templates: [],
       selectedClipIds: new Set(),
       selectedTemplateIds: new Set(),
@@ -761,6 +771,7 @@
     let bookmarkImportReading = false;
     let refreshRequestId = 0;
     let filterTimeout = null;
+    let archiveActionBusy = false;
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -1618,6 +1629,8 @@
       selectAll.checked = visibleIds.length > 0 && visibleSelected === visibleIds.length;
       selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleIds.length;
       selectAll.disabled = visibleIds.length === 0;
+      document.querySelector("#archiveSelected").disabled = archiveActionBusy;
+      document.querySelector("#unarchiveSelected").disabled = archiveActionBusy;
     }
 
     function moveSelectedClip(id, direction) {
@@ -2130,11 +2143,13 @@
 
     function renderClips() {
       clipList.replaceChildren();
+      const archivedLabels = { all: "全部剪藏", unarchived: "未归档", archived: "已归档" };
       document.querySelector("#resultCount").textContent = `找到 ${state.clips.length} 条剪藏`;
+      document.querySelector("#archiveFilterStatus").textContent = `当前显示：${archivedLabels[state.archivedFilter] || archivedLabels.all}`;
       if (!state.clips.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = state.selectedCollection !== null || state.query || state.tag || state.source
+        empty.textContent = state.selectedCollection !== null || state.query || state.tag || state.source || state.archivedFilter !== "all"
           ? "没有符合筛选条件的剪藏。请调整或清除筛选条件。"
           : "还没有剪藏。保存一个链接或一段文字后即可在这里查找。";
         clipList.append(empty);
@@ -2149,9 +2164,9 @@
         const select = document.createElement("input");
         select.type = "checkbox";
         select.dataset.clipId = clip.id;
-        select.setAttribute("aria-label", `选择“${clip.title || clip.url || "未命名剪藏"}”用于导出`);
+        select.setAttribute("aria-label", `选择“${clip.title || clip.url || "未命名剪藏"}”`);
         select.checked = state.selectedClipIds.has(clip.id);
-        selectLabel.append(select, "选择导出");
+        selectLabel.append(select, "选择剪藏");
         const summary = document.createElement("div");
         const title = button(clip.title || clip.url, "clip-title", "open-clip", { "data-id": clip.id });
         const meta = document.createElement("div");
@@ -2256,9 +2271,10 @@
         if (state.tag) params.set("tag", state.tag);
         if (state.source) params.set("source", state.source);
         if (state.query) params.set("q", state.query);
+        if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
         const [collections, allClips, clips, inbox] = await Promise.all([
           request("/api/collections"),
-          request("/api/clips"),
+          request("/api/clips?archived=all"),
           request(`/api/clips${params.size ? `?${params}` : ""}`),
           request("/api/inbox")
         ]);
@@ -2726,6 +2742,7 @@
       state.query = document.querySelector("#queryFilter").value.trim();
       state.tag = document.querySelector("#tagFilter").value.trim();
       state.source = document.querySelector("#sourceFilter").value.trim();
+      state.archivedFilter = document.querySelector("#archivedFilter").value;
       renderPageMode();
       return refresh();
     }
@@ -2741,6 +2758,7 @@
       applyFilters();
     });
     document.querySelector("#collectionFilter").addEventListener("change", applyFilters);
+    document.querySelector("#archivedFilter").addEventListener("change", applyFilters);
     document.querySelectorAll("#queryFilter, #tagFilter, #sourceFilter").forEach(input => {
       input.addEventListener("input", event => {
         if (event.isComposing) return;
@@ -2821,6 +2839,60 @@
       state.selectedClipIds.clear();
       renderClips();
     });
+    async function setSelectedClipsArchived(archived) {
+      const status = document.querySelector("#archiveActionStatus");
+      const clipIds = [...state.selectedClipIds];
+      if (!clipIds.length) {
+        status.textContent = archived ? "请先选择要归档的剪藏。" : "请先选择要取消归档的剪藏。";
+        return;
+      }
+
+      archiveActionBusy = true;
+      updateBulkExportControls();
+      status.textContent = archived ? "正在批量归档…" : "正在批量取消归档…";
+      try {
+        const response = await request("/api/clips/archive", {
+          method: "POST",
+          body: JSON.stringify({ clip_ids: clipIds, archived })
+        });
+        const results = Array.isArray(response.results) ? response.results : [];
+        const isSuccess = result => result.status === "success";
+        const successCount = Number.isFinite(Number(response.success_count))
+          ? Number(response.success_count)
+          : results.filter(isSuccess).length;
+        const failureCount = Number.isFinite(Number(response.failure_count))
+          ? Number(response.failure_count)
+          : Math.max(clipIds.length - successCount, 0);
+        const failures = results.filter(result => !isSuccess(result));
+        const failureDetails = failures.map(result => {
+          const clipId = Number.isInteger(result.clip_id) ? `剪藏 #${result.clip_id}` : "剪藏";
+          const errorText = typeof result.error === "string"
+            ? result.error
+            : result.error?.message || result.error?.detail || "";
+          const message = errorText || (result.status === "already_archived"
+            ? "已归档，无需重复归档"
+            : result.status === "already_unarchived"
+              ? "尚未归档，无需重复取消归档"
+              : result.status === "not_found"
+                ? "剪藏不存在或已删除"
+                : "操作失败");
+          return `${clipId}：${message}`;
+        });
+        const actionLabel = archived ? "批量归档" : "批量取消归档";
+        status.textContent = `${actionLabel}完成：成功 ${successCount} 条，失败 ${failureCount} 条。${failureDetails.length ? ` ${failureDetails.join("；")}` : ""}`;
+        for (const result of results) {
+          if (isSuccess(result)) state.selectedClipIds.delete(result.clip_id);
+        }
+        await refresh();
+      } catch (error) {
+        status.textContent = `${archived ? "批量归档" : "批量取消归档"}失败：${error.message || "请稍后重试。"}`;
+      } finally {
+        archiveActionBusy = false;
+        updateBulkExportControls();
+      }
+    }
+    document.querySelector("#archiveSelected").addEventListener("click", () => setSelectedClipsArchived(true));
+    document.querySelector("#unarchiveSelected").addEventListener("click", () => setSelectedClipsArchived(false));
     document.querySelector("#previewBundleExport").addEventListener("click", async () => {
       if (!state.selectedClipIds.size) return;
       try {
