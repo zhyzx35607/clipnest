@@ -1720,6 +1720,28 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     await page.goto(baseUrl);
+    const snapshotOriginalRecords = async () => {
+      const listResponse = await page.request.get(`${baseUrl}/api/clips`);
+      assert.equal(listResponse.ok(), true, '应能读取原始收藏列表');
+      const clips = (await listResponse.json())
+        .filter(clip => expectedTitles.includes(clip.title))
+        .sort((left, right) => left.id - right.id);
+      assert.deepEqual(
+        clips.map(clip => clip.title).sort(),
+        [...expectedTitles].sort(),
+        '应快照全部待导出的原始收藏'
+      );
+      return Promise.all(clips.map(async clip => {
+        const response = await page.request.get(`${baseUrl}/api/clips/${clip.id}`);
+        assert.equal(response.ok(), true, `应能读取收藏 ${clip.id}`);
+        return response.json();
+      }));
+    };
+    const originalRecords = await snapshotOriginalRecords();
+    const markdownText = value => String(value)
+      .replace(/\r/g, ' ')
+      .replace(/\n/g, ' ')
+      .replace(/([\\`*_{}\[\]()#+\-.!|<>])/g, '\\$1');
 
     const filter = page.locator('#filterForm');
     await page.locator('#tagFilter').fill('中文');
@@ -1755,6 +1777,15 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     );
     await page.locator('#selectAllVisible').check();
     assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 3 条/);
+    await page.locator('#selectedClipOrder button[aria-label="将“批量验证图片”上移"]').click();
+    await page.locator('#selectedClipOrder button[aria-label="将“批量验证链接”上移"]').click();
+    const expectedExportOrder = ['批量验证图片', '批量验证链接', '批量验证文字'];
+    assert.deepEqual(
+      (await page.locator('#selectedClipOrder .selected-clip-title').allTextContents())
+        .map(title => title.trim()),
+      expectedExportOrder,
+      '应按用户调整后的已选顺序导出'
+    );
 
     for (const [index, format] of ['markdown', 'json', 'zip'].entries()) {
       if (index > 0) {
@@ -1764,15 +1795,19 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
       }
       await page.locator('#previewBundleExport').click();
       await page.locator('#bundleExportDialog[open]').waitFor();
-      assert.equal(await page.locator('#bundleExportCount').textContent(), '共选择 3 条剪藏。列表将按保存时间倒序导出。');
-      assert.deepEqual(
-        (await page.locator('#bundleExportItems li').allTextContents()).map(title => title.trim()).sort(),
-        [...expectedTitles].sort(),
-        '预览应列出全部已选剪藏'
-      );
-      const previewTitles = (await page.locator('#bundleExportItems li').allTextContents())
-        .map(title => title.trim());
       await page.locator('#bundleExportFormat').selectOption(format);
+      const orderingMessage = format === 'markdown'
+        ? 'Markdown 将按已选清单顺序导出。'
+        : '将按已选清单顺序导出。';
+      const expectedCountMessage = `共选择 3 条剪藏。${orderingMessage}`;
+      await page.waitForFunction(
+        expected => document.querySelector('#bundleExportCount')?.textContent === expected,
+        expectedCountMessage
+      );
+      assert.equal(await page.locator('#bundleExportCount').textContent(), expectedCountMessage);
+      const previewTitles = (await page.locator('#bundleExportItems .export-preview-title').allTextContents())
+        .map(title => title.trim());
+      assert.deepEqual(previewTitles, expectedExportOrder, '预览应按已选清单顺序列出全部收藏');
       const expectedFilename = (await page.locator('#bundleExportFilename').textContent()).trim();
       const [download] = await Promise.all([
         page.waitForEvent('download'),
@@ -1781,7 +1816,33 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
       assert.equal(download.suggestedFilename(), expectedFilename);
       const destination = path.join(downloadDirectory, expectedFilename);
       await download.saveAs(destination);
-      if (format === 'json') {
+      if (format === 'markdown') {
+        const markdown = fs.readFileSync(destination, 'utf8');
+        const headings = [...markdown.matchAll(/^## (\d+)\. (.+)$/gm)];
+        assert.deepEqual(
+          headings.map(([, , title]) => title),
+          previewTitles,
+          '浏览器下载的 Markdown 顺序应与预览一致'
+        );
+        for (const [index, title] of previewTitles.entries()) {
+          const start = headings[index].index;
+          const end = headings[index + 1]?.index ?? markdown.length;
+          const section = markdown.slice(start, end);
+          const record = originalRecords.find(item => item.title === title);
+          assert.ok(record, `应找到 ${title} 的原始收藏记录`);
+          const kind = ({ image: '图片', text: '文字', web: '网页', link: '链接' })[record.source_type] || '收藏';
+          const source = record.url || record.source_domain || '未记录来源';
+          const sourceText = record.url
+            ? `[${markdownText(record.url)}](<${record.url}>)`
+            : markdownText(source);
+          assert.ok(section.includes(`- 类型：${kind}`), `${title} 应保留原类型`);
+          assert.ok(section.includes(`- 标签：${record.tags.map(markdownText).join('、') || '无'}`), `${title} 应保留原标签`);
+          assert.ok(section.includes(`- 创建时间：${markdownText(record.created_at)}`), `${title} 应保留原创建时间`);
+          assert.ok(section.includes(`- 来源：${sourceText}`), `${title} 应包含原文出处`);
+          if (record.content) assert.ok(section.includes(record.content), `${title} 应保留已保存正文`);
+          if (record.notes) assert.ok(section.includes(record.notes), `${title} 应保留备注`);
+        }
+      } else if (format === 'json') {
         const downloadedRecords = JSON.parse(fs.readFileSync(destination, 'utf8'))['收藏内容'];
         assert.deepEqual(
           downloadedRecords.map(record => record['标题']),
@@ -1791,6 +1852,11 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
       }
       await page.locator('#bundleExportDialog[open]').waitFor({ state: 'hidden' });
     }
+    assert.deepEqual(
+      await snapshotOriginalRecords(),
+      originalRecords,
+      '下载批量导出文件不应改变原始收藏记录'
+    );
 
     await page.goto(`${baseUrl}/?templates=1`);
     const templateSearch = page.locator('#templateSearchForm');
@@ -1813,7 +1879,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     await page.locator('#previewTemplateBundleExport').click();
     await page.locator('#bundleExportDialog[open]').waitFor();
     assert.match(await page.locator('#bundleExportCount').textContent(), /共选择 1 个模板/);
-    assert.deepEqual(await page.locator('#bundleExportItems li').allTextContents(), ['批量验证模板']);
+    assert.deepEqual(await page.locator('#bundleExportItems .export-preview-title').allTextContents(), ['批量验证模板']);
     await page.locator('#bundleExportFormat').selectOption('json');
     const [templateDownload] = await Promise.all([
       page.waitForEvent('download'),
