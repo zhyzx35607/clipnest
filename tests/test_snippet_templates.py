@@ -30,7 +30,7 @@ class SnippetTemplateTests(unittest.TestCase):
             saved = store.create_template(
                 "发布通知", "{{姓名}}，{{项目}}已发布。{{姓名}}，欢迎使用。", source_clip_id=7
             )
-            edited = store.update_template(
+            store.update_template(
                 saved["id"], "新版通知", "{{姓名}}，{{项目}}将在{{日期}}发布。"
             )
             store.close()

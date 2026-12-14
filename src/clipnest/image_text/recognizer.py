@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -75,11 +76,14 @@ def recognize_image(
         command_args[1] = str(image_path)
 
     try:
+        environment = os.environ.copy()
+        environment.setdefault("OMP_THREAD_LIMIT", "1")
         result = subprocess.run(
             command_args,
             input=input_bytes,
             capture_output=True,
             check=True,
+            env=environment,
             timeout=RECOGNITION_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
