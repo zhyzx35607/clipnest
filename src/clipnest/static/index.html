@@ -90,7 +90,7 @@
     .image-upload-form input { width: 100%; }
     .image-upload-help { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
     .filter-row { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
-    .filter-row input { width: min(220px, 100%); }
+    .filter-row input, .filter-row select { width: min(220px, 100%); }
     .filter-row .search-field { width: min(280px, 100%); }
     .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
     .results-heading h2 { margin: 0; font-size: 18px; }
@@ -395,8 +395,12 @@
       <section class="section" aria-labelledby="filterHeading">
         <h2 id="filterHeading">筛选剪藏</h2>
         <form id="filterForm" class="filter-row">
-          <label class="sr-only" for="queryFilter">搜索剪藏</label>
-          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、链接、来源域名、正文、备注、标签、网页快照或修订截图文字">
+          <label for="collectionFilter">分类（收藏集）</label>
+          <select id="collectionFilter" name="collection">
+            <option value="">全部剪藏</option>
+          </select>
+          <label class="sr-only" for="queryFilter">搜索标题、网址、备注等内容</label>
+          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、网址、备注、正文、标签、来源域名、网页快照或修订截图文字">
           <label class="sr-only" for="tagFilter">按标签筛选</label>
           <input id="tagFilter" name="tag" list="tagOptions" placeholder="输入标签">
           <datalist id="tagOptions"></datalist>
@@ -411,7 +415,7 @@
       <div class="results-heading">
         <h2>剪藏</h2>
         <div class="results-actions">
-          <span class="result-count" id="resultCount"></span>
+          <span class="result-count" id="resultCount" role="status" aria-live="polite" aria-atomic="true"></span>
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
           <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载书签 HTML</button>
         </div>
@@ -755,6 +759,8 @@
     let bookmarkImportReadId = 0;
     let bookmarkImportBusy = false;
     let bookmarkImportReading = false;
+    let refreshRequestId = 0;
+    let filterTimeout = null;
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -1484,6 +1490,10 @@
 
     function renderCollections() {
       collectionList.replaceChildren();
+      const collectionFilter = document.querySelector("#collectionFilter");
+      collectionFilter.replaceChildren(new Option("全部剪藏", ""));
+      for (const collection of state.collections) collectionFilter.add(new Option(collection.name, collection.id));
+      collectionFilter.value = state.selectedCollection === null ? "" : String(state.selectedCollection);
       document.querySelector("#inboxCount").textContent = state.inboxCount;
       const all = document.createElement("button");
       all.type = "button";
@@ -2120,11 +2130,13 @@
 
     function renderClips() {
       clipList.replaceChildren();
-      document.querySelector("#resultCount").textContent = `${state.clips.length} 条`;
+      document.querySelector("#resultCount").textContent = `找到 ${state.clips.length} 条剪藏`;
       if (!state.clips.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = "这里还没有剪藏。保存一个链接，或调整筛选条件。";
+        empty.textContent = state.selectedCollection !== null || state.query || state.tag || state.source
+          ? "没有符合筛选条件的剪藏。请调整或清除筛选条件。"
+          : "还没有剪藏。保存一个链接或一段文字后即可在这里查找。";
         clipList.append(empty);
         updateBulkExportControls();
         return;
@@ -2231,9 +2243,12 @@
     }
 
     async function refresh() {
+      const requestId = ++refreshRequestId;
       clearError();
       state.clips = [];
       updateBulkExportControls();
+      document.querySelector("#resultCount").textContent = "正在载入剪藏…";
+      clipList.setAttribute("aria-busy", "true");
       clipList.innerHTML = '<div class="loading">正在载入剪藏…</div>';
       try {
         const params = new URLSearchParams();
@@ -2247,6 +2262,7 @@
           request(`/api/clips${params.size ? `?${params}` : ""}`),
           request("/api/inbox")
         ]);
+        if (requestId !== refreshRequestId) return;
         state.collections = collections;
         state.allClips = allClips;
         const existingClipIds = new Set(allClips.map(clip => clip.id));
@@ -2262,8 +2278,10 @@
         renderCaptureFields();
         renderFacets();
         renderClips();
+        clipList.setAttribute("aria-busy", "false");
         renderReview();
         await loadCollectionHighlights();
+        if (requestId !== refreshRequestId) return;
         if (state.isTemplates) {
           try {
             await loadTemplateList();
@@ -2274,7 +2292,10 @@
           }
         }
       } catch (error) {
+        if (requestId !== refreshRequestId) return;
         clipList.replaceChildren();
+        clipList.setAttribute("aria-busy", "false");
+        document.querySelector("#resultCount").textContent = "剪藏载入失败";
         showError(error);
       }
     }
@@ -2293,6 +2314,9 @@
           state.isTemplates = false;
           state.isCompare = false;
           if (window.location.pathname !== "/") history.pushState({}, "", "/");
+          document.querySelector("#collectionFilter").value = state.selectedCollection === null ? "" : String(state.selectedCollection);
+          await applyFilters();
+          return;
         }
         if (control.dataset.action === "rename-collection") {
           const collection = state.collections.find(item => item.id === id);
@@ -2695,12 +2719,34 @@
       } catch (error) { showError(error); }
     });
 
-    document.querySelector("#filterForm").addEventListener("submit", event => {
-      event.preventDefault();
+    function applyFilters() {
+      clearTimeout(filterTimeout);
+      const collection = document.querySelector("#collectionFilter").value;
+      state.selectedCollection = collection ? Number(collection) : null;
       state.query = document.querySelector("#queryFilter").value.trim();
       state.tag = document.querySelector("#tagFilter").value.trim();
       state.source = document.querySelector("#sourceFilter").value.trim();
-      refresh();
+      renderPageMode();
+      return refresh();
+    }
+
+    function scheduleFilterRefresh() {
+      clearTimeout(filterTimeout);
+      refreshRequestId += 1;
+      filterTimeout = setTimeout(applyFilters, 250);
+    }
+
+    document.querySelector("#filterForm").addEventListener("submit", event => {
+      event.preventDefault();
+      applyFilters();
+    });
+    document.querySelector("#collectionFilter").addEventListener("change", applyFilters);
+    document.querySelectorAll("#queryFilter, #tagFilter, #sourceFilter").forEach(input => {
+      input.addEventListener("input", event => {
+        if (event.isComposing) return;
+        scheduleFilterRefresh();
+      });
+      input.addEventListener("compositionend", scheduleFilterRefresh);
     });
     document.querySelector("#newTemplate").addEventListener("click", () => showTemplateEditor());
     document.querySelector("#templateSearchForm").addEventListener("submit", async event => {
@@ -2749,10 +2795,7 @@
     });
     document.querySelector("#clearFilters").addEventListener("click", () => {
       document.querySelector("#filterForm").reset();
-      state.query = "";
-      state.tag = "";
-      state.source = "";
-      refresh();
+      applyFilters();
     });
 
     document.querySelector("#selectAllVisible").addEventListener("change", event => {

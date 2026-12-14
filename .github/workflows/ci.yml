@@ -66,6 +66,8 @@ jobs:
       - run: python -m pytest -q
       - name: 验证批量网址收藏入口
         run: python scripts/smoke_bulk_url_capture.py
+      - name: 验证收藏搜索与筛选
+        run: python scripts/smoke_search_filters.py
       - run: ruff check .
       - run: python scripts/smoke_collection_ci_recovery.py
       - run: python scripts/smoke_bookmark_html_import.py
