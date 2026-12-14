@@ -333,9 +333,20 @@ class CollectionStore:
         tag: str | None = None,
         source: str | None = None,
         query: str | None = None,
+        archived: str = "all",
     ) -> list[dict[str, object]]:
         clauses: list[str] = []
         parameters: list[object] = []
+
+        archived_filter = {"true": "archived", "false": "unarchived"}.get(
+            archived, archived
+        )
+        if archived_filter not in {"all", "unarchived", "archived"}:
+            raise ValueError("归档筛选必须是 all、unarchived 或 archived")
+        if archived_filter == "unarchived":
+            clauses.append("clips.archived = 0")
+        elif archived_filter == "archived":
+            clauses.append("clips.archived = 1")
 
         if collection_id is not None:
             collection_id = self._normalize_id(collection_id)
@@ -409,6 +420,51 @@ class CollectionStore:
                 for clip, row in zip(clips, rows, strict=True):
                     self._add_match_details(clip, row, search_term)
             return clips
+
+    def archive_clips(
+        self, clip_ids: list[int], archived: bool
+    ) -> dict[str, object]:
+        if not isinstance(archived, bool):
+            raise ValueError("归档状态必须是布尔值")
+        if not clip_ids:
+            raise ValueError("请至少选择一条剪藏")
+
+        results: list[dict[str, object]] = []
+        success_count = 0
+        with self._lock, self._connection:
+            for clip_id in clip_ids:
+                try:
+                    normalized_id = self._normalize_id(clip_id)
+                except ValueError:
+                    error = "剪藏编号必须是正整数"
+                else:
+                    row = self._connection.execute(
+                        "SELECT archived FROM clips WHERE id = ?", (normalized_id,)
+                    ).fetchone()
+                    if row is None:
+                        error = "找不到剪藏"
+                    elif bool(row["archived"]) == archived:
+                        error = "剪藏已经归档" if archived else "剪藏尚未归档"
+                    else:
+                        now = self._now()
+                        self._connection.execute(
+                            "UPDATE clips SET archived = ?, updated_at = ? WHERE id = ?",
+                            (int(archived), now, normalized_id),
+                        )
+                        results.append(
+                            {"clip_id": clip_id, "status": "success", "error": None}
+                        )
+                        success_count += 1
+                        continue
+                results.append(
+                    {"clip_id": clip_id, "status": "failed", "error": error}
+                )
+
+        return {
+            "success_count": success_count,
+            "failure_count": len(results) - success_count,
+            "results": results,
+        }
 
     @staticmethod
     def _search_term(query: str | None) -> tuple[str | None, bool]:
@@ -932,7 +988,8 @@ class CollectionStore:
                     corrected_ocr_text TEXT NOT NULL DEFAULT '',
                     updated_at TEXT,
                     in_inbox INTEGER NOT NULL DEFAULT 0,
-                    completed_at TEXT
+                    completed_at TEXT,
+                    archived INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS clips_created_at_idx ON clips(created_at DESC);
                 CREATE INDEX IF NOT EXISTS clips_source_domain_idx ON clips(source_domain);
@@ -1017,6 +1074,7 @@ class CollectionStore:
                 "updated_at": "TEXT",
                 "in_inbox": "INTEGER NOT NULL DEFAULT 0",
                 "completed_at": "TEXT",
+                "archived": "INTEGER NOT NULL DEFAULT 0",
             }
             for name, definition in migrations.items():
                 if name not in columns:
@@ -1113,6 +1171,7 @@ class CollectionStore:
             "in_inbox": bool(row["in_inbox"]),
             "inbox": bool(row["in_inbox"]),
             "completed_at": row["completed_at"],
+            "archived": bool(row["archived"]),
             "collection_id": collection_ids[0] if collection_ids else None,
             "collection_ids": collection_ids,
             "tags": [tag_row["tag"] for tag_row in tags],

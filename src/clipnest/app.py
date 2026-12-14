@@ -71,6 +71,11 @@ class CollectionOrderInput(BaseModel):
     clip_ids: list[int]
 
 
+class ArchiveClipsInput(BaseModel):
+    clip_ids: list[int]
+    archived: bool
+
+
 class HighlightInput(BaseModel):
     text: str
     annotation: str = ""
@@ -365,10 +370,24 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         tag: str | None = None,
         source: str | None = None,
         q: str | None = None,
+        archived: str = "all",
     ) -> list[dict]:
         return store.list_clips(
-            collection_id=collection, tag=tag, source=source, query=q
+            collection_id=collection,
+            tag=tag,
+            source=source,
+            query=q,
+            archived=archived,
         )
+
+    @app.post("/api/clips/archive")
+    def archive_clips(
+        payload: ArchiveClipsInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        if not payload.clip_ids:
+            raise HTTPException(status_code=400, detail="请至少选择一条剪藏")
+        return store.archive_clips(payload.clip_ids, payload.archived)
 
     @app.post("/api/clips/bulk")
     def create_clips_bulk(
