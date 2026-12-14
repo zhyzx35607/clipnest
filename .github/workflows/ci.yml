@@ -28,6 +28,7 @@ jobs:
       - run: python -m compileall -q src scripts
       - run: python -m pytest -q
       - run: ruff check .
+      - run: python scripts/smoke_collection_ci_recovery.py
       - run: python scripts/smoke_bookmark_html_import.py
       - run: PYTHONPATH=src python -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py
       - run: python scripts/collection_bookmark_export_e2e.py
@@ -40,3 +41,5 @@ jobs:
       - run: PYTHONPATH=src python -m unittest tests/test_browser_capture.py
       - run: python scripts/browser_capture_e2e.py
       - run: python scripts/smoke.py
+      - name: 报告通过的提交 SHA
+        run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"

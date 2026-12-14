@@ -296,9 +296,9 @@ def main() -> None:
             assert exit_code == 0, f"ClipNest exited with code {exit_code}:\n{details}"
             assert_collection_persisted(database_path)
             print(
-                "PASS: live python -m clipnest persisted 3 clips across restart, "
-                "combined tag/keyword filtering returned 1, and bookmark export "
-                "contained all 3 records."
+                "PASS: temporary SQLite created and loaded 3 clips after restart; "
+                "tag=recovery plus content keyword filtering returned 1 clip; "
+                "/api/collections/{id}/bookmarks.html export contained all 3 records."
             )
         finally:
             if server is not None:
