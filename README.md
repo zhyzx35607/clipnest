@@ -31,13 +31,15 @@ python3 -m venv "$TMPDIR/venv"
 PIP_CACHE_DIR="$TMPDIR/pip-cache" "$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
 ```
 
-依赖安装后，在项目根目录运行下面这一条命令即可启动服务：
+依赖安装后，在项目根目录设置源码路径和虚拟环境，再运行启动命令：
 
 ```sh
-PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest
+export PYTHONPATH=src
+export PATH="$TMPDIR/venv/bin:$PATH"
+python -m clipnest --db-path ./clipnest.sqlite3
 ```
 
-然后打开 <http://127.0.0.1:8000> 使用网页界面。开发时如需代码变更后自动重启，可在启动命令末尾添加 `--reload`；查看命令行选项可添加 `--help`。服务默认把数据库保存在启动目录的 `clipnest.sqlite3` 文件中；可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
+然后打开 <http://127.0.0.1:8000> 使用网页界面。开发时如需代码变更后自动重启，可在启动命令末尾添加 `--reload`；查看命令行选项可添加 `--help`。数据库保存在启动目录的 `clipnest.sqlite3` 文件中；也可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
 
 停止服务可在终端按 `Ctrl+C`。之后再次启动时，在项目根目录重复运行上面的启动命令即可。
 
@@ -62,6 +64,18 @@ tesseract --list-langs
 ## 快速剪藏
 
 打开 <http://127.0.0.1:8000/quick-capture>，粘贴网页网址或输入一段纯文本。网页网址会自动读取可访问页面的标题和来源信息，并显示保存预览；填写备注后点击保存，内容会进入收件箱。纯文本会作为文字剪藏保存，也会进入收件箱。也可以从应用导航进入快速剪藏页。
+
+## 通过 API 批量添加网址
+
+服务启动后，可向 `POST /api/clips/bulk` 一次提交多个网址。复制下面的命令到终端即可测试：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8000/api/clips/bulk \
+  -H 'Content-Type: application/json' \
+  -d '{"items":[{"url":"https://example.test/a","title":"示例页面 A"},{"url":"https://example.test/b"}]}'
+```
+
+请求中的每个 `items` 条目都需要 `url`，`title` 为可选标题。响应的 `results` 会逐项返回 `created`、`duplicate` 或 `invalid` 状态，并包含对应的 `clip` 或 `error`；顶层的 `created_count`、`duplicate_count` 和 `invalid_count` 分别汇总新建、重复和无效网址数量。
 
 ## 比较两条文字收藏
 
