@@ -1746,7 +1746,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     const filter = page.locator('#filterForm');
     await page.locator('#tagFilter').fill('中文');
     await filter.locator('button[type="submit"]').click();
-    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '1 条');
+    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '找到 1 条剪藏');
     assert.deepEqual(
       (await page.locator('#clipList button[data-action="open-clip"]').allTextContents()).map(title => title.trim()),
       ['批量验证文字'],
@@ -1758,7 +1758,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     await page.locator('#tagFilter').fill('');
     await page.locator('#queryFilter').fill('批量验证图片');
     await filter.locator('button[type="submit"]').click();
-    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '1 条');
+    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '找到 1 条剪藏');
     assert.equal(await page.locator('#clipList input[data-clip-id]:checked').count(), 0);
     assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 1 条/);
     await page.locator('#clipList input[data-clip-id]').check();
@@ -1766,7 +1766,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
 
     await page.locator('#queryFilter').fill('批量验证');
     await filter.locator('button[type="submit"]').click();
-    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '3 条');
+    await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '找到 3 条剪藏');
     const visibleTitles = (await page.locator('#clipList button.clip-title[data-action="open-clip"]').allTextContents())
       .map(title => title.trim()).sort();
     assert.deepEqual(visibleTitles, [...expectedTitles].sort(), '搜索应显示三条真实剪藏');
