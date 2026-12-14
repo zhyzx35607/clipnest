@@ -327,7 +327,7 @@
           <label for="imageFile">选择图片<input id="imageFile" name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff" required></label>
           <label for="imageTitle">标题（可选）<input id="imageTitle" name="title" maxlength="300" placeholder="默认使用图片文件名"></label>
           <button class="primary-button" type="submit">保存截图</button>
-          <p class="image-upload-help" id="imageUploadHelp">图片保存在本地 ClipNest，识别文字后可通过截图内容搜索。</p>
+          <p class="image-upload-help" id="imageUploadHelp">图片和识别文字保存在本地。原始识别结果仅供对照；保存修订文字后，可通过上方搜索查找截图。</p>
         </form>
       </section>
 
@@ -335,7 +335,7 @@
         <h2 id="filterHeading">筛选剪藏</h2>
         <form id="filterForm" class="filter-row">
           <label class="sr-only" for="queryFilter">搜索剪藏</label>
-          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、内容、标签和截图文字">
+          <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、链接、来源域名、正文、备注、标签、网页快照或修订截图文字">
           <label class="sr-only" for="tagFilter">按标签筛选</label>
           <input id="tagFilter" name="tag" list="tagOptions" placeholder="输入标签">
           <datalist id="tagOptions"></datalist>
@@ -557,11 +557,11 @@
       </section>
       <section class="image-text-section" id="imageTextSection" hidden aria-labelledby="imageTextHeading">
         <div class="detail-label" id="imageTextHeading">截图与识别文字</div>
-        <p class="snapshot-status" id="imageTextStatus" aria-live="polite">图片保存在本地，识别在本机完成。</p>
+        <p class="snapshot-status" id="imageTextStatus" aria-live="polite">原始识别结果仅供对照；保存后的修订文字可通过上方搜索查找截图。</p>
         <img class="image-preview" id="imagePreview" alt="收藏的截图">
         <div class="image-text-fields">
           <label for="rawImageText">原始识别结果<textarea id="rawImageText" rows="6" readonly></textarea></label>
-          <label for="correctedImageText">修订文字（用于搜索）<textarea id="correctedImageText" rows="6"></textarea></label>
+          <label for="correctedImageText">修订文字（保存后可搜索）<textarea id="correctedImageText" rows="6"></textarea></label>
         </div>
         <div class="image-text-actions">
           <button class="quiet-button" id="recognizeImageText" type="button">识别文字</button>
@@ -900,9 +900,13 @@
           if (state.activeClipId !== id) return;
           document.querySelector("#rawImageText").value = imageText.raw_ocr_text || "";
           document.querySelector("#correctedImageText").value = imageText.corrected_ocr_text || "";
-          document.querySelector("#imageTextStatus").textContent = imageText.raw_ocr_text
-            ? "已载入识别结果。修订后的文字会参与搜索。"
-            : "尚未识别文字。识别将在本机完成，结果可编辑后保存。";
+          const hasRawText = Boolean(String(imageText.raw_ocr_text || "").trim());
+          const hasCorrectedText = Boolean(String(imageText.corrected_ocr_text || "").trim());
+          document.querySelector("#imageTextStatus").textContent = hasRawText
+            ? "已载入原始识别结果。修订文字保存后可通过上方搜索查找截图。"
+            : hasCorrectedText
+              ? "已载入已保存的修订文字，可通过上方搜索查找截图；原始识别结果为空。"
+              : "尚无识别结果。可在本机识别，或手动填写修订文字并保存后搜索。";
         } catch (error) {
           if (state.activeClipId === id) document.querySelector("#imageTextStatus").textContent = `读取识别文字失败：${error.message}`;
         }
@@ -1750,10 +1754,12 @@
       showSuccess(`已复制${side === "Left" ? "左侧" : "右侧"}完整文字。`);
     }
 
-    function renderImageTextSummary(target, text, query) {
-      const normalized = String(text || "").replace(/\s+/g, " ").trim();
+    function renderImageTextSummary(target, correctedText, rawText, query) {
+      const normalized = String(correctedText || "").replace(/\s+/g, " ").trim();
       if (!normalized) {
-        target.textContent = "尚未识别文字";
+        target.textContent = String(rawText || "").trim()
+          ? "已有原始识别结果；修订并保存后可搜索"
+          : "尚未识别文字";
         return;
       }
 
@@ -1897,7 +1903,7 @@
           imageButton.append(preview);
           const imageText = document.createElement("p");
           imageText.className = "image-summary";
-          renderImageTextSummary(imageText, clip.corrected_ocr_text, state.query);
+          renderImageTextSummary(imageText, clip.corrected_ocr_text, clip.raw_ocr_text, state.query);
           imageRow.append(imageButton, imageText);
           summary.append(imageRow);
         } else {
@@ -2187,7 +2193,7 @@
           body: file
         });
         form.reset();
-        help.textContent = "图片保存在本地 ClipNest，识别文字后可通过截图内容搜索。";
+        help.textContent = "图片保存在本地 ClipNest。原始识别结果仅供对照；已保存的修订文字可通过上方搜索查找截图。";
         showSuccess("截图已收藏。打开的详情中可以识别、修订和复制文字。");
         await refresh();
         await openClip(clip.id);
@@ -2211,9 +2217,13 @@
         if (state.activeClipId !== clipId) return;
         document.querySelector("#rawImageText").value = imageText.raw_ocr_text || "";
         document.querySelector("#correctedImageText").value = imageText.corrected_ocr_text || "";
-        status.textContent = imageText.raw_ocr_text
-          ? "识别完成。可修订文字，再保存后用于搜索。"
-          : "识别完成，但没有检测到文字。可手动填写修订文字并保存。";
+        const hasRawText = Boolean(String(imageText.raw_ocr_text || "").trim());
+        const hasCorrectedText = Boolean(String(imageText.corrected_ocr_text || "").trim());
+        status.textContent = hasRawText
+          ? "识别完成。修订文字保存后可通过上方搜索查找截图。"
+          : hasCorrectedText
+            ? "本次未检测到新文字，已保留已有修订文字；仍可通过上方搜索查找截图。"
+            : "识别完成，但没有检测到文字。可手动填写修订文字并保存后搜索。";
         await refresh();
       } catch (error) {
         if (state.activeClipId === clipId) status.textContent = `识别失败：${error.message}`;

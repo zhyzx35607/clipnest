@@ -20,26 +20,27 @@ ClipNest 是一个本地优先的网页剪藏与整理工具。它把网页链�
 
 ## 安装与运行
 
-需要 Python 3.11 或更高版本。在项目根目录运行：
+需要 Python 3.11 或更高版本。虚拟环境和 pip 缓存可放在临时目录，避免写入项目目录：
 
 ```sh
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -r requirements.txt
+export TMPDIR="${TMPDIR:-/tmp}"
+python3 -m venv "$TMPDIR/venv"
+PIP_CACHE_DIR="$TMPDIR/pip-cache" "$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
 ```
 
 查看简体中文命令行帮助：
 
 ```sh
-PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m clipnest --help
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --help
 ```
 
 依赖安装完成后，在项目根目录用一条命令启动：
 
 ```sh
-PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m clipnest --reload
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --reload
 ```
 
-打开 <http://127.0.0.1:8000> 使用网页界面。服务默认把数据库保存在启动目录的 `clipnest.sqlite3` 文件中；可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
+打开 <http://127.0.0.1:8000> 使用网页界面。服务默认把数据库保存在启动目录的 `clipnest.sqlite3` 文件中；可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
 
 ### 安装本地截图识别依赖
 
@@ -100,11 +101,11 @@ def ready():
 ## 收藏截图并识别文字
 
 1. 在首页的截图上传区域点击“选择图片”，选取 PNG、JPEG、WebP、GIF、BMP 或 TIFF 文件，再点击“保存截图”。图片原件会保存在本机数据库中，保存后会打开这张截图的详情。
-2. 在详情的“截图与识别文字”区域点击“识别文字”。ClipNest 调用本机 Tesseract，并使用 `chi_sim+eng` 识别简体中文和英文；原始识别结果显示在只读文本框中。
-3. 检查下方“修订文字（用于搜索）”文本框，直接修正识别错误后点击“保存修订”。修订结果写入本机 SQLite 数据库；点击“复制修订文字”可复制到剪贴板。
-4. 回到首页，在“搜索剪藏”框中输入截图里的中文词或英文错误码。搜索结果会显示截图原图和修订后的文字摘要；打开结果可继续查看和修改识别文本。
+2. 在详情的“截图与识别文字”区域点击“识别文字”。ClipNest 调用本机 Tesseract，并使用 `chi_sim+eng` 识别简体中文和英文；原始识别结果显示在只读文本框中，供核对和修订。
+3. 在“修订文字（保存后可搜索）”文本框中输入或修正文字，再点击“保存修订”。只有保存后的修订文字会参与图片文字搜索；原始识别结果单独保留，不会自动加入搜索。点击“复制修订文字”可复制已保存的修订文字。
+4. 回到首页，在“搜索剪藏”框中输入已保存修订文字里的中文词或英文错误码。搜索结果会显示截图原图和修订文字摘要；打开结果可继续查看和修改识别文本。
 
-重启 ClipNest 后，原图、原始识别结果和修订文本都会保留。若尚未安装 Tesseract 或缺少 `chi_sim`、`eng` 语言包，详情会显示对应的安装说明；安装依赖后重新点击“识别文字”即可。OCR 完全在本机运行，不需要云端识别账号，也不会上传图片。
+重启 ClipNest 后，原图、原始识别结果和修订文本都会保留。若尚未安装 Tesseract 或缺少 `chi_sim`、`eng` 语言包，详情会显示对应的安装说明；安装依赖后重新点击“识别文字”即可。OCR 完全在本机运行，不需要云端识别账号，也不会上传图片。保存截图本身不要求安装 Tesseract。
 
 ## 安装浏览器扩展并保存网页正文
 
@@ -202,43 +203,39 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 ## 开发检查
 
-需要 Node.js 20 或更高版本来运行真实 Chromium 浏览器冒烟测试：
+需要 Python 3.11 或更高版本；真实 Chromium 浏览器冒烟测试还需要 Node.js 20 或更高版本。下面把虚拟环境、pip/npm 缓存和 Playwright 浏览器都放在 `$TMPDIR`：
 
 ```sh
-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -r requirements.txt
-npm ci
+export TMPDIR="${TMPDIR:-/tmp}"
+export PIP_CACHE_DIR="$TMPDIR/pip-cache"
+export npm_config_cache="$TMPDIR/npm-cache"
+export PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers"
+python3 -m venv "$TMPDIR/venv"
+"$TMPDIR/venv/bin/python" -m pip install -r requirements.txt Pillow
+npm ci --cache "$npm_config_cache"
 npx playwright install chromium
-"${TMPDIR:-/tmp}/venv/bin/python" -m compileall -q src scripts
-"${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke.py
+"$TMPDIR/venv/bin/python" -m compileall -q src scripts
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m unittest discover -s tests -v
+"$TMPDIR/venv/bin/python" scripts/smoke.py
 ```
 
-### 截图文字浏览器端到端复验
+### 真实截图文字恢复烟测
 
-复验需要 Tesseract、`chi_sim` 和 `eng` 语言数据、Noto CJK 字体、Pillow、Node.js 20 或更高版本、Playwright 和 Chromium。Debian 或 Ubuntu 可按前文安装 Tesseract 与语言包，并运行 `sudo apt install fonts-noto-cjk` 安装测试字体。项目依赖和浏览器可用以下命令准备：
+此烟测需要本机安装 Tesseract、`chi_sim` 和 `eng` 语言数据，以及上文所列的 Pillow、Node.js、Playwright 和 Chromium。Debian 或 Ubuntu 可按前文安装 Tesseract 与语言包。烟测会从网络下载真实图片（默认来自 Wikimedia Commons），并使用本机 Tesseract 识别；它不生成合成图片，也不模拟 OCR。网络受限或需更换样本时，可设置 `CLIPNEST_IMAGE_TEXT_SAMPLE_URL` 为另一张真实图片的网址。
 
 ```sh
-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -r requirements.txt Pillow
-npm ci
-npx playwright install chromium
-"${TMPDIR:-/tmp}/venv/bin/python" scripts/image_text_e2e.py
+"$TMPDIR/venv/bin/python" scripts/smoke_image_text_recovery.sh
 ```
 
-脚本生成一张含中英文的临时截图，用真实 Tesseract 和 Chromium 验证上传、识别、修订、复制、同一 SQLite 数据库重启后的修订文字搜索和命中高亮、原图完整保留，以及缺少 Tesseract 或 `chi_sim` 时的安装提示。每个阶段会输出 JSON 验证摘要，也可通过 `CLIPNEST_TEST_FONT` 指定 Noto CJK 字体路径。
+脚本通过浏览器上传真实图片，验证原图保存、本机 OCR、保存修订文字后搜索与高亮，以及应用重启后数据库、原图和搜索结果仍可用。它不验证缺少 Tesseract/语言数据时的安装提示。运行记录、临时数据库、下载图片、日志和截图默认保存在 `$TMPDIR/clipnest-image-text-recovery/` 下的新建运行目录；可用 `CLIPNEST_IMAGE_TEXT_OUTPUT_DIR` 或 `--output-dir` 指定父目录，验证摘要为 `validation.json`。图片文字 smoke 需要网络和 OCR/browser 依赖，不能代替无网络的单元测试。
 
 ### 批量导出与重启复验
 
 单独复验批量导出可运行以下命令。脚本通过真实接口保存文字、链接、图片和关联模板，再启动 Chromium 筛选、跨筛选累积选择并下载三种格式。应用停止后会使用同一份 SQLite 数据库重启并重复导出，终端输出收藏 ID、文件大小、ZIP 成员和原图 SHA-256。
 
 ```sh
-"${TMPDIR:-/tmp}/venv/bin/python" -u scripts/smoke.py --bundle-export-only
-PYTHONPATH=src "${TMPDIR:-/tmp}/venv/bin/python" -m unittest discover -s tests -v
+"$TMPDIR/venv/bin/python" -u scripts/smoke.py --bundle-export-only
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m unittest discover -s tests -v
 gitleaks detect --source . --no-git --redact --no-banner --exit-code 1
 ```
 
-本轮使用真实接口保存的临时收藏实跑，重启时复用已保存的数据。可核对的结果如下。
-
-- 标签“中文”命中 1 条，搜索“批量验证图片”命中 1 条，跨筛选累积选择后全选共 3 条，收藏 ID 为 `[1, 2, 3]`。
-- 浏览器成功下载 `收藏导出.md`、`收藏导出.json` 和 `收藏导出.zip`，每份包含 3 条收藏。接口另验证 3 条收藏及 1 个关联模板的联合导出。
-- ZIP 通过 CRC 检查，成员为 `索引.md`、`索引.json` 和 `图片/3-重要资料_.png`。两份索引与单独下载的内容一致，解压原图为 68 字节，SHA-256 为 `431ced6916a2a21a156e38701afe55bbd7f88969fbbfc56d7fe099d47f265460`。
-- 同库重启后再次完成筛选和三种格式下载，Markdown、JSON 与首次接口导出的文件逐字节一致。
-- 本地 6 项单元测试、编译检查、差异空白检查和当前工作树的脱敏密钥扫描通过。
