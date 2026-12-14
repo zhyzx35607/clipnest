@@ -386,6 +386,7 @@
         </div>
         <div class="bulk-export-options">
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
+          <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
         </div>
       </section>
@@ -1558,6 +1559,11 @@
       document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
       document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
+
+      const collectionBookmarkButton = document.querySelector("#exportSelectedBookmarks");
+      const selectedBookmarkCount = selectedClips().length;
+      collectionBookmarkButton.hidden = selectedBookmarkCount === 0;
+      collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
 
       const visibleIds = state.clips.map(clip => clip.id);
       const visibleSelected = visibleIds.filter(id => state.selectedClipIds.has(id)).length;
@@ -2819,15 +2825,12 @@
       }
     });
 
-    document.querySelector("#exportCollectionBookmarks").addEventListener("click", async event => {
-      const collection = state.collections.find(item => item.id === state.selectedCollection);
-      if (!collection) return;
-      const button = event.currentTarget;
+    async function downloadBookmarkHtml(path, button, filename) {
       button.disabled = true;
       button.textContent = "正在准备书签 HTML…";
       clearError();
       try {
-        const response = await fetch(`/api/collections/${collection.id}/bookmarks.html`);
+        const response = await fetch(path);
         if (!response.ok) {
           let message = `导出失败（${response.status}）`;
           try {
@@ -2841,7 +2844,7 @@
         const objectUrl = URL.createObjectURL(content);
         const link = document.createElement("a");
         link.href = objectUrl;
-        link.download = `bookmarks-${collection.id}.html`;
+        link.download = filename;
         link.click();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         showSuccess(invalidUrlCount > 0
@@ -2851,7 +2854,31 @@
         showError(error);
       } finally {
         button.disabled = false;
-        button.textContent = "下载书签 HTML";
+        button.textContent = button.id === "exportSelectedBookmarks" ? "下载已选书签 HTML" : "下载书签 HTML";
+      }
+    }
+
+    document.querySelector("#exportCollectionBookmarks").addEventListener("click", event => {
+      const collection = state.collections.find(item => item.id === state.selectedCollection);
+      if (collection) {
+        downloadBookmarkHtml(
+          `/api/collections/${collection.id}/bookmarks.html`,
+          event.currentTarget,
+          `bookmarks-${collection.id}.html`
+        );
+      }
+    });
+
+    document.querySelector("#exportSelectedBookmarks").addEventListener("click", event => {
+      const clipIds = selectedClips().map(clip => clip.id);
+      if (clipIds.length) {
+        const params = new URLSearchParams();
+        for (const clipId of clipIds) params.append("clip_ids", clipId);
+        downloadBookmarkHtml(
+          `/api/bookmarks.html?${params.toString()}`,
+          event.currentTarget,
+          "bookmarks-selected.html"
+        );
       }
     });
 
