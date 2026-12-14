@@ -217,21 +217,65 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 ## 开发检查
 
-需要 Python 3.11 或更高版本；真实 Chromium 浏览器冒烟测试还需要 Node.js 20 或更高版本。下面把虚拟环境、pip/npm 缓存和 Playwright 浏览器都放在 `$TMPDIR`：
+应用需要 Python 3.11 或更高版本。若要在 Ubuntu 中从全新环境复跑 CI，请使用工作流配置的 Python 3.12、Node.js 22，并安装 Tesseract、测试字体和虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx2、pytest 和 ruff。
+
+### CI 根因与恢复结果
+
+历史 pytest 红灯的根因不是收藏业务逻辑，而是源码导入路径：仓库采用 `src` 布局，测试通过 `import clipnest` 导入应用；未配置源码目录时会报 `ModuleNotFoundError: No module named 'clipnest'`。后续提交 `731ccdb` 在根目录 `pytest.ini` 中加入 `pythonpath = src`，修复了标准 CI 命令 `python -m pytest -q` 的导入路径；当前基线已包含这项配置，因此本次没有改动收藏持久化或筛选实现。关闭 pytest 配置并清除 `PYTHONPATH` 可在本地复现该导入错误。
+
+本次审计无法访问历史失败运行的原始日志，以上根因依据配置修复差异和本地复现确认，不是对不可访问 traceback 的逐字转述。现有工作流的测试依赖项保持为 `httpx2`；本次只审计工作流，没有更改依赖或 CI 检查，并新增真实应用烟测覆盖收藏创建、重启恢复、组合筛选和书签导出。提交后的 GitHub CI 状态应以该提交对应的 Actions 运行结果为准。
+
+### 冷启动并复跑 CI
+
+以下命令从新建的临时目录安装 Python 和 npm 依赖，然后按工作流次序运行编译、测试、代码检查和冒烟测试。系统依赖安装命令适用于 Ubuntu。GitHub Actions 会安装 Chromium；本机已有浏览器时复用默认缓存，不要重复下载：
 
 ```sh
+sudo apt-get update
+sudo apt-get install --yes tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng fonts-noto-cjk xvfb
 export TMPDIR="${TMPDIR:-/tmp}"
-export PIP_CACHE_DIR="$TMPDIR/pip-cache"
-export npm_config_cache="$TMPDIR/npm-cache"
-export PLAYWRIGHT_BROWSERS_PATH="$TMPDIR/playwright-browsers"
-python3 -m venv "$TMPDIR/venv"
-"$TMPDIR/venv/bin/python" -m pip install -r requirements.txt Pillow
+export CLIPNEST_CI_DIR="$(mktemp -d "$TMPDIR/clipnest-ci.XXXXXX")"
+export PIP_CACHE_DIR="$CLIPNEST_CI_DIR/pip-cache"
+export npm_config_cache="$CLIPNEST_CI_DIR/npm-cache"
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
+"$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx2 pytest ruff
 npm ci --cache "$npm_config_cache"
-npx playwright install chromium
-"$TMPDIR/venv/bin/python" -m compileall -q src scripts
-PYTHONPATH=src "$TMPDIR/venv/bin/python" -m unittest discover -s tests -v
-"$TMPDIR/venv/bin/python" scripts/smoke.py
+"$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
+"$CLIPNEST_CI_DIR/venv/bin/python" -m pytest -q
+"$CLIPNEST_CI_DIR/venv/bin/ruff" check .
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bookmark_html_import.py
+PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py
+PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_image_text.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/image_text_e2e.py
+PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_text_compare.py
+PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_quoted_search.py tests/test_bookmark_tags.py
+bash scripts/smoke_quoted_search.sh
+bash scripts/smoke_bookmark_tags.sh
+PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_browser_capture.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/browser_capture_e2e.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke.py
 ```
+
+若在 macOS、其他 Linux 发行版或非 CI 的 Python/Node 版本中运行，请将系统依赖安装步骤替换为对应平台的安装方式；OCR 和浏览器烟测仍分别需要 Tesseract 语言包、字体、Chromium 与图形环境或 `xvfb-run`。
+
+### CLI、API 与收藏集导出恢复烟测
+
+如果只需检查命令行启动、API 写入与读取、重启后的 SQLite 持久化、标签和关键词组合筛选，以及收藏集书签 HTML 导出，可在仓库根目录直接运行恢复烟测。它使用空临时目录中的数据库和空闲端口，不会改动默认数据库，也不需要浏览器：
+
+```sh
+python scripts/smoke_collection_ci_recovery.py
+```
+
+脚本通过 `python -m clipnest` 启动服务，调用 `/api/collections`、`/api/clips` 和 `/api/collections/{id}/bookmarks.html`，停止并重启服务后再验证记录及导出内容。成功时会报告重启后仍有 3 条记录、组合筛选命中 1 条，以及 HTML 书签文件包含全部 3 条收藏。
+
+### 排查
+
+- pytest 报 `No module named 'clipnest'` 时，确认根目录 `pytest.ini` 中保留 `pythonpath = src`，并使用 `python -m pytest -q`；不要删除配置来规避导入失败。
+- `TestClient` 相关测试导入失败时，按工作流安装 `httpx2` 测试依赖；它不是应用运行依赖。
+- Playwright 提示找不到 Chromium 时，确认已安装 Node 依赖并将 `PLAYWRIGHT_BROWSERS_PATH` 指向包含 Chromium 的缓存目录；GitHub Actions 按工作流安装浏览器，本机优先复用已有缓存。
+- OCR 冒烟测试失败时，运行 `tesseract --list-langs` 确认包含 `chi_sim`、`eng`；中文截图测试还需要 Noto CJK 字体，浏览器测试需要图形环境或 `xvfb-run`。
+- 导出相关测试可单独复跑：`PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py`、`"$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py`，以及下文的批量导出与重启复验命令。
 
 ### 真实截图文字恢复烟测
 
