@@ -15,7 +15,9 @@ const path = require("node:path");
 const ROOT = fs.realpathSync(process.cwd());
 const TARGET_TITLE = "读书札记：古籍修复记录";
 const NEAR_MATCH_TITLE = "藏书整理：文献归档记录";
+const METADATA_TITLE = "只有标题的纸鹤档案条目";
 const TARGET_PHRASE = "青山竹影古籍档案标记";
+const METADATA_PHRASE = "纸鹤档案条目";
 const TARGET_BODY =
   "田野笔记：夜间扫描结束后，请在青山竹影古籍档案标记旁补充修复日期，" +
   "并把原始标签与这篇读书札记一同保存。";
@@ -110,6 +112,7 @@ function startArticleFixture() {
   const articles = new Map([
     ["/target", [TARGET_TITLE, TARGET_BODY]],
     ["/near-match", [NEAR_MATCH_TITLE, NEAR_MATCH_BODY]],
+    ["/metadata-only", [METADATA_TITLE, ""]],
   ]);
   const server = http.createServer((request, response) => {
     const article = articles.get(request.url);
@@ -372,12 +375,14 @@ async function articleContent(page, fixtureUrl, route) {
   };
 }
 
-async function saveClip(page, title, url, content) {
+async function saveClip(page, title, url, content, expectedCount) {
   await page.locator("#clipTitle").fill(title);
   await page.locator("#clipUrl").fill(url);
   await page.locator("#clipContent").fill(content);
   await page.locator("#sendToInbox").uncheck();
   await page.locator('#clipForm button[type="submit"]').click();
+  await expectValue(page, "#clipTitle", "");
+  await expectText(page, "#resultCount", `${expectedCount} 条`);
   await expectVisible(page.locator("#successNotice"));
   await expectContainedText(page, "#successNotice", "剪藏已保存");
 }
@@ -393,14 +398,30 @@ async function runInitialBrowserCheck(browser, baseUrl, fixtureUrl, diagnostics)
   diagnostics.watch(page);
   const target = await articleContent(page, fixtureUrl, "/target");
   const nearMatch = await articleContent(page, fixtureUrl, "/near-match");
+  const metadataOnly = await articleContent(page, fixtureUrl, "/metadata-only");
   await page.goto(baseUrl);
-  await saveClip(page, target.title, `${fixtureUrl}/target`, target.content);
+  await saveClip(page, target.title, `${fixtureUrl}/target`, target.content, 1);
   await saveClip(
     page,
     nearMatch.title,
     `${fixtureUrl}/near-match`,
     nearMatch.content,
+    2,
   );
+  await saveClip(
+    page,
+    metadataOnly.title,
+    `${fixtureUrl}/metadata-only`,
+    metadataOnly.content,
+    3,
+  );
+
+  await search(page, `“${METADATA_PHRASE}”`, 1);
+  assert.deepEqual(
+    await page.locator(".clip-match-sources").allTextContents(),
+    ["匹配来源：标题", "没有已保存的正文，无法定位原文。"],
+  );
+  await expectText(page, ".clip-match-action", "打开剪藏");
 
   await search(page, `“${TARGET_PHRASE}”`, 1);
   assert.equal(await page.locator("#clipList > .clip-card").count(), 1);

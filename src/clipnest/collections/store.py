@@ -372,13 +372,12 @@ class CollectionStore:
                 "(clips.title LIKE ? ESCAPE char(92) OR clips.url LIKE ? ESCAPE char(92) "
                 "OR clips.source_domain LIKE ? ESCAPE char(92) "
                 "OR clips.content LIKE ? ESCAPE char(92) OR clips.notes LIKE ? ESCAPE char(92) "
-                "OR clips.corrected_ocr_text LIKE ? ESCAPE char(92) "
-                "OR clips.raw_ocr_text LIKE ? ESCAPE char(92) OR EXISTS ("
+                "OR clips.corrected_ocr_text LIKE ? ESCAPE char(92) OR EXISTS ("
                 "SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id "
                 "AND ct.tag LIKE ? ESCAPE char(92))"
                 f"{snapshot_match})"
             )
-            parameters.extend([search_pattern] * 8)
+            parameters.extend([search_pattern] * 7)
             if snapshots_available:
                 parameters.append(search_pattern)
 
@@ -451,7 +450,6 @@ class CollectionStore:
             ("content", str(clip["content"])),
             ("notes", str(clip["notes"])),
             ("corrected_ocr_text", str(clip["corrected_ocr_text"])),
-            ("raw_ocr_text", str(clip["raw_ocr_text"])),
             ("tags", "\n".join(str(tag) for tag in clip["tags"])),
         )
         matches: list[tuple[str, str, int]] = []
