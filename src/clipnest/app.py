@@ -8,13 +8,13 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, unquote
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from clipnest.browser_capture.routes import router as browser_capture_router
-from clipnest.bookmark_export import export_bookmarks_html
+from clipnest.bookmark_export import export_bookmark_folders, export_bookmarks_html
 from clipnest.bookmark_import import parse_bookmark_entries
 from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
@@ -612,10 +612,18 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
 
     @app.get("/api/collections/{collection_id}/bookmarks.html")
     def export_collection_bookmarks(
-        collection_id: int, store: CollectionStore = Depends(get_store)
+        collection_id: int,
+        store: CollectionStore = Depends(get_store),
+        clip_ids: list[int] | None = Query(default=None),
     ) -> Response:
         collection = store.get_collection(collection_id)
         clips = collection["clips"]
+        if clip_ids is not None:
+            selected_ids = set(clip_ids)
+            collection_clip_ids = {int(clip["id"]) for clip in clips}
+            if not selected_ids.issubset(collection_clip_ids):
+                raise ValueError("所选剪藏不属于该收藏集")
+            clips = [clip for clip in clips if int(clip["id"]) in selected_ids]
         html, invalid_count = export_bookmarks_html(
             str(collection["name"]), clips
         )
@@ -634,6 +642,52 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                     "attachment; filename*=UTF-8''"
                     f"{quote(filename, safe='')}"
                 ),
+                "X-ClipNest-Invalid-URL-Count": str(invalid_count),
+            },
+        )
+
+    @app.get("/api/bookmarks.html")
+    def export_selected_bookmarks(
+        clip_ids: list[int] = Query(),
+        store: CollectionStore = Depends(get_store),
+    ) -> Response:
+        selected_ids = list(dict.fromkeys(clip_ids))
+        clips_by_id = {
+            int(clip["id"]): clip for clip in store.list_clips()
+        }
+        if any(clip_id not in clips_by_id for clip_id in selected_ids):
+            raise ValueError("所选剪藏不存在")
+
+        collection_names = {
+            int(collection["id"]): str(collection["name"])
+            for collection in store.list_collections()
+        }
+        folders: dict[str, list[dict[str, object]]] = {}
+        for clip_id in selected_ids:
+            clip = clips_by_id[clip_id]
+            collection_ids = clip.get("collection_ids", [])
+            folder_names = [
+                collection_names[int(collection_id)]
+                for collection_id in collection_ids
+                if int(collection_id) in collection_names
+            ]
+            if not folder_names:
+                folder_names = ["未分类"]
+            for folder_name in folder_names:
+                folders.setdefault(folder_name, []).append(clip)
+
+        html, invalid_count = export_bookmark_folders(list(folders.items()))
+        if invalid_count >= sum(len(clips) for clips in folders.values()):
+            raise HTTPException(
+                status_code=422,
+                detail="所选剪藏中没有可导出的有效网页链接",
+            )
+
+        return Response(
+            content=html,
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": "attachment; filename=bookmarks-selected.html",
                 "X-ClipNest-Invalid-URL-Count": str(invalid_count),
             },
         )
