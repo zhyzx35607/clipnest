@@ -507,7 +507,7 @@ const rightText = '主题：项目通知\n您好，林青：\n请在周五前完
   console.error(error);
   process.exitCode = 1;
 });
-""";
+"""
     run_browser_script(base_url, browser_script)
 
 

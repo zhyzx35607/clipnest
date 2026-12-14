@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from threading import RLock
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, unquote
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.bookmark_export import export_bookmarks_html
-from clipnest.bookmark_import import parse_bookmarks
+from clipnest.bookmark_import import parse_bookmark_entries
 from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
 from clipnest.epub_export.router import create_router as create_epub_router
@@ -109,13 +110,15 @@ class BundleExportInput(BaseModel):
 
 class BookmarkImportInput(BaseModel):
     html: str
-    folder_mode: Literal["collections", "tags"] = "collections"
+    folder_mode: Literal["collections", "tags"] = "tags"
+    duplicate_mode: Literal["skip", "update"] = "skip"
 
 
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
     app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
     static_dir = Path(__file__).parent / "static"
+    bookmark_import_lock = RLock()
 
     def get_store(request: Request) -> CollectionStore:
         store = getattr(request.app.state, "collection_store", None)
@@ -181,12 +184,25 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         payload: BookmarkImportInput,
         store: CollectionStore = Depends(get_store),
     ) -> dict:
-        bookmarks = parse_bookmarks(payload.html)
+        bookmarks = parse_bookmark_entries(payload.html)
         existing_urls = {str(clip["url"]) for clip in store.list_clips()}
         seen_urls: set[str] = set()
         preview_bookmarks = []
+        invalid_bookmarks = []
         duplicate_count = 0
         for bookmark in bookmarks:
+            if not bookmark.valid:
+                invalid_bookmarks.append(
+                    {
+                        "title": bookmark.title,
+                        "url": bookmark.url,
+                        "description": bookmark.description,
+                        "folders": list(bookmark.folder_path),
+                        "valid": False,
+                        "duplicate": False,
+                    }
+                )
+                continue
             duplicate = bookmark.url in existing_urls or bookmark.url in seen_urls
             seen_urls.add(bookmark.url)
             duplicate_count += int(duplicate)
@@ -194,16 +210,30 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                 {
                     "title": bookmark.title,
                     "url": bookmark.url,
+                    "description": bookmark.description,
                     "folders": list(bookmark.folder_path),
+                    "valid": True,
                     "duplicate": duplicate,
                 }
             )
+        valid_count = len(preview_bookmarks)
+        invalid_count = len(invalid_bookmarks)
+        importable_count = (
+            valid_count
+            if payload.duplicate_mode == "update"
+            else valid_count - duplicate_count
+        )
         return {
             "bookmarks": preview_bookmarks,
-            "count": len(preview_bookmarks),
-            "importable_count": len(preview_bookmarks) - duplicate_count,
+            "invalid_bookmarks": invalid_bookmarks,
+            "count": valid_count,
+            "valid_count": valid_count,
+            "invalid_count": invalid_count,
+            "total_count": valid_count + invalid_count,
+            "importable_count": importable_count,
             "duplicate_count": duplicate_count,
             "folder_mode": payload.folder_mode,
+            "duplicate_mode": payload.duplicate_mode,
         }
 
     @app.post("/api/bookmark-import/confirm")
@@ -211,49 +241,78 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         payload: BookmarkImportInput,
         store: CollectionStore = Depends(get_store),
     ) -> dict:
-        bookmarks = parse_bookmarks(payload.html)
-        existing_urls = {str(clip["url"]) for clip in store.list_clips()}
-        collection_by_name = {
-            str(collection["name"]).casefold(): collection
-            for collection in store.list_collections()
-        }
-        imported_clip_ids: list[int] = []
-        imported_collections: dict[int, dict[str, object]] = {}
-        skipped_count = 0
+        with bookmark_import_lock:
+            bookmarks = parse_bookmark_entries(payload.html)
+            existing_by_url: dict[str, dict[str, object]] = {}
+            for clip in store.list_clips():
+                existing_by_url.setdefault(str(clip["url"]), clip)
+            collection_by_name = {
+                str(collection["name"]).casefold(): collection
+                for collection in store.list_collections()
+            }
+            imported_clip_ids: list[int] = []
+            updated_clip_ids: list[int] = []
+            touched_collection_ids: set[int] = set()
+            skipped_count = 0
+            invalid_count = 0
 
-        for bookmark in bookmarks:
-            if bookmark.url in existing_urls:
-                skipped_count += 1
-                continue
+            for bookmark in bookmarks:
+                if not bookmark.valid:
+                    invalid_count += 1
+                    skipped_count += 1
+                    continue
 
-            folder_name = " / ".join(bookmark.folder_path)
-            collection_id = None
-            tags = [folder_name] if payload.folder_mode == "tags" and folder_name else []
-            if payload.folder_mode == "collections" and folder_name:
-                collection = collection_by_name.get(folder_name.casefold())
-                if collection is None:
-                    collection = store.create_collection(folder_name)
-                    collection_by_name[folder_name.casefold()] = collection
-                collection_id = int(collection["id"])
-                imported_collections[collection_id] = collection
+                existing_clip = existing_by_url.get(bookmark.url)
+                if existing_clip is not None and payload.duplicate_mode == "skip":
+                    skipped_count += 1
+                    continue
 
-            clip = store.create_clip(
-                url=bookmark.url,
-                title=bookmark.title,
-                tags=tags,
-                source_type="link",
-                collection_id=collection_id,
-            )
-            clip_id = int(clip["id"])
-            imported_clip_ids.append(clip_id)
-            existing_urls.add(bookmark.url)
+                folder_name = " / ".join(bookmark.folder_path)
+                collection_id = None
+                tags = [folder_name] if folder_name else []
+                if payload.folder_mode == "collections" and folder_name:
+                    collection = collection_by_name.get(folder_name.casefold())
+                    if collection is None:
+                        collection = store.create_collection(folder_name)
+                        collection_by_name[folder_name.casefold()] = collection
+                    collection_id = int(collection["id"])
+                    touched_collection_ids.add(collection_id)
 
-        return {
-            "imported_count": len(imported_clip_ids),
-            "skipped_count": skipped_count,
-            "clip_ids": imported_clip_ids,
-            "collections": list(imported_collections.values()),
-        }
+                if existing_clip is not None:
+                    clip = store.update_clip(
+                        int(existing_clip["id"]),
+                        title=bookmark.title,
+                        notes=bookmark.description,
+                        tags=tags,
+                        collection_id=collection_id,
+                    )
+                    updated_clip_ids.append(int(clip["id"]))
+                else:
+                    clip = store.create_clip(
+                        url=bookmark.url,
+                        title=bookmark.title,
+                        tags=tags,
+                        source_type="link",
+                        notes=bookmark.description,
+                        collection_id=collection_id,
+                    )
+                    imported_clip_ids.append(int(clip["id"]))
+                existing_by_url[bookmark.url] = clip
+
+            collections = [
+                collection
+                for collection in store.list_collections()
+                if int(collection["id"]) in touched_collection_ids
+            ]
+            return {
+                "imported_count": len(imported_clip_ids),
+                "updated_count": len(updated_clip_ids),
+                "skipped_count": skipped_count,
+                "invalid_count": invalid_count,
+                "clip_ids": imported_clip_ids,
+                "updated_clip_ids": updated_clip_ids,
+                "collections": collections,
+            }
 
     @app.exception_handler(ValueError)
     async def invalid_input_handler(_: Request, exc: ValueError) -> JSONResponse:
