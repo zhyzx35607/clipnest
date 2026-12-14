@@ -83,6 +83,17 @@
     .bulk-export-options label, .clip-select { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
     .bulk-export-options input, .clip-select input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
     .bulk-export-status { color: var(--muted); font-size: 13px; }
+    .selected-clip-review { display: grid; gap: 10px; }
+    .selected-review-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .selected-review-heading h2 { margin: 0; font-size: 16px; }
+    .selected-review-help { margin: 0; color: var(--muted); font-size: 13px; }
+    .selected-clip-order { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; margin: 0; padding-left: 30px; }
+    .selected-clip-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .selected-clip-summary { min-width: 0; }
+    .selected-clip-title { display: block; overflow-wrap: anywhere; font-weight: 650; }
+    .selected-clip-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .selected-clip-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .selected-clip-actions button { padding: 6px 9px; font-size: 12px; }
     .clip-select { align-self: start; padding-top: 3px; }
     .template-select { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
     .template-select input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
@@ -129,7 +140,15 @@
     .detail-content-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; }
     .detail-content-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
     .export-preview { margin: 16px 0 0; padding: 14px 17px; border: 1px solid var(--line); border-radius: 9px; background: #f8faf8; }
-    .export-preview li { padding: 3px 0; overflow-wrap: anywhere; }
+    .export-preview { display: grid; gap: 0; max-height: 55vh; overflow-y: auto; list-style: decimal; }
+    .export-preview-item { padding: 12px 0; overflow-wrap: anywhere; }
+    .export-preview-item + .export-preview-item { border-top: 1px solid var(--line); }
+    .export-preview-title { margin: 0; font-size: 15px; }
+    .export-preview-meta { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+    .export-preview-source { margin: 6px 0 0; font-size: 13px; }
+    .export-preview-source a { color: var(--green-dark); overflow-wrap: anywhere; }
+    .export-preview-content { margin: 8px 0 0; padding: 10px 12px; border-radius: 7px; background: #fff; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .export-preview-content-label { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
     .export-format { display: grid; gap: 7px; margin-top: 17px; color: var(--muted); font-size: 13px; }
     .export-format select { width: 100%; color: var(--ink); font-size: 15px; }
     .export-file-name { margin: 12px 0 0; overflow-wrap: anywhere; }
@@ -364,6 +383,14 @@
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
         </div>
+      </section>
+      <section class="section selected-clip-review" id="selectedClipReview" aria-labelledby="selectedClipReviewHeading" hidden>
+        <div class="selected-review-heading">
+          <h2 id="selectedClipReviewHeading">已选剪藏与导出顺序</h2>
+          <span class="result-count" id="selectedClipReviewCount"></span>
+        </div>
+        <p class="selected-review-help">此处列出全部已选剪藏；Markdown 将按此顺序导出，可用上移或下移调整。</p>
+        <ol class="selected-clip-order" id="selectedClipOrder"></ol>
       </section>
       <section class="section" id="collectionHighlightsSection" hidden aria-labelledby="collectionHighlightsHeading">
         <div class="results-heading" style="margin: 0 0 12px">
@@ -1403,11 +1430,57 @@
     }
 
     function selectedClips() {
-      return (state.allClips || []).filter(clip => state.selectedClipIds.has(clip.id));
+      const clipsById = new Map((state.allClips || []).map(clip => [clip.id, clip]));
+      return [...state.selectedClipIds].map(id => clipsById.get(id)).filter(Boolean);
+    }
+
+    function clipKindLabel(sourceType) {
+      return ({ image: "图片", text: "文字", web: "网页", link: "链接" })[sourceType] || "收藏";
+    }
+
+    function renderSelectedClipReview() {
+      const section = document.querySelector("#selectedClipReview");
+      const list = document.querySelector("#selectedClipOrder");
+      const clips = selectedClips();
+      section.hidden = clips.length === 0;
+      document.querySelector("#selectedClipReviewCount").textContent = `共 ${clips.length} 条`;
+      list.replaceChildren();
+      clips.forEach((clip, index) => {
+        const entry = document.createElement("li");
+        entry.className = "selected-clip-item";
+        const summary = document.createElement("div");
+        summary.className = "selected-clip-summary";
+        const title = document.createElement("span");
+        title.className = "selected-clip-title";
+        title.textContent = clip.title || clip.url || "未命名剪藏";
+        const meta = document.createElement("span");
+        meta.className = "selected-clip-meta";
+        meta.textContent = `${clipKindLabel(clip.source_type)} · ${clip.source_domain || (clip.url ? "有原始链接" : "未记录来源")}`;
+        summary.append(title, meta);
+
+        const actions = document.createElement("div");
+        actions.className = "selected-clip-actions";
+        const moveUp = button("上移", "quiet-button", "move-selected-clip", {
+          "aria-label": `将“${clip.title || clip.url || "未命名剪藏"}”上移`,
+          "data-id": clip.id,
+          "data-direction": "up"
+        });
+        moveUp.disabled = index === 0;
+        const moveDown = button("下移", "quiet-button", "move-selected-clip", {
+          "aria-label": `将“${clip.title || clip.url || "未命名剪藏"}”下移`,
+          "data-id": clip.id,
+          "data-direction": "down"
+        });
+        moveDown.disabled = index === clips.length - 1;
+        actions.append(moveUp, moveDown);
+        entry.append(summary, actions);
+        list.append(entry);
+      });
     }
 
     function updateBulkExportControls() {
       const selectedCount = state.selectedClipIds.size;
+      renderSelectedClipReview();
       document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
       document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
@@ -1418,6 +1491,18 @@
       selectAll.checked = visibleIds.length > 0 && visibleSelected === visibleIds.length;
       selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleIds.length;
       selectAll.disabled = visibleIds.length === 0;
+    }
+
+    function moveSelectedClip(id, direction) {
+      const orderedIds = [...state.selectedClipIds];
+      const currentIndex = orderedIds.indexOf(id);
+      const nextIndex = currentIndex + (direction === "up" ? -1 : 1);
+      if (currentIndex < 0 || nextIndex < 0 || nextIndex >= orderedIds.length) return;
+      [orderedIds[currentIndex], orderedIds[nextIndex]] = [orderedIds[nextIndex], orderedIds[currentIndex]];
+      state.selectedClipIds.clear();
+      for (const clipId of orderedIds) state.selectedClipIds.add(clipId);
+      updateBulkExportControls();
+      document.querySelector(`#selectedClipOrder button[data-id="${id}"][data-direction="${direction}"]`)?.focus();
     }
 
     function setVisibleClipsSelected(checked) {
@@ -1477,19 +1562,88 @@
       if (templatesOnly) {
         document.querySelector("#bundleExportCount").textContent = `共选择 ${preview.count} 个模板。`;
       } else {
-        document.querySelector("#bundleExportCount").textContent = `共选择 ${preview.count} 条剪藏。列表将按保存时间倒序导出。`;
+        document.querySelector("#bundleExportCount").textContent = `共选择 ${preview.count} 条剪藏。${preview.format === "markdown" ? "Markdown 将按已选清单顺序导出。" : "将按已选清单顺序导出。"}`;
       }
       const list = document.querySelector("#bundleExportItems");
       list.replaceChildren();
-      for (const item of preview.items.slice(0, 12)) {
+      const markdownPreview = preview.format === "markdown";
+      for (const item of preview.items) {
         const entry = document.createElement("li");
-        entry.textContent = item.title || "未命名收藏";
+        entry.className = "export-preview-item";
+        const title = document.createElement("h3");
+        title.className = "export-preview-title";
+        title.textContent = item.title || "未命名收藏";
+        entry.append(title);
+
+        const meta = document.createElement("p");
+        meta.className = "export-preview-meta";
+        meta.textContent = `${item.kind || "收藏"} · 来源：${item.source || "未记录来源"}`;
+        entry.append(meta);
+
+        if (markdownPreview && item.url) {
+          const source = document.createElement("p");
+          source.className = "export-preview-source";
+          source.append(document.createTextNode("原始链接："));
+          let sourceUrl = null;
+          try {
+            const parsedUrl = new URL(item.url);
+            if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") sourceUrl = parsedUrl;
+          } catch {}
+          if (sourceUrl) {
+            const link = document.createElement("a");
+            link.href = sourceUrl.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = sourceUrl.href;
+            source.append(link);
+          } else {
+            source.append(document.createTextNode(item.url));
+          }
+          entry.append(source);
+        }
+
+        if (!markdownPreview) {
+          list.append(entry);
+          continue;
+        }
+
+        const addPreviewContent = (label, value) => {
+          const contentLabel = document.createElement("p");
+          contentLabel.className = "export-preview-content-label";
+          contentLabel.textContent = label;
+          const content = document.createElement("div");
+          content.className = "export-preview-content";
+          content.textContent = value;
+          entry.append(contentLabel, content);
+        };
+        const savedContent = String(item.content || "").trim();
+        const savedNotes = String(item.notes || "").trim();
+        const imageText = String(item.image_text || "").trim();
+        if (savedContent) {
+          addPreviewContent("已保存正文", savedContent);
+        } else if (savedNotes) {
+          addPreviewContent(
+            "正文状态",
+            ["链接", "网页"].includes(item.kind)
+              ? "仅保存了备注和链接，未保存网页正文。"
+              : "仅保存了备注，未保存正文。"
+          );
+        } else if (item.kind === "链接") {
+          addPreviewContent("已保存内容", "仅保存了链接，未保存网页正文。");
+        } else if (item.kind === "网页") {
+          addPreviewContent("已保存内容", "未保存网页正文。");
+        } else if (item.kind === "图片" && !imageText) {
+          addPreviewContent("已保存内容", "没有已保存的图片文字。");
+        } else if (item.kind === "文字") {
+          addPreviewContent("已保存内容", "没有已保存的文字内容。");
+        } else if (!imageText) {
+          addPreviewContent("已保存内容", "没有已保存的可导出文字。");
+        }
+        if (savedNotes) addPreviewContent("备注", item.notes);
+        if (imageText) {
+          addPreviewContent(item.image_text_label, imageText);
+        }
         list.append(entry);
-      }
-      if (preview.items.length > 12) {
-        const remaining = document.createElement("li");
-        remaining.textContent = `其余 ${preview.items.length - 12} ${templatesOnly ? "个模板" : "条剪藏"}`;
-        list.append(remaining);
       }
       updateBundleExportFilename();
       bundleExportDialog.showModal();
@@ -2393,7 +2547,18 @@
         });
       } catch (error) { showError(error); }
     });
-    document.querySelector("#bundleExportFormat").addEventListener("change", updateBundleExportFilename);
+    document.querySelector("#selectedClipOrder").addEventListener("click", event => {
+      const control = event.target.closest('button[data-action="move-selected-clip"]');
+      if (!control) return;
+      moveSelectedClip(Number(control.dataset.id), control.dataset.direction);
+    });
+    document.querySelector("#bundleExportFormat").addEventListener("change", async () => {
+      updateBundleExportFilename();
+      if (!bundlePreviewPayload) return;
+      try {
+        await renderBundleExportPreview(bundlePreviewPayload);
+      } catch (error) { showError(error); }
+    });
     document.querySelector("#closeBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#cancelBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#downloadBundleExport").addEventListener("click", () => downloadBundleExport());

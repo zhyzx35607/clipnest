@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import PurePosixPath
 from typing import Sequence
+from urllib.parse import quote, urlsplit
 
 from clipnest.collections import CollectionStore
 from clipnest.snippet_templates import SnippetTemplateStore
@@ -45,22 +46,39 @@ class BundleExportService:
         suffix = {"markdown": ".md", "json": ".json", "zip": ".zip"}[
             normalized_format
         ]
+        preview_items = []
+        for item in items:
+            preview_item = {
+                "id": item["id"],
+                "kind": item["kind"],
+                "title": item["title"],
+                "tags": item["tags"],
+                "created_at": item["created_at"],
+                "source": item["source"],
+                "archive_filename": filenames.get(item["key"]),
+            }
+            if normalized_format == "markdown":
+                corrected_text = str(item["corrected_ocr_text"])
+                raw_text = str(item["raw_ocr_text"])
+                preview_item.update(
+                    {
+                        "url": item["url"],
+                        "content": item["content"],
+                        "notes": item["notes"],
+                        "image_text": corrected_text or raw_text,
+                        "image_text_label": (
+                            "图片文字（已修订）"
+                            if corrected_text
+                            else "图片文字（原始识别结果）"
+                        ),
+                    }
+                )
+            preview_items.append(preview_item)
         return {
             "count": len(items),
             "filename": f"收藏导出{suffix}",
             "format": normalized_format,
-            "items": [
-                {
-                    "id": item["id"],
-                    "kind": item["kind"],
-                    "title": item["title"],
-                    "tags": item["tags"],
-                    "created_at": item["created_at"],
-                    "source": item["source"],
-                    "archive_filename": filenames.get(item["key"]),
-                }
-                for item in items
-            ],
+            "items": preview_items,
         }
 
     def export(
@@ -197,31 +215,82 @@ class BundleExportService:
     def _markdown(items: list[dict[str, object]], filenames: dict[str, str]) -> str:
         sections = ["# 收藏内容导出", "", f"共 {len(items)} 条内容", ""]
         for number, item in enumerate(items, 1):
-            title = str(item["title"]).replace("\n", " ").strip() or "未命名收藏"
+            title = BundleExportService._markdown_text(str(item["title"]).strip()) or "未命名收藏"
+            url = str(item["url"])
+            source = str(item["source"])
+            source_text = (
+                BundleExportService._markdown_link(url)
+                if url
+                else BundleExportService._markdown_text(source)
+            )
             sections.extend(
                 [
                     f"## {number}. {title}",
                     "",
-                    f"- 类型：{item['kind']}",
-                    f"- 标签：{'、'.join(item['tags']) if item['tags'] else '无'}",
-                    f"- 创建时间：{item['created_at']}",
-                    f"- 来源：{item['source']}",
+                    f"- 类型：{BundleExportService._markdown_text(str(item['kind']))}",
+                    "- 标签："
+                    + (
+                        "、".join(
+                            BundleExportService._markdown_text(str(tag))
+                            for tag in item["tags"]
+                        )
+                        if item["tags"]
+                        else "无"
+                    ),
+                    f"- 创建时间：{BundleExportService._markdown_text(str(item['created_at']))}",
+                    f"- 来源：{source_text}",
                 ]
             )
-            if item["url"]:
-                sections.append(f"- 原始链接：{item['url']}")
             image_filename = filenames.get(item["key"])
             if image_filename:
                 sections.extend(["", f"原图文件：`{image_filename}`（完整原图请下载 ZIP 包）"])
             if item["content"]:
-                sections.extend(["", "### 正文", "", str(item["content"])])
+                sections.extend(["", "### 已保存正文", "", str(item["content"])])
+            else:
+                if item["notes"]:
+                    body_notice = (
+                        "未保存网页正文；仅保存了备注。"
+                        if item["kind"] in {"网页", "链接"}
+                        else "未保存正文；仅保存了备注。"
+                    )
+                elif item["kind"] == "链接":
+                    body_notice = "仅保存了链接，未保存网页正文。"
+                elif item["kind"] == "网页":
+                    body_notice = "未保存网页正文。"
+                else:
+                    body_notice = "未保存正文。"
+                sections.extend(["", "### 已保存内容", "", body_notice])
             if item["notes"]:
                 sections.extend(["", "### 备注", "", str(item["notes"])])
-            image_text = item["corrected_ocr_text"] or item["raw_ocr_text"]
+            corrected_text = str(item["corrected_ocr_text"])
+            raw_text = str(item["raw_ocr_text"])
+            image_text = corrected_text or raw_text
             if image_text:
-                sections.extend(["", "### 图片文字", "", str(image_text)])
+                image_text_label = (
+                    "图片文字（已修订）"
+                    if corrected_text
+                    else "图片文字（原始识别结果）"
+                )
+                sections.extend(["", f"### {image_text_label}", "", image_text])
             sections.append("")
         return "\n".join(sections).rstrip() + "\n"
+
+    @staticmethod
+    def _markdown_text(value: str) -> str:
+        normalized = value.replace("\r", " ").replace("\n", " ")
+        return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>])", r"\\\1", normalized)
+
+    @staticmethod
+    def _markdown_link(url: str) -> str:
+        label = BundleExportService._markdown_text(url)
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return label
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return label
+        destination = quote(url, safe=":/?#[]@!$&'()*+,;=%")
+        return f"[{label}](<{destination}>)"
 
     @staticmethod
     def _archive_filenames(items: list[dict[str, object]]) -> dict[str, str]:
