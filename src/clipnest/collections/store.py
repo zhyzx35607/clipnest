@@ -204,17 +204,20 @@ class CollectionStore:
     def update_clip(
         self,
         clip_id: int | str,
-        title: str,
-        tags: list[str] | tuple[str, ...] | None,
-        notes: str,
+        title: str | None = None,
+        tags: list[str] | tuple[str, ...] | None = None,
+        notes: str | None = None,
+        content: str | None = None,
         collection_id: int | str | None = None,
     ) -> dict[str, object]:
         normalized_id = self._normalize_id(clip_id)
-        if not isinstance(title, str) or not isinstance(notes, str):
-            raise ValueError("标题和备注必须是字符串")
-        normalized_tags = self._normalize_tags(tags)
-        normalized_title = title.strip()
-        normalized_notes = notes.strip()
+        if title is not None and not isinstance(title, str):
+            raise ValueError("标题必须是字符串")
+        if notes is not None and not isinstance(notes, str):
+            raise ValueError("备注必须是字符串")
+        if content is not None and not isinstance(content, str):
+            raise ValueError("剪藏内容必须是字符串")
+        normalized_tags = self._normalize_tags(tags) if tags is not None else None
         normalized_collection_id = (
             self._normalize_id(collection_id) if collection_id is not None else None
         )
@@ -223,15 +226,31 @@ class CollectionStore:
             if normalized_collection_id is not None:
                 self._require_collection(normalized_collection_id)
             now = self._now()
-            self._connection.execute(
-                "UPDATE clips SET title = ?, notes = ?, updated_at = ? WHERE id = ?",
-                (normalized_title, normalized_notes, now, normalized_id),
-            )
-            self._connection.execute("DELETE FROM clip_tags WHERE clip_id = ?", (normalized_id,))
-            self._connection.executemany(
-                "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)",
-                ((normalized_id, tag) for tag in normalized_tags),
-            )
+            updates: list[str] = []
+            values: list[object] = []
+            if title is not None:
+                updates.append("title = ?")
+                values.append(title.strip())
+            if notes is not None:
+                updates.append("notes = ?")
+                values.append(notes.strip())
+            if content is not None:
+                updates.append("content = ?")
+                values.append(content.strip())
+            if updates:
+                updates.append("updated_at = ?")
+                values.extend((now, normalized_id))
+                self._connection.execute(
+                    f"UPDATE clips SET {', '.join(updates)} WHERE id = ?", values
+                )
+            if normalized_tags is not None:
+                self._connection.execute(
+                    "DELETE FROM clip_tags WHERE clip_id = ?", (normalized_id,)
+                )
+                self._connection.executemany(
+                    "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)",
+                    ((normalized_id, tag) for tag in normalized_tags),
+                )
             if normalized_collection_id is not None:
                 cursor = self._connection.execute(
                     "INSERT OR IGNORE INTO clip_collections "
@@ -339,14 +358,28 @@ class CollectionStore:
             clauses.append("lower(source_domain) = lower(?)")
             parameters.append(self._normalize_source_filter(source))
 
-        if query is not None and query.strip():
-            search_pattern = f"%{query.strip()}%"
+        search_term, _ = self._search_term(query)
+        snapshots_available = False
+        if search_term:
+            with self._lock:
+                snapshots_available = self._connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                    "AND name = 'offline_snapshots'"
+                ).fetchone() is not None
+            search_pattern = f"%{self._escape_like(search_term)}%"
+            snapshot_match = " OR offline_snapshots.content LIKE ? ESCAPE char(92)" if snapshots_available else ""
             clauses.append(
-                "(title LIKE ? OR url LIKE ? OR content LIKE ? OR notes LIKE ? "
-                "OR corrected_ocr_text LIKE ? OR EXISTS ("
-                "SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id AND ct.tag LIKE ?))"
+                "(clips.title LIKE ? ESCAPE char(92) OR clips.url LIKE ? ESCAPE char(92) "
+                "OR clips.source_domain LIKE ? ESCAPE char(92) "
+                "OR clips.content LIKE ? ESCAPE char(92) OR clips.notes LIKE ? ESCAPE char(92) "
+                "OR clips.corrected_ocr_text LIKE ? ESCAPE char(92) OR EXISTS ("
+                "SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id "
+                "AND ct.tag LIKE ? ESCAPE char(92))"
+                f"{snapshot_match})"
             )
-            parameters.extend([search_pattern] * 6)
+            parameters.extend([search_pattern] * 7)
+            if snapshots_available:
+                parameters.append(search_pattern)
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         if collection_id is not None:
@@ -357,12 +390,97 @@ class CollectionStore:
             parameters.append(collection_id)
         else:
             order_clause = "ORDER BY created_at DESC, id DESC"
+        snapshot_join = (
+            "LEFT JOIN offline_snapshots ON offline_snapshots.clip_id = clips.id"
+            if snapshots_available
+            else ""
+        )
+        selected_columns = "clips.*"
+        if snapshots_available:
+            selected_columns += ", offline_snapshots.content AS search_snapshot_content"
         with self._lock:
             rows = self._connection.execute(
-                f"SELECT clips.* FROM clips {where_clause} {order_clause}",
+                f"SELECT {selected_columns} FROM clips {snapshot_join} "
+                f"{where_clause} {order_clause}",
                 parameters,
             ).fetchall()
-            return [self._clip_dict(row) for row in rows]
+            clips = [self._clip_dict(row) for row in rows]
+            if search_term:
+                for clip, row in zip(clips, rows, strict=True):
+                    self._add_match_details(clip, row, search_term)
+            return clips
+
+    @staticmethod
+    def _search_term(query: str | None) -> tuple[str | None, bool]:
+        if not isinstance(query, str) or not query.strip():
+            return None, False
+        term = query.strip()
+        quote_pairs = {'"': '"', "“": "”"}
+        closing_quote = quote_pairs.get(term[:1])
+        if closing_quote and term.endswith(closing_quote) and len(term) >= 2:
+            return term[1:-1].strip() or None, True
+        return term, False
+
+    @staticmethod
+    def _escape_like(value: str) -> str:
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    @staticmethod
+    def _find_phrase(text: str, phrase: str) -> int:
+        return text.lower().find(phrase.lower())
+
+    @classmethod
+    def _excerpt(cls, text: str, phrase: str, offset: int) -> str:
+        start = max(0, offset - 72)
+        end = min(len(text), offset + len(phrase) + 72)
+        excerpt = text[start:end]
+        if start:
+            excerpt = "…" + excerpt
+        if end < len(text):
+            excerpt += "…"
+        return excerpt
+
+    def _add_match_details(
+        self, clip: dict[str, object], row: sqlite3.Row, phrase: str
+    ) -> None:
+        fields = (
+            ("title", str(clip["title"])),
+            ("url", str(clip["url"])),
+            ("source_domain", str(clip["source_domain"])),
+            ("content", str(clip["content"])),
+            ("notes", str(clip["notes"])),
+            ("corrected_ocr_text", str(clip["corrected_ocr_text"])),
+            ("tags", "\n".join(str(tag) for tag in clip["tags"])),
+        )
+        matches: list[tuple[str, str, int]] = []
+        for source, text in fields:
+            offset = self._find_phrase(text, phrase)
+            if offset >= 0:
+                matches.append((source, text, offset))
+
+        snapshot_text = (
+            str(row["search_snapshot_content"])
+            if "search_snapshot_content" in row.keys()
+            else ""
+        )
+        snapshot_offset = self._find_phrase(snapshot_text, phrase)
+        if snapshot_offset >= 0:
+            matches.append(("snapshot", snapshot_text, snapshot_offset))
+
+        sources = [source for source, _, _ in matches]
+        body_matches = [
+            match for match in matches if match[0] in {"content", "snapshot"}
+        ]
+        selected_match = body_matches[0] if body_matches else matches[0]
+        source, text, offset = selected_match
+        clip["match_sources"] = sources
+        clip["match_excerpt"] = self._excerpt(text, phrase, offset)
+        clip["match_phrase"] = phrase
+        clip["match_target"] = source if source in {"content", "snapshot"} else None
+        clip["match_offset"] = offset if source in {"content", "snapshot"} else None
+        clip["match_body_available"] = bool(
+            str(clip["content"]).strip() or snapshot_text.strip()
+        )
 
     def get_clip(self, clip_id: int | str) -> dict[str, object]:
         normalized_id = self._normalize_id(clip_id)

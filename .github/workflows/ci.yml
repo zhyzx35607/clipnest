@@ -31,6 +31,8 @@ jobs:
       - run: PYTHONPATH=src python -m unittest tests/test_image_text.py
       - run: python scripts/image_text_e2e.py
       - run: PYTHONPATH=src python -m unittest tests/test_text_compare.py
+      - run: PYTHONPATH=src python -m unittest tests/test_quoted_search.py
+      - run: bash scripts/smoke_quoted_search.sh
       - run: PYTHONPATH=src python -m unittest tests/test_browser_capture.py
       - run: python scripts/browser_capture_e2e.py
       - run: python scripts/smoke.py

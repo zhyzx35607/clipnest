@@ -46,9 +46,10 @@ class ClipInput(BaseModel):
 
 
 class ClipUpdate(BaseModel):
-    title: str
-    tags: list[str] = Field(default_factory=list)
-    notes: str = ""
+    title: str | None = None
+    tags: list[str] | None = None
+    notes: str | None = None
+    content: str | None = None
     collection_id: int | None = None
 
 
@@ -600,6 +601,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             title=payload.title,
             tags=payload.tags,
             notes=payload.notes,
+            content=payload.content,
             collection_id=payload.collection_id,
         )
 
