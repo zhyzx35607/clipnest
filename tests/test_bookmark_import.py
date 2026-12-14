@@ -9,6 +9,11 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from clipnest.app import create_app
+from clipnest.bookmark_import import (
+    BookmarkRecord,
+    parse_bookmark_entries,
+    parse_bookmarks,
+)
 
 
 BOOKMARK_HTML = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -45,7 +50,184 @@ TAG_BOOKMARK_HTML = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 """
 
 
+class BookmarkImportParserTests(unittest.TestCase):
+    def test_parses_nested_folders_and_normalizes_bookmark_text(self) -> None:
+        source = b"\xef\xbb\xbf" + b"""<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><A HREF="https://root.example.test/" TITLE=" Root fallback "></A>
+  <DT><H3> Research &amp; Notes </H3>
+  <DL><p>
+    <DT><H3> 2026 </H3>
+    <DL><p>
+      <DT><A HREF="https://deep.example.test/"> Deep <B>bookmark</B> title </A>
+    </DL><p>
+  </DL><p>
+</DL><p>
+"""
+
+        self.assertEqual(
+            parse_bookmarks(source),
+            [
+                BookmarkRecord("Root fallback", "https://root.example.test/", ()),
+                BookmarkRecord(
+                    "Deep bookmark title",
+                    "https://deep.example.test/",
+                    ("Research & Notes", "2026"),
+                ),
+            ],
+        )
+
+    def test_ignores_unsafe_and_malformed_bookmark_urls(self) -> None:
+        source = """<DL><p>
+          <DT><A HREF="https://valid.example.test/path">Valid</A>
+          <DT><A HREF="javascript:alert(1)">Script</A>
+          <DT><A HREF="ftp://files.example.test/archive">FTP</A>
+          <DT><A HREF="https:///missing-host">Missing host</A>
+          <DT><A HREF="https://user:secret@example.test/">Credentials</A>
+          <DT><A HREF="https://[invalid">Malformed</A>
+        </DL><p>"""
+
+        self.assertEqual(
+            parse_bookmarks(source),
+            [
+                BookmarkRecord(
+                    "Valid", "https://valid.example.test/path", ()
+                )
+            ],
+        )
+
+    def test_retains_invalid_entries_for_preview_classification(self) -> None:
+        records = parse_bookmark_entries(
+            """<DL><p>
+              <DT><A HREF="javascript:alert(1)">Unsafe</A>
+              <DT><A>Missing URL</A>
+            </DL><p>"""
+        )
+
+        self.assertEqual(
+            [record.title for record in records], ["Unsafe", "Missing URL"]
+        )
+        self.assertEqual([record.valid for record in records], [False, False])
+
+
 class BookmarkImportTests(unittest.TestCase):
+    def test_preview_classifies_invalid_bookmarks_without_making_them_importable(
+        self,
+    ) -> None:
+        source = """<DL><p>
+          <DT><A HREF="https://valid.example.test/">Valid</A>
+          <DT><A HREF="javascript:alert(1)">Unsafe</A>
+          <DT><A HREF="https://[invalid">Malformed</A>
+        </DL><p>"""
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "clipnest.sqlite3")
+            try:
+                with TestClient(app) as client:
+                    response = client.post(
+                        "/api/bookmark-import/preview", json={"html": source}
+                    )
+
+                    self.assertEqual(response.status_code, 200, response.text)
+                    preview = response.json()
+                    self.assertEqual(preview["valid_count"], 1)
+                    self.assertEqual(preview["invalid_count"], 2)
+                    self.assertEqual(preview["total_count"], 3)
+                    self.assertEqual(preview["importable_count"], 1)
+                    self.assertEqual(preview["duplicate_count"], 0)
+                    self.assertEqual(
+                        [bookmark["title"] for bookmark in preview["bookmarks"]],
+                        ["Valid"],
+                    )
+                    self.assertEqual(
+                        [
+                            bookmark["title"]
+                            for bookmark in preview["invalid_bookmarks"]
+                        ],
+                        ["Unsafe", "Malformed"],
+                    )
+                    self.assertTrue(
+                        all(
+                            bookmark["valid"] is False
+                            for bookmark in preview["invalid_bookmarks"]
+                        )
+                    )
+            finally:
+                store = getattr(app.state, "collection_store", None)
+                if store is not None:
+                    store.close()
+
+    def test_update_mode_updates_existing_clip_and_folder_on_repeated_confirm(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "clipnest.sqlite3")
+            try:
+                with TestClient(app) as client:
+                    existing_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": "https://existing.example.test/guide",
+                            "title": "Old title",
+                            "tags": ["old tag"],
+                            "source_type": "link",
+                        },
+                    )
+                    self.assertEqual(existing_response.status_code, 201)
+                    existing_id = existing_response.json()["id"]
+                    payload = {
+                        "html": """<DL><p>
+                          <DT><H3>Imported Folder</H3><DL><p>
+                            <DT><A HREF="https://existing.example.test/guide">New title</A>
+                          </DL><p>
+                        </DL><p>""",
+                        "folder_mode": "collections",
+                        "duplicate_mode": "update",
+                    }
+
+                    preview_response = client.post(
+                        "/api/bookmark-import/preview", json=payload
+                    )
+                    self.assertEqual(
+                        preview_response.status_code, 200, preview_response.text
+                    )
+                    preview = preview_response.json()
+                    self.assertEqual(preview["duplicate_mode"], "update")
+                    self.assertEqual(preview["duplicate_count"], 1)
+                    self.assertEqual(preview["importable_count"], 1)
+                    self.assertTrue(preview["bookmarks"][0]["duplicate"])
+
+                    for _ in range(2):
+                        confirm_response = client.post(
+                            "/api/bookmark-import/confirm", json=payload
+                        )
+                        self.assertEqual(
+                            confirm_response.status_code,
+                            200,
+                            confirm_response.text,
+                        )
+                        confirmation = confirm_response.json()
+                        self.assertEqual(confirmation["imported_count"], 0)
+                        self.assertEqual(confirmation["updated_count"], 1)
+                        self.assertEqual(confirmation["skipped_count"], 0)
+
+                    clips = client.get("/api/clips").json()
+                    self.assertEqual(len(clips), 1)
+                    self.assertEqual(clips[0]["id"], existing_id)
+                    self.assertEqual(clips[0]["title"], "New title")
+                    collections = client.get("/api/collections").json()
+                    imported_collection = next(
+                        collection
+                        for collection in collections
+                        if collection["name"] == "Imported Folder"
+                    )
+                    self.assertIn(
+                        imported_collection["id"], clips[0]["collection_ids"]
+                    )
+            finally:
+                store = getattr(app.state, "collection_store", None)
+                if store is not None:
+                    store.close()
+
     def test_preview_deduplicates_and_confirm_preserves_folders_and_search(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(Path(directory) / "clipnest.sqlite3")
@@ -74,7 +256,9 @@ class BookmarkImportTests(unittest.TestCase):
                     )
                     preview = preview_response.json()
                     self.assertEqual(preview["count"], 4)
+                    self.assertEqual(preview["importable_count"], 2)
                     self.assertEqual(preview["duplicate_count"], 2)
+                    self.assertEqual(preview["folder_mode"], "collections")
                     records = {}
                     for record in preview["bookmarks"]:
                         records.setdefault(record["url"], []).append(record)
