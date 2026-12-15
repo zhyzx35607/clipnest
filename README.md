@@ -53,6 +53,8 @@ PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --db-path "$HOME/ClipNestDa
 
 如需改用环境变量指定数据库，可在启动前运行 `export CLIPNEST_DB_PATH=/path/to/clipnest.sqlite3`，再省略 `--db-path`。
 
+如果首次安装时自定义了 `TMPDIR`，新终端也需要设置相同的值，才能找到原来的虚拟环境。虚拟环境与收藏数据库相互独立；重建虚拟环境不会清空收藏，但重启时必须继续指定原来的数据库路径。
+
 ### 安装本地截图识别依赖
 
 截图文字识别使用本机的 Tesseract OCR，不会把图片发送到外部服务。Debian 或 Ubuntu 用户可运行以下命令安装程序、简体中文和英文语言包：
@@ -360,6 +362,8 @@ bash scripts/smoke_image_text_recovery.sh
 
 `smoke_restart_collection.py` 使用临时数据库，实际停止并重启服务，通过 HTTP 和浏览器核对收藏、搜索、域名筛选、重复分组及 HTML 导出。核验摘要输出到终端，截图和浏览器下载的书签文件保存在 `$TMPDIR` 下的临时目录。它需要 Python Playwright 和可用的 Chromium。`smoke_collection_ci_recovery.py` 和 `smoke_search_filter.py` 使用临时数据库，不依赖浏览器。批量导出烟测需要 Node.js、已通过 `npm ci` 安装的 Playwright 依赖，以及可用的 Chromium。截图 OCR 烟测还需要 `tesseract-ocr`、`chi_sim` 和 `eng` 语言数据、浏览器依赖及网络，以下载真实测试图片。完整命令与步骤见下文对应烟测章节。
 
+CI 也会运行 `smoke_restart_collection.py`，并将仅含合成示例收藏的截图保存为 `collection-restart-screenshot` 构件；不会上传 SQLite 数据库或个人导出文件。
+
 ### 本地重启恢复烟测
 
 运行以下命令可启动真实 ClipNest 服务，向临时 SQLite 数据库写入 3 条示例收藏，停止并重启服务，再检查收藏恢复、标签与正文关键词组合筛选及收藏集 HTML 书签导出：
@@ -418,10 +422,17 @@ export PIP_CACHE_DIR="$CLIPNEST_CI_DIR/pip-cache"
 export npm_config_cache="$CLIPNEST_CI_DIR/npm-cache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
+export PATH="$CLIPNEST_CI_DIR/venv/bin:$PATH"
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx2 pytest ruff
 npm ci --cache "$npm_config_cache"
 "$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pytest -q
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bulk_url_capture.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_filters.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_filter.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_archive_filter.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_markdown_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_restart_collection.py
 "$CLIPNEST_CI_DIR/venv/bin/ruff" check .
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_ci_recovery.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bookmark_html_import.py

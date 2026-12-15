@@ -74,6 +74,17 @@ jobs:
         run: python scripts/smoke_archive_filter.py
       - name: 验证收藏 Markdown 导出
         run: python scripts/smoke_markdown_export.py
+      - name: 验证重启后的收藏、搜索、重复分组与导出
+        run: python scripts/smoke_restart_collection.py
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - name: 保存合成收藏的重启验证截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: collection-restart-screenshot
+          path: ${{ runner.temp }}/clipnest-restart-collection-output-*/collection-after-restart.png
+          if-no-files-found: error
       - run: ruff check .
       - run: python scripts/smoke_collection_ci_recovery.py
       - run: python scripts/smoke_bookmark_html_import.py
