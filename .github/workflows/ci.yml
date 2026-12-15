@@ -68,6 +68,8 @@ jobs:
         run: python scripts/smoke_bulk_url_capture.py
       - name: 验证收藏搜索与筛选
         run: python scripts/smoke_search_filters.py
+      - name: 验证收藏搜索、筛选与 HTML 导出
+        run: python scripts/smoke_search_filter.py
       - name: 验证收藏归档与筛选
         run: python scripts/smoke_archive_filter.py
       - name: 验证收藏 Markdown 导出
