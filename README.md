@@ -24,30 +24,31 @@ ClipNest 是一款在本机运行的网页剪藏与整理工具。你可以保�
 
 ## 安装与运行
 
-需要 Python 3.11 或更高版本。以下命令在项目根目录的 macOS、Linux 或其他 POSIX shell 中运行。首次启动会在临时目录创建虚拟环境，安装项目依赖，并使用项目源码启动服务：
+需要 Python 3.11 或更高版本。以下命令在项目根目录的 macOS、Linux 或其他 POSIX shell 中运行。首次启动会在 `$TMPDIR` 中创建临时虚拟环境，在用户目录创建 ClipNest 数据目录，安装项目依赖，并使用项目源码启动服务：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
+mkdir -p "$TMPDIR" "$HOME/ClipNestData"
 python3 -m venv "$TMPDIR/venv"
 "$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
-export PYTHONPATH=src
-"$TMPDIR/venv/bin/python" -m clipnest --db-path ./clipnest.sqlite3
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --db-path "$HOME/ClipNestData/clipnest.sqlite3"
 ```
 
-然后打开 <http://127.0.0.1:8000> 使用网页界面。命令行默认监听 `127.0.0.1:8000`，也可通过 `--host` 和 `--port` 指定监听地址与端口。开发时如需代码变更后自动重启，可添加 `--reload`；运行 `"$TMPDIR/venv/bin/python" -m clipnest --help` 可查看全部选项。
+然后打开 <http://127.0.0.1:8000> 使用网页界面。命令行默认监听 `127.0.0.1:8000`，也可通过 `--host` 和 `--port` 指定监听地址与端口。开发时如需代码变更后自动重启，可添加 `--reload`；运行 `PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --help` 可查看全部选项。
 
 ### 数据目录与备份
 
-未指定数据库路径时，ClipNest 会在启动时的当前工作目录中使用 `clipnest.sqlite3`。上面的命令通过 `--db-path ./clipnest.sqlite3` 将数据库放在项目根目录。也可以使用 `--db-path /path/to/clipnest.sqlite3` 指定其他位置，或设置 `CLIPNEST_DB_PATH` 环境变量；命令行参数优先于环境变量。剪藏、截图原图及识别文字、网页正文快照和填空模板都保存在数据库中。备份或迁移时请保留该 SQLite 文件。
+未指定数据库路径时，ClipNest 会在启动时的当前工作目录中使用 `clipnest.sqlite3`。上面的命令将数据库放在仓库外的 `$HOME/ClipNestData/clipnest.sqlite3`。也可以使用 `--db-path /path/to/clipnest.sqlite3` 指定其他位置，或设置 `CLIPNEST_DB_PATH` 环境变量；命令行参数优先于环境变量。剪藏、截图原图及识别文字、网页正文快照和填空模板都保存在数据库中。备份或迁移时请保留该 SQLite 文件。
+
+个人数据库、浏览器书签 HTML、截图以及 Markdown、JSON、ZIP、EPUB 等导出文件可能包含个人内容，请保存在仓库外，不要提交到版本库。仓库的 `.gitignore` 会忽略 `*.sqlite3` 和 `*.db`，但不会忽略所有导出文件；提交前请检查 `git status`。`$TMPDIR/venv` 和临时缓存可能会被系统清理；若虚拟环境已被清理，请重新运行上面的安装命令，再使用原来的数据库路径启动。
 
 ### 停止与重启
 
-在运行服务的终端按 `Ctrl+C` 停止。之后在项目根目录再次运行相同的启动命令，并保持数据库路径不变，即可继续使用已有内容：
+在运行服务的终端按 `Ctrl+C` 停止。之后可在新的终端窗口回到项目根目录，再运行相同命令，并保持数据库路径不变，即可继续使用已有内容：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
-export PYTHONPATH=src
-"$TMPDIR/venv/bin/python" -m clipnest --db-path ./clipnest.sqlite3
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --db-path "$HOME/ClipNestData/clipnest.sqlite3"
 ```
 
 如需改用环境变量指定数据库，可在启动前运行 `export CLIPNEST_DB_PATH=/path/to/clipnest.sqlite3`，再省略 `--db-path`。
@@ -358,6 +359,21 @@ bash scripts/smoke_image_text_recovery.sh
 ```
 
 `smoke_restart_collection.py` 使用临时数据库，实际停止并重启服务，通过 HTTP 和浏览器核对收藏、搜索、域名筛选、重复分组及 HTML 导出。核验摘要输出到终端，截图和浏览器下载的书签文件保存在 `$TMPDIR` 下的临时目录。它需要 Python Playwright 和可用的 Chromium。`smoke_collection_ci_recovery.py` 和 `smoke_search_filter.py` 使用临时数据库，不依赖浏览器。批量导出烟测需要 Node.js、已通过 `npm ci` 安装的 Playwright 依赖，以及可用的 Chromium。截图 OCR 烟测还需要 `tesseract-ocr`、`chi_sim` 和 `eng` 语言数据、浏览器依赖及网络，以下载真实测试图片。完整命令与步骤见下文对应烟测章节。
+
+### 本地重启恢复烟测
+
+运行以下命令可启动真实 ClipNest 服务，向临时 SQLite 数据库写入 3 条示例收藏，停止并重启服务，再检查收藏恢复、标签与正文关键词组合筛选及收藏集 HTML 书签导出：
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+PYTHONPATH=src "$TMPDIR/venv/bin/python" scripts/smoke_collection_ci_recovery.py
+```
+
+烟测在 `$TMPDIR` 下创建并自动清理独立的临时数据库，不会读取或修改 `$HOME/ClipNestData/clipnest.sqlite3` 中的个人收藏。通过时会输出：
+
+```text
+PASS: temporary SQLite created and loaded 3 clips after restart; tag=recovery plus content keyword filtering returned 1 clip; /api/collections/{id}/bookmarks.html export contained all 3 records.
+```
 
 ### CI 根因与恢复结果
 

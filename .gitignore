@@ -5,6 +5,7 @@ __pycache__/
 node_modules/
 .playwright-browsers/
 .browser-check/
+.config/google-chrome-for-testing/Crash Reports/
 .ci-python/
 /.extension-debug-*/
 /.extension-inspect-profile*/
