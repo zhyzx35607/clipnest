@@ -24,25 +24,33 @@ ClipNest 是一款在本机运行的网页剪藏与整理工具。你可以保�
 
 ## 安装与运行
 
-需要 Python 3.11 或更高版本。以下命令在项目根目录的 macOS、Linux 或其他 POSIX shell 中运行。虚拟环境和 pip 缓存放在临时目录中：
+需要 Python 3.11 或更高版本。以下命令在项目根目录的 macOS、Linux 或其他 POSIX shell 中运行。首次启动会在临时目录创建虚拟环境，安装项目依赖，并使用项目源码启动服务：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
 python3 -m venv "$TMPDIR/venv"
-PIP_CACHE_DIR="$TMPDIR/pip-cache" "$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
+"$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
+export PYTHONPATH=src
+"$TMPDIR/venv/bin/python" -m clipnest --db-path ./clipnest.sqlite3
 ```
 
-依赖安装后，在项目根目录设置源码路径和虚拟环境，再运行启动命令：
+然后打开 <http://127.0.0.1:8000> 使用网页界面。命令行默认监听 `127.0.0.1:8000`，也可通过 `--host` 和 `--port` 指定监听地址与端口。开发时如需代码变更后自动重启，可添加 `--reload`；运行 `"$TMPDIR/venv/bin/python" -m clipnest --help` 可查看全部选项。
+
+### 数据目录与备份
+
+未指定数据库路径时，ClipNest 会在启动时的当前工作目录中使用 `clipnest.sqlite3`。上面的命令通过 `--db-path ./clipnest.sqlite3` 将数据库放在项目根目录。也可以使用 `--db-path /path/to/clipnest.sqlite3` 指定其他位置，或设置 `CLIPNEST_DB_PATH` 环境变量；命令行参数优先于环境变量。剪藏、截图原图及识别文字、网页正文快照和填空模板都保存在数据库中。备份或迁移时请保留该 SQLite 文件。
+
+### 停止与重启
+
+在运行服务的终端按 `Ctrl+C` 停止。之后在项目根目录再次运行相同的启动命令，并保持数据库路径不变，即可继续使用已有内容：
 
 ```sh
+export TMPDIR="${TMPDIR:-/tmp}"
 export PYTHONPATH=src
-export PATH="$TMPDIR/venv/bin:$PATH"
-python -m clipnest --db-path ./clipnest.sqlite3
+"$TMPDIR/venv/bin/python" -m clipnest --db-path ./clipnest.sqlite3
 ```
 
-然后打开 <http://127.0.0.1:8000> 使用网页界面。开发时如需代码变更后自动重启，可在启动命令末尾添加 `--reload`；查看命令行选项可添加 `--help`。数据库保存在启动目录的 `clipnest.sqlite3` 文件中；也可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
-
-停止服务可在终端按 `Ctrl+C`。之后再次启动时，在项目根目录重复运行上面的启动命令即可。
+如需改用环境变量指定数据库，可在启动前运行 `export CLIPNEST_DB_PATH=/path/to/clipnest.sqlite3`，再省略 `--db-path`。
 
 ### 安装本地截图识别依赖
 
@@ -334,6 +342,23 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 应用需要 Python 3.11 或更高版本。若要在 Ubuntu 中从全新环境复跑 CI，请使用工作流配置的 Python 3.12、Node.js 22，并安装 Tesseract、测试字体和虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx2、pytest 和 ruff。
 
+### 常用烟测
+
+在仓库根目录运行以下命令，可验证服务启动与重启持久化、搜索筛选和导出：
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+export PATH="$TMPDIR/venv/bin:$PATH"
+export PYTHONPATH=src
+python scripts/smoke_restart_collection.py
+python scripts/smoke_collection_ci_recovery.py
+python scripts/smoke_search_filter.py
+python scripts/smoke.py --bundle-export-only
+bash scripts/smoke_image_text_recovery.sh
+```
+
+`smoke_restart_collection.py` 使用临时数据库，实际停止并重启服务，通过 HTTP 和浏览器核对收藏、搜索、域名筛选、重复分组及 HTML 导出。核验摘要输出到终端，截图和浏览器下载的书签文件保存在 `$TMPDIR` 下的临时目录。它需要 Python Playwright 和可用的 Chromium。`smoke_collection_ci_recovery.py` 和 `smoke_search_filter.py` 使用临时数据库，不依赖浏览器。批量导出烟测需要 Node.js、已通过 `npm ci` 安装的 Playwright 依赖，以及可用的 Chromium。截图 OCR 烟测还需要 `tesseract-ocr`、`chi_sim` 和 `eng` 语言数据、浏览器依赖及网络，以下载真实测试图片。完整命令与步骤见下文对应烟测章节。
+
 ### CI 根因与恢复结果
 
 仓库采用 `src` 布局，测试通过 `import clipnest` 导入应用；根目录 `pytest.ini` 在提交 `1d587639213a68ffb5865be06eb2da9e230b306a` 加入 `pythonpath = src`。当前 CI 工作流从仓库根目录执行 `python -m pytest -q`，该配置已在当前基线中生效；本轮未改动收藏持久化或筛选业务代码。
@@ -428,7 +453,7 @@ PASS: temporary SQLite created and loaded 3 clips after restart; tag=recovery pl
 此烟测需要本机安装 Tesseract、`chi_sim` 和 `eng` 语言数据，以及上文所列的 Pillow、Node.js、Playwright 和 Chromium。Debian 或 Ubuntu 可按前文安装 Tesseract 与语言包。烟测会从网络下载真实图片（默认来自 Wikimedia Commons），并使用本机 Tesseract 识别；它不生成合成图片，也不模拟 OCR。网络受限或需更换样本时，可设置 `CLIPNEST_IMAGE_TEXT_SAMPLE_URL` 为另一张真实图片的网址。
 
 ```sh
-"$TMPDIR/venv/bin/python" scripts/smoke_image_text_recovery.sh
+bash scripts/smoke_image_text_recovery.sh
 ```
 
 脚本通过浏览器上传真实图片，验证原图保存、本机 OCR、保存修订文字后搜索与高亮，以及应用重启后数据库、原图和搜索结果仍可用。它不验证缺少 Tesseract/语言数据时的安装提示。运行记录、临时数据库、下载图片、日志和截图默认保存在 `$TMPDIR/clipnest-image-text-recovery/` 下的新建运行目录；可用 `CLIPNEST_IMAGE_TEXT_OUTPUT_DIR` 或 `--output-dir` 指定父目录，验证摘要为 `validation.json`。图片文字 smoke 需要网络和 OCR/browser 依赖，不能代替无网络的单元测试。
