@@ -421,6 +421,30 @@ class CollectionStore:
                     self._add_match_details(clip, row, search_term)
             return clips
 
+    def list_duplicate_groups(self) -> list[dict[str, object]]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM clips ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+            groups: dict[
+                tuple[str, str, str, str, bool], dict[str, object]
+            ] = {}
+            for row in rows:
+                normalized = self._duplicate_url_key(row["url"])
+                if normalized is None:
+                    continue
+                key, normalized_url = normalized
+                group = groups.setdefault(
+                    key,
+                    {"url": normalized_url, "count": 0, "clips": []},
+                )
+                clips = group["clips"]
+                if isinstance(clips, list):
+                    clips.append(self._clip_dict(row))
+                    group["count"] = len(clips)
+
+            return [group for group in groups.values() if group["count"] >= 2]
+
     def archive_clips(
         self, clip_ids: list[int], archived: bool
     ) -> dict[str, object]:
@@ -1224,6 +1248,56 @@ class CollectionStore:
         if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
             raise ValueError("请输入有效的 http 或 https 链接")
         return normalized_url, parsed.hostname.lower()
+
+    @staticmethod
+    def _duplicate_url_key(
+        url: str,
+    ) -> tuple[tuple[str, str, str, str, bool], str] | None:
+        candidate = url.strip() if isinstance(url, str) else ""
+        try:
+            parsed = urlsplit(candidate)
+            hostname = parsed.hostname
+        except ValueError:
+            return None
+        scheme = parsed.scheme.lower()
+        if scheme not in {"http", "https"} or not hostname:
+            return None
+
+        userinfo, separator, host_port = parsed.netloc.rpartition("@")
+        netloc_prefix = f"{userinfo}@" if separator else ""
+        if host_port.startswith("["):
+            host_end = host_port.find("]")
+            if host_end < 0:
+                return None
+            host = host_port[1:host_end]
+            port = host_port[host_end + 1 :]
+            if port and not port.startswith(":"):
+                return None
+            normalized_netloc = f"{netloc_prefix}[{host.lower()}]{port}"
+        else:
+            if host_port.count(":") > 1:
+                return None
+            host, port_separator, port = host_port.partition(":")
+            normalized_netloc = (
+                f"{netloc_prefix}{host.lower()}"
+                f"{port_separator}{port if port_separator else ''}"
+            )
+        if not host:
+            return None
+
+        fragment_free_url = candidate.split("#", 1)[0]
+        has_query_delimiter = "?" in fragment_free_url
+        key = (
+            scheme,
+            normalized_netloc,
+            parsed.path,
+            parsed.query,
+            has_query_delimiter,
+        )
+        display_url = f"{scheme}://{normalized_netloc}{parsed.path}"
+        if has_query_delimiter:
+            display_url += f"?{parsed.query}"
+        return key, display_url
 
     @staticmethod
     def _normalize_source_filter(source: str) -> str:

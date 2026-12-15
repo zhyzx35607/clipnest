@@ -380,6 +380,16 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             archived=archived,
         )
 
+    @app.get("/api/clips/duplicates")
+    def list_duplicate_clips(
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        groups = store.list_duplicate_groups()
+        return {
+            "groups": groups,
+            "duplicate_count": sum(group["count"] for group in groups),
+        }
+
     @app.post("/api/clips/archive")
     def archive_clips(
         payload: ArchiveClipsInput,
