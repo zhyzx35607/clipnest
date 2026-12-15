@@ -117,6 +117,20 @@
     .download-link { text-decoration: none; white-space: nowrap; }
     .result-count { color: var(--muted); font-size: 13px; }
     .clip-list { display: grid; gap: 11px; }
+    .duplicate-groups { display: grid; gap: 10px; padding: 16px; border: 1px solid #e5dcc0; border-radius: 12px; background: #fffdf6; }
+    .duplicate-groups-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 12px; }
+    .duplicate-groups-heading h3 { margin: 0; font-size: 15px; }
+    .duplicate-groups-help, .duplicate-group-filter-note { margin: 0; color: var(--muted); font-size: 12px; }
+    .duplicate-group-list { display: grid; gap: 9px; }
+    .duplicate-group { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: white; }
+    .duplicate-group-url { margin: 0; color: var(--green-dark); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+    .duplicate-group-url span { color: var(--muted); font-weight: 500; }
+    .duplicate-clip-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+    .duplicate-clip { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding-top: 8px; border-top: 1px solid #edf0eb; }
+    .duplicate-clip-title { margin: 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+    .duplicate-clip-meta, .duplicate-clip-note { margin: 3px 0 0; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .duplicate-clip .quiet-button { white-space: nowrap; }
+    .duplicate-load-error { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 13px; }
     .clip-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 18px 19px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
     .clip-title { border: 0; padding: 0; background: transparent; color: var(--ink); text-align: left; font-size: 16px; font-weight: 700; line-height: 1.45; }
     .clip-title:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
@@ -737,7 +751,7 @@
   <script>
     const state = {
       collections: [], selectedCollection: null, tag: "", source: "", query: "", archivedFilter: "all",
-      clips: [], inboxClips: [], inboxCount: 0, templates: [],
+      clips: [], duplicateGroups: [], duplicateCount: 0, duplicateLoadError: "", inboxClips: [], inboxCount: 0, templates: [],
       selectedClipIds: new Set(),
       selectedTemplateIds: new Set(),
       activeClipId: null,
@@ -2169,11 +2183,102 @@
       target.append(match);
     }
 
+    function renderDuplicateGroups() {
+      if (state.duplicateLoadError) {
+        const warning = document.createElement("p");
+        warning.className = "duplicate-load-error";
+        warning.setAttribute("role", "status");
+        warning.textContent = "重复链接检查暂不可用；剪藏列表仍可正常使用。";
+        clipList.append(warning);
+        return;
+      }
+
+      const visibleClipIds = new Set(state.clips.map(clip => String(clip.id)));
+      const groups = state.duplicateGroups.map(group => ({
+        ...group,
+        visibleClips: group.clips.filter(clip => visibleClipIds.has(String(clip.id)))
+      })).filter(group => group.visibleClips.length > 0);
+      if (!groups.length) return;
+
+      const section = document.createElement("section");
+      section.className = "duplicate-groups";
+      section.setAttribute("aria-labelledby", "duplicateGroupsHeading");
+      const heading = document.createElement("div");
+      heading.className = "duplicate-groups-heading";
+      const title = document.createElement("h3");
+      title.id = "duplicateGroupsHeading";
+      title.textContent = `重复链接（当前结果 ${groups.length} 组）`;
+      const help = document.createElement("p");
+      help.className = "duplicate-groups-help";
+      help.textContent = `全部收藏中有 ${state.duplicateCount} 条属于重复链接。核对期间所有收藏都会保留；系统不会自动删除或合并，请自行确认。`;
+      heading.append(title, help);
+      section.append(heading);
+
+      const groupList = document.createElement("div");
+      groupList.className = "duplicate-group-list";
+      for (const group of groups) {
+        const groupCard = document.createElement("article");
+        groupCard.className = "duplicate-group";
+        const groupCount = Number.isInteger(group.count) && group.count > 0 ? group.count : group.clips.length;
+        const urlLine = document.createElement("p");
+        urlLine.className = "duplicate-group-url";
+        urlLine.append(document.createTextNode(String(group.url || "（无网址）")));
+        const groupCountLabel = document.createElement("span");
+        groupCountLabel.textContent = ` · ${groupCount} 条收藏`;
+        urlLine.append(groupCountLabel);
+        groupCard.append(urlLine);
+        if (group.visibleClips.length < group.clips.length) {
+          const filterNote = document.createElement("p");
+          filterNote.className = "duplicate-group-filter-note";
+          filterNote.textContent = `当前筛选显示 ${group.visibleClips.length} / ${group.clips.length} 条；其他收藏仍保留。`;
+          groupCard.append(filterNote);
+        }
+
+        const clipEntries = document.createElement("ul");
+        clipEntries.className = "duplicate-clip-list";
+        for (const clip of group.visibleClips) {
+          const entry = document.createElement("li");
+          entry.className = "duplicate-clip";
+          const summary = document.createElement("div");
+          const clipTitle = document.createElement("p");
+          clipTitle.className = "duplicate-clip-title";
+          clipTitle.textContent = clip.title || clip.url || "未命名剪藏";
+          summary.append(clipTitle);
+          const metadata = [];
+          if (clip.created_at) metadata.push(`保存于 ${clipDate(clip.created_at)}`);
+          if (Array.isArray(clip.tags) && clip.tags.length) metadata.push(`标签：${clip.tags.join("、")}`);
+          if (metadata.length) {
+            const meta = document.createElement("p");
+            meta.className = "duplicate-clip-meta";
+            meta.textContent = metadata.join(" · ");
+            summary.append(meta);
+          }
+          const note = String(clip.notes || "").trim();
+          const content = String(clip.content || "").trim();
+          if (note || content) {
+            const noteSummary = document.createElement("p");
+            noteSummary.className = "duplicate-clip-note";
+            const noteText = note || content;
+            noteSummary.textContent = `${note ? "备注" : "摘要"}：${noteText.length > 220 ? `${noteText.slice(0, 220)}…` : noteText}`;
+            summary.append(noteSummary);
+          }
+          const openButton = button("查看详情", "quiet-button", "open-duplicate-clip", { "data-id": clip.id });
+          entry.append(summary, openButton);
+          clipEntries.append(entry);
+        }
+        groupCard.append(clipEntries);
+        groupList.append(groupCard);
+      }
+      section.append(groupList);
+      clipList.append(section);
+    }
+
     function renderClips() {
       clipList.replaceChildren();
       const archivedLabels = { all: "全部剪藏", unarchived: "未归档", archived: "已归档" };
       document.querySelector("#resultCount").textContent = `找到 ${state.clips.length} 条剪藏`;
       document.querySelector("#archiveFilterStatus").textContent = `当前显示：${archivedLabels[state.archivedFilter] || archivedLabels.all}`;
+      renderDuplicateGroups();
       if (!state.clips.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
@@ -2289,6 +2394,9 @@
       const requestId = ++refreshRequestId;
       clearError();
       state.clips = [];
+      state.duplicateGroups = [];
+      state.duplicateCount = 0;
+      state.duplicateLoadError = "";
       updateBulkExportControls();
       document.querySelector("#resultCount").textContent = "正在载入剪藏…";
       clipList.setAttribute("aria-busy", "true");
@@ -2300,6 +2408,9 @@
         if (state.source) params.set("source", state.source);
         if (state.query) params.set("q", state.query);
         if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
+        const duplicateGroupsPromise = request("/api/clips/duplicates")
+          .then(data => ({ data }))
+          .catch(error => ({ error }));
         const [collections, allClips, clips, inbox] = await Promise.all([
           request("/api/collections"),
           request("/api/clips?archived=all"),
@@ -2322,6 +2433,19 @@
         renderCaptureFields();
         renderFacets();
         renderClips();
+        void duplicateGroupsPromise.then(result => {
+          if (requestId !== refreshRequestId) return;
+          if (result.error || !Array.isArray(result.data?.groups)) {
+            state.duplicateLoadError = "failed";
+          } else {
+            state.duplicateGroups = result.data.groups.filter(group => group && Array.isArray(group.clips));
+            const duplicateCount = Number(result.data.duplicate_count);
+            state.duplicateCount = Number.isFinite(duplicateCount) && duplicateCount >= 0
+              ? duplicateCount
+              : state.duplicateGroups.reduce((total, group) => total + group.clips.length, 0);
+          }
+          renderClips();
+        });
         clipList.setAttribute("aria-busy", "false");
         renderReview();
         await loadCollectionHighlights();
@@ -2993,7 +3117,7 @@
               await refresh();
             }
           }
-        } else if (control.dataset.action === "open-clip") {
+        } else if (control.dataset.action === "open-clip" || control.dataset.action === "open-duplicate-clip") {
           await openClip(id);
         } else if (control.dataset.action === "open-match") {
           const matchOffset = control.dataset.matchOffset;
