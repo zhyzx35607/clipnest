@@ -124,6 +124,27 @@ class QuotedSearchTests(unittest.TestCase):
         self.assertNotIn(wildcard_decoy["id"], [item["id"] for item in results])
         self.assertEqual(results[0]["match_phrase"], "A_B%C")
 
+    def test_match_offset_uses_original_text_with_unicode_case_expansion(self) -> None:
+        body_text = "😀 İ before TARGET phrase appears here."
+        with _client() as client:
+            response = client.post(
+                "/api/clips",
+                json={
+                    "title": "Unicode offset",
+                    "content": body_text,
+                    "source_type": "text",
+                },
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+
+            results = client.get(
+                "/api/clips", params={"q": '“target phrase”'}
+            ).json()
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["match_target"], "content")
+        self.assertEqual(results[0]["match_offset"], body_text.index("TARGET phrase"))
+
     def test_search_includes_saved_offline_snapshot_body(self) -> None:
         snapshot_text = "Saved for later with offline archive phrase inside."
         with _client() as client:

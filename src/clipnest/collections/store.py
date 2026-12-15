@@ -507,7 +507,21 @@ class CollectionStore:
 
     @staticmethod
     def _find_phrase(text: str, phrase: str) -> int:
-        return text.lower().find(phrase.lower())
+        lowered_phrase = phrase.lower()
+        if not lowered_phrase:
+            return 0
+
+        lowered_parts: list[str] = []
+        original_offsets: list[int] = []
+        for offset, character in enumerate(text):
+            lowered_character = character.lower()
+            lowered_parts.append(lowered_character)
+            original_offsets.extend([offset] * len(lowered_character))
+
+        lowered_offset = "".join(lowered_parts).find(lowered_phrase)
+        if lowered_offset < 0:
+            return -1
+        return original_offsets[lowered_offset]
 
     @classmethod
     def _excerpt(cls, text: str, phrase: str, offset: int) -> str:
