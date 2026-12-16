@@ -12,8 +12,38 @@ const status = document.querySelector("#status");
 const saveButton = document.querySelector("#saveClip");
 const savedResult = document.querySelector("#savedResult");
 const openClipLink = document.querySelector("#openClip");
+const similarWarning = document.createElement("section");
+similarWarning.hidden = true;
+similarWarning.setAttribute("aria-live", "polite");
+similarWarning.style.cssText = "margin: 10px 0; padding: 10px; border: 1px solid #d8b984; border-radius: 9px; background: #fff8e9; color: #654622; font-size: 12px;";
+const similarHeading = document.createElement("h2");
+similarHeading.textContent = "发现可能相似的剪藏";
+similarHeading.style.cssText = "margin: 0 0 5px; font-size: 13px;";
+const similarMessage = document.createElement("p");
+similarMessage.style.cssText = "margin: 0 0 8px; line-height: 1.5;";
+const similarList = document.createElement("ul");
+similarList.style.cssText = "display: grid; gap: 7px; margin: 0 0 10px; padding: 0; list-style: none;";
+const confirmSimilarButton = document.createElement("button");
+confirmSimilarButton.type = "button";
+confirmSimilarButton.textContent = "仍要保存新剪藏";
+confirmSimilarButton.style.cssText = "width: 100%; min-height: 34px; border: 0; border-radius: 7px; background: #8a5935; color: white; font-weight: 700; cursor: pointer;";
+similarWarning.append(similarHeading, similarMessage, similarList, confirmSimilarButton);
+saveButton.before(similarWarning);
 
 let activePage = null;
+let pendingConfirmedPayload = null;
+let saveBusy = false;
+
+class ApiError extends Error {
+  constructor(statusCode, detail) {
+    const message = typeof detail === "string"
+      ? detail
+      : detail?.message || "ClipNest 请求失败，请检查应用状态";
+    super(message);
+    this.status = statusCode;
+    this.detail = detail;
+  }
+}
 
 function setStatus(message) {
   status.textContent = message;
@@ -72,9 +102,70 @@ async function apiRequest(path, options = {}, allowPrompt = false) {
 
   const result = await response.json();
   if (!response.ok) {
-    throw new Error(result.detail || "ClipNest 请求失败，请检查应用状态");
+    throw new ApiError(response.status, result.detail);
   }
   return result;
+}
+
+function clipSource(clip) {
+  const labels = { web: "网页", link: "网页", text: "文字", image: "图片" };
+  const label = labels[clip.source_type] || (clip.url ? "网页" : "剪藏");
+  return clip.url ? `${label} · ${clip.url}` : label;
+}
+
+function clipExcerpt(clip) {
+  const excerpt = [clip.content, clip.notes]
+    .find((value) => typeof value === "string" && value.trim())
+    ?.trim();
+  if (!excerpt) return "没有可预览的正文或备注";
+  return excerpt.length > 240 ? `${excerpt.slice(0, 240)}…` : excerpt;
+}
+
+function clearSimilarWarning() {
+  pendingConfirmedPayload = null;
+  similarList.replaceChildren();
+  similarMessage.textContent = "";
+  similarWarning.hidden = true;
+}
+
+function invalidateSimilarWarning() {
+  if (similarWarning.hidden) return;
+  clearSimilarWarning();
+  setStatus("网页内容或保存选项已修改，请重新保存以检查相似剪藏。");
+}
+
+function renderSimilarWarning(detail, payload) {
+  pendingConfirmedPayload = payload;
+  similarMessage.textContent = detail.message || "请先核对已有剪藏，再确认是否继续保存。";
+  similarList.replaceChildren();
+
+  for (const clip of Array.isArray(detail.clips) ? detail.clips : []) {
+    const item = document.createElement("li");
+    item.style.cssText = "padding: 8px; border: 1px solid #e4d5bc; border-radius: 7px; background: #fffdf8; overflow-wrap: anywhere;";
+    const title = document.createElement("strong");
+    title.textContent = clip.title || "无标题剪藏";
+    title.style.cssText = "display: block; margin-bottom: 3px;";
+    const source = document.createElement("p");
+    source.textContent = `来源：${clipSource(clip)}`;
+    source.style.cssText = "margin: 0 0 4px; color: #765c3d; font-size: 11px;";
+    const excerpt = document.createElement("p");
+    excerpt.textContent = clipExcerpt(clip);
+    excerpt.style.cssText = "margin: 0 0 5px; line-height: 1.45; white-space: pre-wrap;";
+    item.append(title, source, excerpt);
+
+    if (clip.id !== undefined && clip.id !== null) {
+      const link = document.createElement("a");
+      link.href = `${serverOrigin().origin}/?clip=${encodeURIComponent(clip.id)}`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "在收藏库中查看";
+      link.style.cssText = "color: #24573a; font-weight: 700; text-underline-offset: 2px;";
+      item.append(link);
+    }
+    similarList.append(item);
+  }
+
+  similarWarning.hidden = false;
 }
 
 async function loadCollections(allowPrompt = false) {
@@ -166,37 +257,55 @@ async function readActivePage() {
   }
 }
 
-async function savePage() {
-  if (!activePage?.url) return;
-  saveButton.disabled = true;
-  saveButton.textContent = "正在保存";
-  savedResult.hidden = true;
-  setStatus("");
-
-  try {
-    const collectionId = collectionSelect.value;
-    const clip = await apiRequest("/api/clips", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+async function savePage(confirmed = false) {
+  if (!activePage?.url || saveBusy) return;
+  if (confirmed && !pendingConfirmedPayload) return;
+  if (!confirmed) clearSimilarWarning();
+  const payload = confirmed
+    ? { ...pendingConfirmedPayload, confirmed: true }
+    : {
         url: activePage.url,
         title: activePage.title,
         tags: selectedTags(),
         content: pageContent.value,
         source_type: "web",
         send_to_inbox: true,
-        collection_id: collectionId ? Number(collectionId) : null,
-      }),
+        collection_id: collectionSelect.value ? Number(collectionSelect.value) : null,
+      };
+  saveBusy = true;
+  const controls = [pageContent, tagsInput, collectionSelect, serverUrlInput, refreshButton];
+  const disabledStates = controls.map((control) => control.disabled);
+  controls.forEach((control) => { control.disabled = true; });
+  saveButton.disabled = true;
+  confirmSimilarButton.disabled = true;
+  saveButton.textContent = confirmed ? "正在确认并保存" : "正在保存";
+  savedResult.hidden = true;
+  setStatus("");
+
+  try {
+    const clip = await apiRequest("/api/clips", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     }, true);
-    await chrome.storage.local.set({ collectionId });
+    await chrome.storage.local.set({ collectionId: payload.collection_id ? String(payload.collection_id) : "" });
     const server = serverOrigin();
     openClipLink.href = `${server.origin}/?clip=${encodeURIComponent(clip.id)}`;
     savedResult.hidden = false;
-    setStatus(collectionId ? "已保存到收件箱并加入所选收藏集" : "已保存到收件箱");
+    clearSimilarWarning();
+    setStatus(payload.collection_id ? "已保存到收件箱并加入所选收藏集" : "已保存到收件箱");
   } catch (error) {
-    setStatus(error.message);
+    if (error.status === 409 && error.detail?.code === "similar_clips") {
+      renderSimilarWarning(error.detail, payload);
+      setStatus("");
+    } else {
+      setStatus(error.message);
+    }
   } finally {
-    saveButton.disabled = false;
+    saveBusy = false;
+    controls.forEach((control, index) => { control.disabled = disabledStates[index]; });
+    saveButton.disabled = !activePage?.url || !/^https?:\/\//i.test(activePage.url);
+    confirmSimilarButton.disabled = false;
     saveButton.textContent = "保存网页";
   }
 }
@@ -215,6 +324,11 @@ collectionSelect.addEventListener("change", () => {
   chrome.storage.local.set({ collectionId: collectionSelect.value });
 });
 saveButton.addEventListener("click", savePage);
+confirmSimilarButton.addEventListener("click", () => savePage(true));
+pageContent.addEventListener("input", invalidateSimilarWarning);
+tagsInput.addEventListener("input", invalidateSimilarWarning);
+collectionSelect.addEventListener("change", invalidateSimilarWarning);
+serverUrlInput.addEventListener("input", invalidateSimilarWarning);
 openClipLink.addEventListener("click", (event) => {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();

@@ -41,6 +41,22 @@
     .preview-title { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.45; overflow-wrap: anywhere; }
     .preview-source { margin: 4px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .preview-description { margin: 8px 0 0; color: #4f6057; font-size: 13px; line-height: 1.55; }
+    .similar-warning { margin-top: 22px; padding: 18px; border: 1px solid #ead4a8; border-radius: 12px; background: #fffaf0; }
+    .similar-warning h2 { margin: 0; color: #674b1e; font-size: 17px; }
+    .similar-message { margin: 7px 0 14px; color: #74613e; font-size: 13px; line-height: 1.55; }
+    .similar-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .similar-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 13px; border: 1px solid #eadfca; border-radius: 10px; background: #fff; }
+    .similar-copy { min-width: 0; }
+    .similar-title { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+    .similar-meta, .similar-excerpt { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+    .similar-excerpt { color: #4f6057; }
+    .similar-match { display: inline-block; margin-top: 7px; color: #80622b; font-size: 11px; }
+    .similar-open { flex: 0 0 auto; align-self: center; color: var(--green-dark); font-size: 12px; font-weight: 700; text-decoration: none; }
+    .similar-open:hover { text-decoration: underline; }
+    .similar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+    .similar-actions button { min-height: 42px; padding: 0 16px; }
+    .secondary-button { border: 1px solid #cbd6ce; background: #fff; color: #43534b; }
+    .secondary-button:hover { background: #f4f6f1; }
     .actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; }
     .status { min-height: 20px; margin: 0; color: var(--muted); font-size: 13px; }
     .status.error { color: #a43f35; }
@@ -53,6 +69,9 @@
       main { margin-top: 38px; }
       .actions { align-items: stretch; flex-direction: column-reverse; }
       button { width: 100%; }
+      .similar-item { flex-direction: column; }
+      .similar-open { align-self: flex-start; }
+      .similar-actions { flex-direction: column-reverse; }
     }
   </style>
 </head>
@@ -84,6 +103,15 @@
         <input id="notes" name="notes" maxlength="2000" placeholder="记下一句稍后整理时要看的内容">
       </div>
       <label class="snapshot-option"><input id="saveSnapshot" type="checkbox"> 保存时同时抓取网页正文快照</label>
+      <section class="similar-warning" id="similarWarning" aria-labelledby="similarWarningHeading" hidden>
+        <h2 id="similarWarningHeading">发现可能相似的已有剪藏</h2>
+        <p class="similar-message" id="similarMessage" aria-live="polite"></p>
+        <ul class="similar-list" id="similarList" aria-label="可能相似的已有剪藏"></ul>
+        <div class="similar-actions">
+          <button class="secondary-button" id="returnToEditButton" type="button">返回修改</button>
+          <button id="saveSimilarButton" type="button">仍然保存新剪藏</button>
+        </div>
+      </section>
       <div class="actions">
         <p class="status" id="status" role="status" aria-live="polite"></p>
         <button id="saveButton" type="submit">保存到待整理</button>
@@ -102,6 +130,11 @@
     const previewDescription = document.querySelector("#previewDescription");
     const status = document.querySelector("#status");
     const saveButton = document.querySelector("#saveButton");
+    const similarWarning = document.querySelector("#similarWarning");
+    const similarMessage = document.querySelector("#similarMessage");
+    const similarList = document.querySelector("#similarList");
+    const returnToEditButton = document.querySelector("#returnToEditButton");
+    const saveSimilarButton = document.querySelector("#saveSimilarButton");
     let titleWasEdited = false;
     let previewTimer;
     let previewRequest;
@@ -163,18 +196,83 @@
       }, 350);
     }
 
+    function renderSimilarClips(clips, message) {
+      similarList.replaceChildren();
+      similarMessage.textContent = message || "请核对以下已有剪藏，再决定是否继续保存。";
+      const sourceLabels = { web: "网页剪藏", text: "文字剪藏", image: "截图剪藏" };
+      const matchLabels = { content: "正文", title: "标题", url: "链接", notes: "备注" };
+      for (const clip of clips) {
+        const item = document.createElement("li");
+        item.className = "similar-item";
+        const copy = document.createElement("div");
+        copy.className = "similar-copy";
+        const clipTitle = document.createElement("h3");
+        clipTitle.className = "similar-title";
+        clipTitle.textContent = clip.title || clip.url || "未命名剪藏";
+        const source = document.createElement("p");
+        source.className = "similar-meta";
+        source.textContent = `来源：${clip.source_domain || clip.url || sourceLabels[clip.source_type] || "文字剪藏"}`;
+        const excerpt = document.createElement("p");
+        excerpt.className = "similar-excerpt";
+        const excerptText = String(clip.content || clip.notes || "暂无正文或备注摘要").trim();
+        excerpt.textContent = excerptText.length > 220 ? `${excerptText.slice(0, 220)}…` : excerptText;
+        copy.append(clipTitle, source, excerpt);
+        const matchedFields = Array.isArray(clip.match_sources)
+          ? clip.match_sources.map((field) => matchLabels[field]).filter(Boolean)
+          : [];
+        if (matchedFields.length) {
+          const match = document.createElement("span");
+          match.className = "similar-match";
+          match.textContent = `相似依据：${matchedFields.join("、")}`;
+          copy.append(match);
+        }
+        item.append(copy);
+        if (clip.id !== undefined && clip.id !== null) {
+          const openLink = document.createElement("a");
+          openLink.className = "similar-open";
+          openLink.href = `/inbox?clip=${encodeURIComponent(String(clip.id))}`;
+          openLink.textContent = "打开已有条目 →";
+          item.append(openLink);
+        }
+        similarList.append(item);
+      }
+      similarWarning.hidden = false;
+    }
+
+    function hideSimilarWarning() {
+      similarWarning.hidden = true;
+      similarList.replaceChildren();
+      similarMessage.textContent = "";
+    }
+
     entry.addEventListener("input", updatePreview);
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    form.addEventListener("input", () => {
+      if (!similarWarning.hidden) {
+        hideSimilarWarning();
+        status.classList.remove("error");
+        status.textContent = "内容已修改，请重新保存以检查相似剪藏。";
+      }
+    });
+    returnToEditButton.addEventListener("click", () => {
+      hideSimilarWarning();
       status.classList.remove("error");
-      status.textContent = "正在保存…";
+      status.textContent = "可以修改内容后重新保存。";
+      entry.focus();
+    });
+    saveSimilarButton.addEventListener("click", () => saveCapture(true));
+
+    async function saveCapture(confirmed = false) {
+      if (saveButton.disabled) return;
+      status.classList.remove("error");
+      status.textContent = confirmed ? "正在确认并保存新剪藏…" : "正在保存…";
       saveButton.disabled = true;
+      saveSimilarButton.disabled = true;
       const value = entry.value.trim();
       const url = captureUrl(value);
       const currentPreview = latestPreview && latestPreview.url === url ? latestPreview : null;
       const payload = url
-        ? { url, title: title.value.trim(), description: currentPreview?.description, notes: notes.value.trim(), save_snapshot: saveSnapshot.checked }
-        : { text: value, title: title.value.trim(), notes: notes.value.trim() };
+        ? { url, title: title.value.trim(), description: currentPreview?.description, notes: notes.value.trim(), save_snapshot: saveSnapshot.checked, confirmed }
+        : { text: value, title: title.value.trim(), notes: notes.value.trim(), confirmed };
       try {
         const response = await fetch("/api/quick-capture", {
           method: "POST",
@@ -182,7 +280,16 @@
           body: JSON.stringify(payload)
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || "保存失败，请重试");
+        if (!response.ok) {
+          const detail = result.detail;
+          if (response.status === 409 && detail?.code === "similar_clips") {
+            renderSimilarClips(Array.isArray(detail.clips) ? detail.clips : [], detail.message);
+            status.textContent = "";
+            return;
+          }
+          throw new Error(typeof detail === "string" ? detail : detail?.message || "保存失败，请重试");
+        }
+        hideSimilarWarning();
         if (saveSnapshot.checked && url) {
           if (result.snapshot) {
             status.textContent = `剪藏和正文快照已保存：“${result.snapshot.title}”（${result.snapshot.content.length} 字），正在打开待整理…`;
@@ -197,8 +304,15 @@
       } catch (error) {
         status.classList.add("error");
         status.textContent = error.message || "保存失败，请重试";
+      } finally {
         saveButton.disabled = false;
+        saveSimilarButton.disabled = false;
       }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveCapture(false);
     });
   </script>
 </body>

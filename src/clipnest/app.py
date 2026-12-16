@@ -18,6 +18,7 @@ from clipnest.bookmark_export import export_bookmark_folders, export_bookmarks_h
 from clipnest.bookmark_import import parse_bookmark_entries
 from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
+from clipnest.duplicate_warning import find_similar_clips
 from clipnest.epub_export.router import create_router as create_epub_router
 from clipnest.image_text import ImageTextError, recognize_image
 from clipnest.offline_snapshots import SnapshotStore
@@ -44,6 +45,7 @@ class ClipInput(BaseModel):
     send_to_inbox: bool = False
     notes: str = ""
     collection_id: int | None = None
+    confirmed: bool = False
 
 
 class BulkClipItem(BaseModel):
@@ -104,6 +106,7 @@ class SnippetTemplateClipInput(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
     title: str | None = None
     collection_id: int | None = None
+    confirmed: bool = False
 
 
 class ImageTextInput(BaseModel):
@@ -518,8 +521,26 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         text = fill_template(template["body"], payload.values)
         if not text.strip():
             raise ValueError("生成内容不能为空")
+        title = (payload.title or template["name"]).strip()
+        if not payload.confirmed:
+            candidate = {
+                "title": title,
+                "content": text,
+                "notes": "",
+                "url": "",
+            }
+            similar_clips = find_similar_clips(candidate, store.list_clips())
+            if similar_clips:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "similar_clips",
+                        "message": "发现可能相似的已有剪藏，请核对后确认是否继续保存。",
+                        "clips": similar_clips,
+                    },
+                )
         return store.create_clip(
-            title=(payload.title or template["name"]).strip(),
+            title=title,
             content=text,
             source_type="text",
             collection_id=payload.collection_id,
@@ -553,6 +574,23 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     def create_clip(
         payload: ClipInput, store: CollectionStore = Depends(get_store)
     ) -> dict:
+        if not payload.confirmed:
+            candidate = {
+                "url": payload.url or "",
+                "title": payload.title or "",
+                "content": payload.content or "",
+                "notes": payload.notes,
+            }
+            similar_clips = find_similar_clips(candidate, store.list_clips())
+            if similar_clips:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "similar_clips",
+                        "message": "发现可能相似的已有剪藏，请核对后确认是否继续保存。",
+                        "clips": similar_clips,
+                    },
+                )
         return store.create_clip(
             url=payload.url,
             title=payload.title,

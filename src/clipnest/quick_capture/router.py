@@ -9,11 +9,12 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request as URLRequest, urlopen
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from clipnest.collections import CollectionStore
+from clipnest.duplicate_warning import find_similar_clips
 from clipnest.offline_snapshots import SnapshotStore
 
 
@@ -28,6 +29,7 @@ class SaveInput(BaseModel):
     description: str | None = None
     notes: str = ""
     save_snapshot: bool = False
+    confirmed: bool = False
 
 
 class _TitleParser(HTMLParser):
@@ -156,6 +158,36 @@ def create_router(
                 if payload.description is not None
                 else str(metadata["description"])
             )
+            clip_data = {
+                "url": normalized_url,
+                "title": title,
+                "content": description,
+                "notes": notes,
+            }
+            source_type = "web"
+        else:
+            title = title or _text_title(text)
+            clip_data = {
+                "url": "",
+                "title": title,
+                "content": text,
+                "notes": notes,
+            }
+            source_type = "text"
+
+        if not payload.confirmed:
+            similar_clips = find_similar_clips(clip_data, store.list_clips())
+            if similar_clips:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "similar_clips",
+                        "message": "发现可能相似的已有剪藏，请核对后确认是否继续保存。",
+                        "clips": similar_clips,
+                    },
+                )
+
+        if url:
             clip = store.create_clip(
                 url=normalized_url,
                 title=title,
@@ -166,9 +198,9 @@ def create_router(
             )
         else:
             clip = store.create_clip(
-                title=title or _text_title(text),
+                title=title,
                 content=text,
-                source_type="text",
+                source_type=source_type,
                 send_to_inbox=True,
                 notes=notes,
             )

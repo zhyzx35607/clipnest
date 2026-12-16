@@ -68,6 +68,16 @@
     .save-grid .content-field { grid-column: span 3; }
     .save-option { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
     .save-option input { width: auto; }
+    .similar-clip-warning { margin-top: 14px; padding: 15px; border: 1px solid #e5dcc0; border-radius: 10px; background: #fffdf6; }
+    .similar-clip-warning h3 { margin: 0; font-size: 15px; }
+    .similar-clip-message { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+    .similar-clip-list { display: grid; gap: 8px; margin: 13px 0; padding: 0; list-style: none; }
+    .similar-clip-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .similar-clip-title { margin: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+    .similar-clip-meta, .similar-clip-summary { margin: 4px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .similar-clip-summary { color: var(--ink); }
+    .similar-clip-card .quiet-button { white-space: nowrap; }
+    .similar-clip-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .bulk-capture-section { padding: 0; overflow: hidden; }
     .bulk-capture-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 18px 20px; cursor: pointer; font-size: 15px; font-weight: 700; }
     .bulk-capture-summary::marker { color: var(--green); }
@@ -374,6 +384,15 @@
           <label class="save-option"><input id="saveSnapshotOnCreate" type="checkbox"> 保存时同时抓取网页正文快照</label>
           <button class="primary-button" type="submit">保存</button>
         </form>
+        <section class="similar-clip-warning" id="similarClipWarning" aria-labelledby="similarClipWarningHeading" hidden>
+          <h3 id="similarClipWarningHeading">发现可能重复的剪藏</h3>
+          <p class="similar-clip-message" id="similarClipMessage" aria-live="polite"></p>
+          <ul class="similar-clip-list" id="similarClipList" aria-label="可能重复的已有剪藏"></ul>
+          <div class="similar-clip-actions">
+            <button class="primary-button" id="saveSimilarClip" type="button">仍然保存新片段</button>
+            <button class="quiet-button" id="dismissSimilarClipWarning" type="button">返回修改</button>
+          </div>
+        </section>
       </section>
 
       <details class="section bulk-capture-section">
@@ -576,6 +595,15 @@
             <label class="capture-snapshot-option"><input id="saveSnapshotOnCapture" type="checkbox"> 保存时同时抓取网页正文快照</label>
             <div><button class="primary-button" type="submit">保存剪藏</button></div>
           </form>
+          <section class="similar-clip-warning" id="quickSimilarClipWarning" aria-labelledby="quickSimilarClipWarningHeading" hidden>
+            <h3 id="quickSimilarClipWarningHeading">发现可能重复的剪藏</h3>
+            <p class="similar-clip-message" id="quickSimilarClipMessage" aria-live="polite"></p>
+            <ul class="similar-clip-list" id="quickSimilarClipList" aria-label="可能重复的已有剪藏"></ul>
+            <div class="similar-clip-actions">
+              <button class="primary-button" id="saveQuickSimilarClip" type="button">仍然保存新片段</button>
+              <button class="quiet-button" id="dismissQuickSimilarClipWarning" type="button">返回修改</button>
+            </div>
+          </section>
         </section>
       </section>
 
@@ -796,11 +824,19 @@
       });
       if (!response.ok) {
         let message = `请求失败（${response.status}）`;
+        let body = null;
         try {
-          const body = await response.json();
-          if (body.detail) message = typeof body.detail === "string" ? body.detail : message;
+          body = await response.json();
+          if (body.detail) {
+            message = typeof body.detail === "string"
+              ? body.detail
+              : (typeof body.detail.message === "string" ? body.detail.message : message);
+          }
         } catch {}
-        throw new Error(message);
+        const error = new Error(message);
+        error.status = response.status;
+        error.detail = body?.detail;
+        throw error;
       }
       if (response.status === 204) return null;
       return response.json();
@@ -2605,13 +2641,80 @@
       }
     });
 
-    document.querySelector("#clipForm").addEventListener("submit", async event => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const values = new FormData(form);
+    const clipForm = document.querySelector("#clipForm");
+    const similarClipWarning = document.querySelector("#similarClipWarning");
+    const similarClipList = document.querySelector("#similarClipList");
+    const similarClipSaveButton = document.querySelector("#saveSimilarClip");
+    let clipSaveBusy = false;
+
+    function hideSimilarClipWarning() {
+      similarClipWarning.hidden = true;
+      similarClipList.replaceChildren();
+      document.querySelector("#similarClipMessage").textContent = "";
+    }
+
+    function renderSimilarClipEntries(list, messageElement, clips, message) {
+      list.replaceChildren();
+      for (const clip of clips) {
+        const entry = document.createElement("li");
+        const card = document.createElement("article");
+        card.className = "similar-clip-card";
+        const summary = document.createElement("div");
+        const title = document.createElement("h4");
+        title.className = "similar-clip-title";
+        title.textContent = clip.title || clip.url || "未命名剪藏";
+        const source = document.createElement("p");
+        source.className = "similar-clip-meta";
+        source.textContent = `来源：${clip.source_domain || clip.url || clipKindLabel(clip.source_type)}`;
+        const content = String(clip.content || "").trim();
+        const notes = String(clip.notes || "").trim();
+        const excerpt = content || notes;
+        const body = document.createElement("p");
+        body.className = "similar-clip-summary";
+        const excerptLabel = content ? "正文摘要" : (notes ? "备注摘要" : "正文摘要");
+        const excerptText = excerpt || "暂无正文摘要";
+        body.textContent = `${excerptLabel}：${excerptText.length > 240 ? `${excerptText.slice(0, 240)}…` : excerptText}`;
+        summary.append(title, source, body);
+        const openButton = document.createElement("button");
+        openButton.className = "quiet-button";
+        openButton.type = "button";
+        openButton.textContent = "查看已有片段";
+        openButton.disabled = clip.id === undefined || clip.id === null;
+        openButton.addEventListener("click", async () => {
+          if (openButton.disabled) return;
+          try {
+            await openClip(clip.id);
+          } catch (error) {
+            showError(error);
+          }
+        });
+        entry.append(card);
+        card.append(summary, openButton);
+        list.append(entry);
+      }
+      messageElement.textContent = message || "先查看已有剪藏，再决定是否继续保存。";
+    }
+
+    function renderSimilarClipWarning(clips, message) {
+      renderSimilarClipEntries(similarClipList, document.querySelector("#similarClipMessage"), clips, message);
+      similarClipWarning.hidden = false;
+    }
+
+    async function saveClip(allowSimilar = false) {
+      if (clipSaveBusy) return;
+      const values = new FormData(clipForm);
       const url = String(values.get("url") || "").trim();
       const content = String(values.get("content") || "").trim();
       const saveSnapshot = document.querySelector("#saveSnapshotOnCreate").checked;
+      const saveButton = clipForm.querySelector('button[type="submit"]');
+      const controls = [...clipForm.elements];
+      const disabledStates = controls.map(control => control.disabled);
+      clipSaveBusy = true;
+      controls.forEach(control => { control.disabled = true; });
+      similarClipSaveButton.disabled = true;
+      saveButton.textContent = allowSimilar ? "正在确认并保存…" : "正在保存…";
+      clearError();
+      if (!allowSimilar) hideSimilarClipWarning();
       try {
         const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
           url: url || null,
@@ -2619,7 +2722,8 @@
           source_type: url ? "web" : "text",
           title: String(values.get("title") || "").trim() || null,
           tags: parseTags(values.get("tags")),
-          send_to_inbox: document.querySelector("#sendToInbox").checked
+          send_to_inbox: document.querySelector("#sendToInbox").checked,
+          ...(allowSimilar ? { confirmed: true } : {})
         }) });
         if (state.selectedCollection !== null) {
           await request(`/api/collections/${state.selectedCollection}/clips/${clip.id}`, { method: "PUT" });
@@ -2634,11 +2738,33 @@
         } else if (saveSnapshot) {
           snapshotMessage = " 剪藏已保存；只有网页链接可以抓取正文快照。";
         }
-        form.reset();
+        hideSimilarClipWarning();
+        clipForm.reset();
         await refresh();
         showSuccess(`剪藏已保存。${snapshotMessage}`);
-      } catch (error) { showError(error); }
+      } catch (error) {
+        const similarClips = error.detail?.clips;
+        if (error.status === 409 && Array.isArray(similarClips) && similarClips.length) {
+          renderSimilarClipWarning(similarClips, error.detail.message);
+        } else {
+          showError(error);
+        }
+      } finally {
+        controls.forEach((control, index) => { control.disabled = disabledStates[index]; });
+        saveButton.textContent = "保存";
+        clipSaveBusy = false;
+        similarClipSaveButton.disabled = similarClipWarning.hidden;
+      }
+    }
+
+    clipForm.addEventListener("input", hideSimilarClipWarning);
+    clipForm.addEventListener("change", hideSimilarClipWarning);
+    clipForm.addEventListener("submit", event => {
+      event.preventDefault();
+      saveClip();
     });
+    similarClipSaveButton.addEventListener("click", () => saveClip(true));
+    document.querySelector("#dismissSimilarClipWarning").addEventListener("click", hideSimilarClipWarning);
 
     async function saveReview(complete = false) {
       const clip = state.inboxClips[0];
@@ -2679,9 +2805,26 @@
       saveReview(true);
     });
 
-    document.querySelector("#quickCaptureForm").addEventListener("submit", async event => {
-      event.preventDefault();
-      const form = event.currentTarget;
+    const quickCaptureForm = document.querySelector("#quickCaptureForm");
+    const quickSimilarClipWarning = document.querySelector("#quickSimilarClipWarning");
+    const quickSimilarClipList = document.querySelector("#quickSimilarClipList");
+    const quickSimilarClipSaveButton = document.querySelector("#saveQuickSimilarClip");
+    let quickCaptureBusy = false;
+
+    function hideQuickSimilarClipWarning() {
+      quickSimilarClipWarning.hidden = true;
+      quickSimilarClipList.replaceChildren();
+      document.querySelector("#quickSimilarClipMessage").textContent = "";
+    }
+
+    function renderQuickSimilarClipWarning(clips, message) {
+      renderSimilarClipEntries(quickSimilarClipList, document.querySelector("#quickSimilarClipMessage"), clips, message);
+      quickSimilarClipWarning.hidden = false;
+    }
+
+    async function saveQuickCapture(allowSimilar = false) {
+      if (quickCaptureBusy) return;
+      const form = quickCaptureForm;
       const values = new FormData(form);
       const title = String(values.get("title") || "").trim();
       const url = String(values.get("url") || "").trim();
@@ -2692,12 +2835,19 @@
       const collectionValue = String(values.get("collection_id") || "");
       const collectionId = collectionValue ? Number(collectionValue) : null;
       const submit = form.querySelector('button[type="submit"]');
-      submit.disabled = true;
+      const controls = [...form.elements];
+      const disabledStates = controls.map(control => control.disabled);
+      quickCaptureBusy = true;
+      controls.forEach(control => { control.disabled = true; });
+      quickSimilarClipSaveButton.disabled = true;
+      submit.textContent = allowSimilar ? "正在确认并保存…" : "正在保存…";
       clearError();
+      if (!allowSimilar) hideQuickSimilarClipWarning();
       try {
         const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
           url, title, content, tags, notes, collection_id: collectionId,
-          source_type: "web", send_to_inbox: true
+          source_type: "web", send_to_inbox: true,
+          ...(allowSimilar ? { confirmed: true } : {})
         }) });
         let snapshotMessage = "";
         if (saveSnapshot) {
@@ -2707,6 +2857,7 @@
             snapshotMessage = ` 剪藏已保存，但正文快照抓取失败：${error.message}`;
           }
         }
+        hideQuickSimilarClipWarning();
         state.isQuickCapture = false;
         state.isSettings = false;
         state.isInbox = true;
@@ -2717,11 +2868,28 @@
           : `已保存到收件箱，并加入“${state.collections.find(item => item.id === collectionId)?.name || "收藏集"}”。`) + snapshotMessage);
         await refresh();
       } catch (error) {
-        showError(error);
+        const similarClips = error.detail?.clips;
+        if (error.status === 409 && Array.isArray(similarClips) && similarClips.length) {
+          renderQuickSimilarClipWarning(similarClips, error.detail.message);
+        } else {
+          showError(error);
+        }
       } finally {
-        submit.disabled = false;
+        controls.forEach((control, index) => { control.disabled = disabledStates[index]; });
+        submit.textContent = "保存剪藏";
+        quickCaptureBusy = false;
+        quickSimilarClipSaveButton.disabled = quickSimilarClipWarning.hidden;
       }
+    }
+
+    quickCaptureForm.addEventListener("input", hideQuickSimilarClipWarning);
+    quickCaptureForm.addEventListener("change", hideQuickSimilarClipWarning);
+    quickCaptureForm.addEventListener("submit", event => {
+      event.preventDefault();
+      saveQuickCapture();
     });
+    quickSimilarClipSaveButton.addEventListener("click", () => saveQuickCapture(true));
+    document.querySelector("#dismissQuickSimilarClipWarning").addEventListener("click", hideQuickSimilarClipWarning);
 
     document.querySelector("#imageUploadForm").addEventListener("submit", async event => {
       event.preventDefault();
