@@ -235,6 +235,11 @@ def assert_browser_flow(
             assert TARGET_TITLE in matching_card.inner_text(), (
                 f"搜索未找到已保存的目标剪藏：{matching_card.inner_text()}"
             )
+            source_link = matching_card.locator(".clip-source-link")
+            assert source_link.count() == 1, "匹配剪藏应显示一个原始来源链接"
+            assert source_link.get_attribute("href") == TARGET_URL, (
+                f"剪藏卡片来源链接不正确：{source_link.get_attribute('href')}"
+            )
             assert UNRELATED_TITLE not in page.locator("#clipList").inner_text(), (
                 "搜索结果包含无关剪藏"
             )
@@ -280,7 +285,11 @@ def assert_browser_flow(
             )
             markdown = response_body.decode("utf-8")
             assert TARGET_TITLE in markdown, markdown
-            assert TARGET_URL in markdown, markdown
+            expected_source = (
+                "- 来源：[https://docs\\.example\\.test/articles/clipnest-recovery]"
+                "(<https://docs.example.test/articles/clipnest-recovery>)"
+            )
+            assert expected_source in markdown, markdown
             assert TARGET_CONTENT in markdown, markdown
             assert UNRELATED_TITLE not in markdown, (
                 "Markdown 导出包含已被搜索排除的剪藏"
