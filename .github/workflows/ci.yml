@@ -73,7 +73,7 @@ jobs:
       - name: 验证收藏归档与筛选
         run: python scripts/smoke_archive_filter.py
       - name: 验证收藏 Markdown 导出
-        run: python scripts/smoke_markdown_export.py
+        run: python scripts/smoke_clip_markdown_export.py
       - run: ruff check .
       - run: python scripts/smoke_collection_ci_recovery.py
       - run: python scripts/smoke_bookmark_html_import.py

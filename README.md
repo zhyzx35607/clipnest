@@ -228,7 +228,7 @@ printf '\n'
 在项目根目录运行以下命令，实跑验证 Markdown 导出：
 
 ```sh
-python scripts/smoke_markdown_export.py
+python scripts/smoke_clip_markdown_export.py
 ```
 
 也可通过 API 筛选或批量更改归档状态：`GET /api/clips?archived=all`、`archived=unarchived` 和 `archived=archived` 分别查询全部、未归档和已归档剪藏。向 `POST /api/clips/archive` 传入剪藏 ID 列表和目标状态；将 `archived` 设为 `false` 可恢复剪藏。以下分别归档和恢复 ID 为 12 和 34 的剪藏：
