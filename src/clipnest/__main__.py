@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 
 import uvicorn
 
@@ -48,6 +49,30 @@ def main() -> None:
         help="SQLite 数据库文件路径；也可使用 CLIPNEST_DB_PATH",
     )
 
+    export_parser = commands.add_parser(
+        "export-snippets",
+        help="按精确标签将代码片段导出为 Markdown",
+        description="筛选带指定标签的代码片段，并将 Markdown 写入指定文件。",
+        add_help=False,
+        formatter_class=ChineseHelpFormatter,
+    )
+    export_options = export_parser.add_argument_group("选项")
+    export_arguments = export_parser.add_argument_group("参数")
+    export_options.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    export_arguments.add_argument("标签", metavar="标签", help="要精确匹配的标签")
+    export_options.add_argument(
+        "--output",
+        metavar="文件路径",
+        required=True,
+        help="Markdown 导出文件路径",
+    )
+    export_options.add_argument(
+        "--db-path",
+        metavar="数据库文件路径",
+        default=argparse.SUPPRESS,
+        help="SQLite 数据库文件路径；也可使用 CLIPNEST_DB_PATH",
+    )
+
     args = parser.parse_args()
 
     if args.command == "search-tag":
@@ -79,6 +104,45 @@ def main() -> None:
                 f"  打开入口：http://127.0.0.1:8000/?clip={clip_id}"
                 "（先运行 python -m clipnest 启动服务）"
             )
+        return
+
+    if args.command == "export-snippets":
+        if not args.标签.strip():
+            export_parser.error("标签不能为空")
+        from clipnest.bundle_export import BundleExportService
+        from clipnest.collections import CollectionStore
+
+        database_path = args.db_path or os.environ.get(
+            "CLIPNEST_DB_PATH", "clipnest.sqlite3"
+        )
+        store = CollectionStore(database_path)
+        try:
+            clips = store.list_clips(tag=args.标签)
+            snippets = [clip for clip in clips if clip["source_type"] == "code"]
+            if snippets:
+                export_file = BundleExportService(store).export(
+                    [clip["id"] for clip in snippets], "markdown"
+                )
+                markdown = export_file.content.decode("utf-8")
+            else:
+                markdown = (
+                    "# 代码片段导出\n\n"
+                    f"标签：{args.标签}\n\n"
+                    "没有找到带有此标签的代码片段。\n"
+                )
+        finally:
+            store.close()
+
+        output_path = Path(args.output)
+        output_path.write_text(markdown, encoding="utf-8")
+        if not snippets:
+            print(
+                f"未找到带有标签「{args.标签}」的代码片段；"
+                f"已写入无匹配结果的 Markdown：{output_path}"
+            )
+            return
+
+        print(f"已将 {len(snippets)} 条带有标签「{args.标签}」的代码片段导出到：{output_path}")
         return
 
     if args.db_path:

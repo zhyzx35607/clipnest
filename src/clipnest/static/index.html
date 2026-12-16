@@ -462,6 +462,7 @@
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
+          <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
           <span class="bulk-export-status archive-action-status" id="archiveActionStatus" role="status" aria-live="polite" aria-atomic="true"></span>
         </div>
@@ -806,6 +807,7 @@
     let filterTimeout = null;
     let archiveActionBusy = false;
     let selectedMarkdownDownloadBusy = false;
+    let filteredCodeMarkdownDownloadBusy = false;
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -1617,6 +1619,15 @@
       return [...state.selectedClipIds].map(id => clipsById.get(id)).filter(Boolean);
     }
 
+    function isCodeClip(clip) {
+      const sourceType = String(clip.source_type || "").toLowerCase().replace(/[\s_-]+/g, "_");
+      return sourceType === "code" || sourceType === "code_snippet";
+    }
+
+    function filteredCodeClips() {
+      return state.clips.filter(isCodeClip);
+    }
+
     function clipKindLabel(sourceType) {
       return ({ code: "代码", image: "图片", text: "文字", web: "网页", link: "链接" })[sourceType] || "收藏";
     }
@@ -1673,6 +1684,7 @@
       collectionBookmarkButton.hidden = selectedBookmarkCount === 0;
       collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
       document.querySelector("#downloadSelectedMarkdown").disabled = selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
+      document.querySelector("#downloadFilteredCodeMarkdown").disabled = filteredCodeClips().length === 0 || filteredCodeMarkdownDownloadBusy;
 
       const visibleIds = state.clips.map(clip => clip.id);
       const visibleSelected = visibleIds.filter(id => state.selectedClipIds.has(id)).length;
@@ -1918,6 +1930,26 @@
       } finally {
         selectedMarkdownDownloadBusy = false;
         downloadButton.textContent = "下载已选 Markdown";
+        updateBulkExportControls();
+      }
+    }
+
+    async function downloadFilteredCodeMarkdown() {
+      const clipIds = filteredCodeClips().map(clip => clip.id);
+      if (!clipIds.length) return;
+      const downloadButton = document.querySelector("#downloadFilteredCodeMarkdown");
+      filteredCodeMarkdownDownloadBusy = true;
+      downloadButton.disabled = true;
+      downloadButton.textContent = "正在生成 Markdown…";
+      clearError();
+      try {
+        const filename = await downloadBundleExportFile({ clip_ids: clipIds, template_ids: [] }, "markdown");
+        showSuccess(`已下载 ${filename}。`);
+      } catch (error) {
+        showError(error);
+      } finally {
+        filteredCodeMarkdownDownloadBusy = false;
+        downloadButton.textContent = "下载当前结果代码 Markdown";
         updateBulkExportControls();
       }
     }
@@ -3125,6 +3157,7 @@
     document.querySelector("#cancelBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#downloadBundleExport").addEventListener("click", () => downloadBundleExport());
     document.querySelector("#downloadSelectedMarkdown").addEventListener("click", () => downloadSelectedMarkdown());
+    document.querySelector("#downloadFilteredCodeMarkdown").addEventListener("click", () => downloadFilteredCodeMarkdown());
     bundleExportDialog.addEventListener("close", () => {
       bundlePreviewPayload = null;
       bundlePreviewRequestId += 1;

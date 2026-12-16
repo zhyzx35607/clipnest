@@ -129,16 +129,22 @@ class BundleExportService:
 
     def _clip_item(self, clip: dict[str, object]) -> dict[str, object]:
         source_type = str(clip["source_type"])
-        kind = {"image": "图片", "text": "文字", "web": "网页", "link": "链接"}.get(
-            source_type, "收藏"
-        )
+        kind = {
+            "code": "代码片段",
+            "image": "图片",
+            "text": "文字",
+            "web": "网页",
+            "link": "链接",
+        }.get(source_type, "收藏")
         image = self.store.get_clip_image(clip["id"]) if source_type == "image" else None
         return {
             "key": f"clip-{clip['id']}",
             "id": clip["id"],
             "kind": kind,
+            "source_type": source_type,
             "title": str(clip["title"]),
             "tags": list(clip["tags"]),
+            "language": str(clip["language"] or ""),
             "created_at": str(clip["created_at"]),
             "source": str(clip["url"] or clip["source_domain"] or "未记录来源"),
             "url": str(clip["url"]),
@@ -163,8 +169,10 @@ class BundleExportService:
             "key": f"template-{template['id']}",
             "id": template["id"],
             "kind": "模板",
+            "source_type": "template",
             "title": str(template["name"]),
             "tags": [],
+            "language": "",
             "created_at": str(template["created_at"]),
             "source": source,
             "url": "",
@@ -241,25 +249,39 @@ class BundleExportService:
                     f"- 来源：{source_text}",
                 ]
             )
+            if item["source_type"] == "code":
+                language = str(item["language"]).strip()
+                sections.extend(
+                    [
+                        f"- 语言：{BundleExportService._markdown_text(language) or '未指定'}",
+                        "",
+                        "### 代码内容",
+                        "",
+                        BundleExportService._markdown_code(
+                            str(item["content"]), language
+                        ),
+                    ]
+                )
             image_filename = filenames.get(item["key"])
             if image_filename:
                 sections.extend(["", f"原图文件：`{image_filename}`（完整原图请下载 ZIP 包）"])
-            if item["content"]:
-                sections.extend(["", "### 已保存正文", "", str(item["content"])])
-            else:
-                if item["notes"]:
-                    body_notice = (
-                        "未保存网页正文；仅保存了备注。"
-                        if item["kind"] in {"网页", "链接"}
-                        else "未保存正文；仅保存了备注。"
-                    )
-                elif item["kind"] == "链接":
-                    body_notice = "仅保存了链接，未保存网页正文。"
-                elif item["kind"] == "网页":
-                    body_notice = "未保存网页正文。"
+            if item["source_type"] != "code":
+                if item["content"]:
+                    sections.extend(["", "### 已保存正文", "", str(item["content"])])
                 else:
-                    body_notice = "未保存正文。"
-                sections.extend(["", "### 已保存内容", "", body_notice])
+                    if item["notes"]:
+                        body_notice = (
+                            "未保存网页正文；仅保存了备注。"
+                            if item["kind"] in {"网页", "链接"}
+                            else "未保存正文；仅保存了备注。"
+                        )
+                    elif item["kind"] == "链接":
+                        body_notice = "仅保存了链接，未保存网页正文。"
+                    elif item["kind"] == "网页":
+                        body_notice = "未保存网页正文。"
+                    else:
+                        body_notice = "未保存正文。"
+                    sections.extend(["", "### 已保存内容", "", body_notice])
             if item["notes"]:
                 sections.extend(["", "### 备注", "", str(item["notes"])])
             corrected_text = str(item["corrected_ocr_text"])
@@ -279,6 +301,17 @@ class BundleExportService:
     def _markdown_text(value: str) -> str:
         normalized = value.replace("\r", " ").replace("\n", " ")
         return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>])", r"\\\1", normalized)
+
+    @staticmethod
+    def _markdown_code(content: str, language: str) -> str:
+        longest_fence = max(
+            (len(match.group(0)) for match in re.finditer(r"`+", content)),
+            default=0,
+        )
+        fence = "`" * max(3, longest_fence + 1)
+        info_string = re.sub(r"[\r\n`]", "", language).strip()
+        trailing_newline = "" if content.endswith("\n") else "\n"
+        return f"{fence}{info_string}\n{content}{trailing_newline}{fence}"
 
     @staticmethod
     def _markdown_link(url: str) -> str:
