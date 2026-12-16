@@ -304,12 +304,18 @@ class BundleExportService:
 
     @staticmethod
     def _markdown_code(content: str, language: str) -> str:
+        fence_character = "~" if "`" in language else "`"
         longest_fence = max(
-            (len(match.group(0)) for match in re.finditer(r"`+", content)),
+            (
+                len(match.group(0))
+                for match in re.finditer(
+                    re.escape(fence_character) + "+", content
+                )
+            ),
             default=0,
         )
-        fence = "`" * max(3, longest_fence + 1)
-        info_string = re.sub(r"[\r\n`]", "", language).strip()
+        fence = fence_character * max(3, longest_fence + 1)
+        info_string = re.sub(r"[\r\n]", " ", language).strip()
         trailing_newline = "" if content.endswith("\n") else "\n"
         return f"{fence}{info_string}\n{content}{trailing_newline}{fence}"
 

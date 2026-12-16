@@ -30,6 +30,89 @@ def _client() -> Iterator[TestClient]:
 
 
 class MarkdownExportAPITests(unittest.TestCase):
+    def test_code_snippets_export_as_safe_markdown_in_selected_query_order(self) -> None:
+        with _client() as client:
+            snippets = [
+                {
+                    "title": "# 首条 [草稿] *终稿*",
+                    "content": 'const raw = "```";\n~~~\n  keep whitespace  \n',
+                    "language": "C`Sharp",
+                    "tags": ["MARKDOWN-ORDER-TEST", "tag|one", "under_score"],
+                },
+                {
+                    "title": "第二条 + 符号",
+                    "content": "\n  print('你好')\n\n",
+                    "language": "python",
+                    "tags": ["MARKDOWN-ORDER-TEST"],
+                },
+                {
+                    "title": "第三条（特殊字符）",
+                    "content": "echo '<&>'",
+                    "language": "shell",
+                    "tags": ["MARKDOWN-ORDER-TEST"],
+                },
+            ]
+            created = []
+            for snippet in snippets:
+                response = client.post(
+                    "/api/clips",
+                    json={**snippet, "source_type": "code"},
+                )
+                self.assertEqual(response.status_code, 201, response.text)
+                created.append(response.json())
+                self.assertEqual(response.json()["content"], snippet["content"])
+
+            query_response = client.get(
+                "/api/clips", params={"q": "MARKDOWN-ORDER-TEST"}
+            )
+            self.assertEqual(query_response.status_code, 200, query_response.text)
+            selected = [
+                clip
+                for clip in query_response.json()
+                if clip["id"] in {snippet["id"] for snippet in created}
+            ]
+            selected_ids = [clip["id"] for clip in selected]
+            self.assertEqual(len(selected_ids), len(snippets))
+
+            preview_response = client.post(
+                "/api/bundle-export/preview",
+                json={"clip_ids": selected_ids, "format": "markdown"},
+            )
+            self.assertEqual(preview_response.status_code, 200, preview_response.text)
+            self.assertEqual(
+                [item["id"] for item in preview_response.json()["items"]], selected_ids
+            )
+
+            download_response = client.post(
+                "/api/bundle-export/download",
+                json={"clip_ids": selected_ids, "format": "markdown"},
+            )
+            self.assertEqual(download_response.status_code, 200, download_response.text)
+            markdown = download_response.content.decode("utf-8")
+            titles = {
+                created[0]["id"]: r"\# 首条 \[草稿\] \*终稿\*",
+                created[1]["id"]: r"第二条 \+ 符号",
+                created[2]["id"]: "第三条（特殊字符）",
+            }
+            expected_headings = [
+                f"## {position}. {titles[clip_id]}"
+                for position, clip_id in enumerate(selected_ids, start=1)
+            ]
+            actual_headings = [
+                line for line in markdown.splitlines() if line.startswith("## ")
+            ]
+            self.assertEqual(actual_headings, expected_headings)
+            self.assertIn("- 语言：C\\`Sharp", markdown)
+            self.assertIn("MARKDOWN\\-ORDER\\-TEST", markdown)
+            self.assertIn("tag\\|one", markdown)
+            self.assertIn("under\\_score", markdown)
+            self.assertIn(
+                '~~~~C`Sharp\nconst raw = "```";\n~~~\n  keep whitespace  \n~~~~',
+                markdown,
+            )
+            self.assertIn("```python\n\n  print('你好')\n\n```", markdown)
+            self.assertIn("```shell\necho '<&>'\n```", markdown)
+
     def test_filtered_selected_clips_download_as_markdown_without_mutation(self) -> None:
         with _client() as client:
             payloads = {
