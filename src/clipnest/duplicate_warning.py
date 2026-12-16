@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Iterable, Mapping
-from urllib.parse import urlsplit
 
 _TEXT_FIELDS = (
     ("content", 1.0, 32),
     ("title", 0.96, 18),
     ("notes", 0.9, 32),
 )
-_URL_WEIGHT = 0.95
 
 
 def find_similar_clips(
@@ -24,9 +22,9 @@ def find_similar_clips(
     """Return the strongest similar clips, with their score and matching fields.
 
     Similarity scores are between 0 and 1. Text fields need a minimum amount of
-    alphanumeric evidence, while URL matches require a shared host and a
-    meaningful path. Results are sorted strongest-first, keeping input order for
-    ties.
+    alphanumeric evidence. URLs are intentionally excluded because duplicate
+    bookmarks can share a host or URL without having duplicate content. Results
+    are sorted strongest-first, keeping input order for ties.
     """
     if not 0 <= threshold <= 1:
         raise ValueError("threshold must be between 0 and 1")
@@ -70,17 +68,13 @@ def _clip_similarity(
         if score:
             weighted_scores.append((field, score * weight))
 
-    url_score = _url_similarity(first.get("url"), second.get("url"))
-    if url_score:
-        weighted_scores.append(("url", url_score * _URL_WEIGHT))
-
     if not weighted_scores:
         return 0.0, []
 
     similarity = max(score for _, score in weighted_scores)
     sources = [
         field
-        for field in ("content", "title", "url", "notes")
+        for field in ("content", "title", "notes")
         if any(name == field and score >= threshold for name, score in weighted_scores)
     ]
     return similarity, sources
@@ -129,40 +123,3 @@ def _character_ngrams(value: str) -> set[str]:
     if not compact:
         return set()
     return {compact[index : index + width] for index in range(len(compact) - width + 1)}
-
-
-def _url_similarity(first: object, second: object) -> float:
-    first_url = _url_parts(first)
-    second_url = _url_parts(second)
-    if first_url is None or second_url is None:
-        return 0.0
-    first_host, first_path = first_url
-    second_host, second_path = second_url
-    if first_host != second_host:
-        return 0.0
-
-    first_compact = _compact(first_path)
-    second_compact = _compact(second_path)
-    if min(len(first_compact), len(second_compact)) < 6:
-        return 0.0
-    if first_path == second_path:
-        return 1.0
-
-    return _text_similarity(first_path, second_path)
-
-
-def _url_parts(value: object) -> tuple[str, str] | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = urlsplit(value.strip())
-        host = parsed.netloc.casefold()
-    except ValueError:
-        return None
-    if not parsed.scheme or not host:
-        return None
-
-    path = parsed.path.rstrip("/")
-    if parsed.query:
-        path = f"{path}?{parsed.query}"
-    return host, unicodedata.normalize("NFKC", path).casefold()

@@ -75,6 +75,24 @@ class DuplicateClipWarningTests(unittest.TestCase):
 
         self.assertEqual(find_similar_clips(target, [candidate]), [])
 
+    def test_similar_urls_without_similar_text_do_not_match(self) -> None:
+        target = {
+            "id": 1,
+            "title": "Archive state 0",
+            "content": "",
+            "url": "https://example.test/archive-state-0",
+            "notes": "",
+        }
+        candidate = {
+            "id": 2,
+            "title": "Archive state 1",
+            "content": "",
+            "url": "https://example.test/archive-state-1",
+            "notes": "",
+        }
+
+        self.assertEqual(find_similar_clips(target, [candidate]), [])
+
     def test_clip_creation_requires_confirmation_and_preserves_original(self) -> None:
         payload = {
             "title": "Practical guide to SQLite query optimization",
