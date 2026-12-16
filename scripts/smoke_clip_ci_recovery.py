@@ -286,7 +286,7 @@ def assert_browser_flow(
             markdown = response_body.decode("utf-8")
             assert TARGET_TITLE in markdown, markdown
             expected_source = (
-                "- 来源：[https://docs\\.example\\.test/articles/clipnest-recovery]"
+                "- 来源：[https://docs\\.example\\.test/articles/clipnest\\-recovery]"
                 "(<https://docs.example.test/articles/clipnest-recovery>)"
             )
             assert expected_source in markdown, markdown
