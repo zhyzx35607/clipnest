@@ -186,6 +186,13 @@
     .export-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
     .detail-label { color: var(--muted); font-size: 12px; }
     .detail-row { margin-top: 16px; }
+    .code-detail { display: grid; gap: 12px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .code-detail[hidden] { display: none; }
+    .code-detail-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .code-language-badge { border-radius: 999px; padding: 4px 10px; background: var(--soft-green); color: var(--green-dark); font-size: 12px; font-weight: 700; }
+    .code-preview { min-width: 0; max-height: 55vh; margin: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; tab-size: 2; }
+    .code-preview code { color: var(--ink); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
+    .code-copy-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
     .detail-tag-input-label { display: grid; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 13px; }
     .detail-tag-input-label input { width: 100%; }
     .detail-tag-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; }
@@ -370,6 +377,9 @@
           <input id="clipTitle" name="title" placeholder="标题（可选）" maxlength="300">
           <label class="sr-only" for="clipTags">标签</label>
           <input id="clipTags" name="tags" placeholder="标签，用逗号分隔">
+          <label class="sr-only" for="clipLanguage">代码语言</label>
+          <input id="clipLanguage" name="language" placeholder="代码语言（可选，如 Python）">
+          <label class="save-option"><input id="saveAsCode" name="code_mode" type="checkbox"> 按代码片段保存</label>
           <label class="save-option"><input id="sendToInbox" name="send_to_inbox" type="checkbox" checked> 保存到收件箱</label>
           <label class="save-option"><input id="saveSnapshotOnCreate" type="checkbox"> 保存时同时抓取网页正文快照</label>
           <button class="primary-button" type="submit">保存</button>
@@ -643,6 +653,14 @@
       </div>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
+      <section class="code-detail" id="codeDetailSection" hidden aria-label="代码片段">
+        <div class="code-detail-toolbar">
+          <span class="code-language-badge" id="codeLanguageBadge">未指定语言</span>
+          <button class="quiet-button" id="copyCodeButton" type="button" data-action="copy-code" data-clip-id="">复制代码</button>
+        </div>
+        <pre class="code-preview" id="codePreview"><code></code></pre>
+        <p class="code-copy-status" id="codeCopyStatus" aria-live="polite"></p>
+      </section>
       <p class="match-location-status" id="matchLocationStatus" aria-live="polite" hidden></p>
       <section class="detail-content-editor" id="detailContentEditorSection" hidden aria-labelledby="detailContentHeading">
         <label id="detailContentHeading" for="detailContentEditor">剪藏正文</label>
@@ -971,11 +989,22 @@
         row.append(heading, content); body.append(row);
         return content;
       };
+      const normalizedSourceType = String(clip.source_type || "").toLowerCase().replace(/[\s_-]+/g, "_");
+      const isCode = normalizedSourceType === "code" || normalizedSourceType === "code_snippet";
       const isImage = clip.source_type === "image";
       if (isImage) addRow("类型", "图片截图");
-      else addRow("链接", clip.url, true);
-      const contentBody = clip.content ? addRow("内容", clip.content) : null;
+      else if (clip.url) addRow("链接", clip.url, true);
+      const contentBody = clip.content && !isCode ? addRow("内容", clip.content) : null;
       if (contentBody) contentBody.dataset.detailContent = "true";
+      const codeDetailSection = document.querySelector("#codeDetailSection");
+      const codePreview = document.querySelector("#codePreview code");
+      const codeCopyButton = document.querySelector("#copyCodeButton");
+      const codeCopyStatus = document.querySelector("#codeCopyStatus");
+      codeDetailSection.hidden = !isCode;
+      codePreview.textContent = isCode ? String(clip.content ?? "") : "";
+      document.querySelector("#codeLanguageBadge").textContent = String(clip.language || "").trim() || "未指定语言";
+      codeCopyButton.dataset.clipId = String(id);
+      codeCopyStatus.textContent = "";
       if (clip.source_domain) addRow("来源", clip.source_domain);
       const tagsRow = document.createElement("div");
       tagsRow.className = "detail-row";
@@ -1076,6 +1105,11 @@
       const detailBody = document.querySelector("#detailBody");
       const existingContent = detailBody.querySelector("[data-detail-content]");
       const value = String(content || "");
+      const codeDetailSection = document.querySelector("#codeDetailSection");
+      if (!codeDetailSection.hidden) {
+        document.querySelector("#codePreview code").textContent = value;
+        return;
+      }
       if (!value) {
         existingContent?.closest(".detail-row").remove();
         return;
@@ -1489,7 +1523,7 @@
       if (!clips.length) return;
 
       const clip = clips[0];
-      document.querySelector("#reviewSource").textContent = clip.source_domain || (clip.source_type === "text" ? "文字剪藏" : "链接剪藏");
+      document.querySelector("#reviewSource").textContent = clip.source_domain || ({ code: "代码片段", text: "文字剪藏" })[clip.source_type] || "链接剪藏";
       const link = document.querySelector("#reviewLink");
       link.hidden = !clip.url;
       link.href = clip.url || "#";
@@ -1584,7 +1618,7 @@
     }
 
     function clipKindLabel(sourceType) {
-      return ({ image: "图片", text: "文字", web: "网页", link: "链接" })[sourceType] || "收藏";
+      return ({ code: "代码", image: "图片", text: "文字", web: "网页", link: "链接" })[sourceType] || "收藏";
     }
 
     function renderSelectedClipReview() {
@@ -2610,13 +2644,17 @@
       const form = event.currentTarget;
       const values = new FormData(form);
       const url = String(values.get("url") || "").trim();
-      const content = String(values.get("content") || "").trim();
+      const rawContent = String(values.get("content") || "");
+      const language = String(values.get("language") || "").trim() || null;
+      const isCode = document.querySelector("#saveAsCode").checked || Boolean(language);
+      const content = isCode ? rawContent : rawContent.trim();
       const saveSnapshot = document.querySelector("#saveSnapshotOnCreate").checked;
       try {
         const clip = await request("/api/clips", { method: "POST", body: JSON.stringify({
           url: url || null,
           content,
-          source_type: url ? "web" : "text",
+          language,
+          source_type: isCode ? "code" : (url ? "web" : "text"),
           title: String(values.get("title") || "").trim() || null,
           tags: parseTags(values.get("tags")),
           send_to_inbox: document.querySelector("#sendToInbox").checked
@@ -2638,6 +2676,23 @@
         await refresh();
         showSuccess(`剪藏已保存。${snapshotMessage}`);
       } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#copyCodeButton").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      const clipId = Number(button.dataset.clipId);
+      const status = document.querySelector("#codeCopyStatus");
+      if (!clipId || state.activeClipId !== clipId) return;
+      button.disabled = true;
+      status.textContent = "正在复制代码…";
+      try {
+        await navigator.clipboard.writeText(document.querySelector("#codePreview code").textContent);
+        if (state.activeClipId === clipId) status.textContent = "代码已复制。";
+      } catch (error) {
+        if (state.activeClipId === clipId) status.textContent = `复制失败：${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
     });
 
     async function saveReview(complete = false) {

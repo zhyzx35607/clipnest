@@ -40,6 +40,7 @@ class ClipInput(BaseModel):
     title: str | None = None
     tags: list[str] = Field(default_factory=list)
     content: str | None = None
+    language: str | None = None
     source_type: str = "web"
     send_to_inbox: bool = False
     notes: str = ""
@@ -558,6 +559,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             title=payload.title,
             tags=payload.tags,
             content=payload.content,
+            language=payload.language,
             source_type=payload.source_type,
             send_to_inbox=payload.send_to_inbox,
             notes=payload.notes,

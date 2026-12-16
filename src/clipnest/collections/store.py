@@ -44,13 +44,19 @@ class CollectionStore:
         send_to_inbox: bool = False,
         notes: str = "",
         collection_id: int | str | None = None,
+        language: str | None = None,
     ) -> dict[str, object]:
         source_type = source_type.strip().lower() if isinstance(source_type, str) else ""
-        if source_type not in {"web", "link", "text"}:
-            raise ValueError("剪藏类型必须是 web、link 或 text")
-        normalized_content = content.strip() if isinstance(content, str) else ""
+        if source_type not in {"web", "link", "text", "code"}:
+            raise ValueError("剪藏类型必须是 web、link、text 或 code")
         if content is not None and not isinstance(content, str):
             raise ValueError("剪藏内容必须是字符串")
+        normalized_content = content if isinstance(content, str) else ""
+        if source_type != "code":
+            normalized_content = normalized_content.strip()
+        if language is not None and not isinstance(language, str):
+            raise ValueError("语言标记必须是字符串")
+        normalized_language = (language.strip() or None) if language is not None else None
         if title is not None and not isinstance(title, str):
             raise ValueError("标题必须是字符串")
         if not isinstance(notes, str):
@@ -61,7 +67,7 @@ class CollectionStore:
             raise ValueError("链接必须是字符串")
         if url and url.strip():
             normalized_url, source_domain = self._normalize_url(url)
-        elif source_type == "text" and normalized_content:
+        elif source_type in {"text", "code"} and normalized_content.strip():
             normalized_url, source_domain = "", ""
         else:
             raise ValueError("请提供有效的 http 或 https 链接，或文字内容")
@@ -77,14 +83,16 @@ class CollectionStore:
             if normalized_collection_id is not None:
                 self._require_collection(normalized_collection_id)
             cursor = self._connection.execute(
-                "INSERT INTO clips (url, title, source_domain, created_at, content, source_type, "
-                "notes, updated_at, in_inbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO clips (url, title, source_domain, created_at, content, language, "
+                "source_type, notes, updated_at, in_inbox) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     normalized_url,
                     display_title,
                     source_domain,
                     created_at,
                     normalized_content,
+                    normalized_language,
                     source_type,
                     normalized_notes,
                     created_at,
@@ -223,6 +231,9 @@ class CollectionStore:
         )
         with self._lock, self._connection:
             self._require_clip(normalized_id)
+            clip_source_type = self._connection.execute(
+                "SELECT source_type FROM clips WHERE id = ?", (normalized_id,)
+            ).fetchone()["source_type"]
             if normalized_collection_id is not None:
                 self._require_collection(normalized_collection_id)
             now = self._now()
@@ -236,7 +247,7 @@ class CollectionStore:
                 values.append(notes.strip())
             if content is not None:
                 updates.append("content = ?")
-                values.append(content.strip())
+                values.append(content if clip_source_type == "code" else content.strip())
             if updates:
                 updates.append("updated_at = ?")
                 values.extend((now, normalized_id))
@@ -1006,6 +1017,7 @@ class CollectionStore:
                     source_domain TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     content TEXT NOT NULL DEFAULT '',
+                    language TEXT,
                     source_type TEXT NOT NULL DEFAULT 'web',
                     notes TEXT NOT NULL DEFAULT '',
                     raw_ocr_text TEXT NOT NULL DEFAULT '',
@@ -1091,6 +1103,7 @@ class CollectionStore:
             }
             migrations = {
                 "content": "TEXT NOT NULL DEFAULT ''",
+                "language": "TEXT",
                 "source_type": "TEXT NOT NULL DEFAULT 'web'",
                 "notes": "TEXT NOT NULL DEFAULT ''",
                 "raw_ocr_text": "TEXT NOT NULL DEFAULT ''",
@@ -1187,6 +1200,7 @@ class CollectionStore:
             "source_domain": row["source_domain"],
             "created_at": row["created_at"],
             "content": row["content"],
+            "language": row["language"],
             "source_type": row["source_type"],
             "notes": row["notes"],
             "raw_ocr_text": row["raw_ocr_text"],
