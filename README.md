@@ -338,39 +338,19 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 应用需要 Python 3.11 或更高版本。若要在 Ubuntu 中从全新环境复跑 CI，请使用工作流配置的 Python 3.12、Node.js 22，并安装 Tesseract、测试字体和虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx2、pytest 和 ruff。
 
-### CI 根因与恢复结果
+### CI 状态与历史导入诊断
 
-仓库采用 `src` 布局，测试通过 `import clipnest` 导入应用；根目录 `pytest.ini` 在提交 `1d587639213a68ffb5865be06eb2da9e230b306a` 加入 `pythonpath = src`。当前 CI 工作流从仓库根目录执行 `python -m pytest -q`，该配置已在当前基线中生效；本轮未改动收藏持久化或筛选业务代码。
+截至 2026-12-16，`main` 的 `c6c6268` 在 CI #93 通过。PR #50 的 `1cc9033` 在 CI #96 中通过了 `python -m pytest -q`，失败步骤为 `python scripts/smoke.py`。 [CI #93](https://github.com/zhyzx35607/clipnest/actions/runs/49747093415) · [CI #96](https://github.com/zhyzx35607/clipnest/actions/runs/49785579577/job/153379624572)
 
-本次无法读取历史失败运行的 GitHub Actions 原始日志（访问返回 403，且当前 `gh` 未登录），因此不能确认原始红灯的完整堆栈、运行环境或最终根因；以下只记录可复现的本地对照，不冒充远端原始日志。复现环境为 Python `3.12.3`、pytest `8.4.2`、pluggy `1.7.0`、Linux `6.8.0-155-generic`，工作目录为仓库根目录，`PYTHONPATH` 未设置。
+本地运行 `1cc9033` 的 `scripts/smoke.py` 时，Chromium 扩展保存和回看通过，随后 `browser_extension_end_to_end_smoke` 的收藏集剪藏 ID 顺序断言失败。GitHub Actions 的原始步骤日志需要登录，远端失败的具体断言尚待核实。
 
-```text
-# 对照：禁用 pytest.ini，且未设置 PYTHONPATH
-$ env -u PYTHONPATH python -m pytest -q -c /dev/null
-________________ ERROR collecting tests/test_bookmark_export.py ________________
-ImportError while importing test module 'tests/test_bookmark_export.py'.
-Traceback:
-  File "<python>/importlib/__init__.py", line 90, in import_module
-    return _bootstrap._gcd_import(name[level:], package, level)
-  File "tests/test_bookmark_export.py", line 8, in <module>
-    from clipnest.bookmark_export import export_bookmarks_html
-ModuleNotFoundError: No module named 'clipnest'
-!!!!!!!!!!!!!!!! Interrupted: 10 errors during collection !!!!!!!!!!!!!!!!
-exit=2
+仓库采用 `src` 布局。CI 从仓库根目录执行 `python -m pytest -q`，由 `pytest.ini` 中的 `pythonpath = src` 提供 `clipnest` 的导入路径。历史本地对照中，清除 `PYTHONPATH` 并用 `-c /dev/null` 跳过配置会触发 `ModuleNotFoundError`，使用仓库配置的标准命令通过。
 
-# 实际 CI 命令：启用仓库 pytest.ini，仍未设置 PYTHONPATH
-$ env -u PYTHONPATH python -m pytest -q
-29 passed, 1 warning in 22.61s
-exit=0
-```
-
-禁用配置的对照实验将 `/dev/null` 设为 pytest 配置，因而 `rootdir` 变为 `/dev`，错误摘要中的 `../../../dev/tests/test_*.py` 是该实验的相对收集路径，并非独立根因。实验确认缺少源码导入路径时会发生 `ModuleNotFoundError`，而启用仓库配置后标准命令通过；但当前工作流不带 `-c /dev/null`，所以此实验本身不能证明它就是原始 CI 红灯根因。工作流实际命令、本地烟测与测试结果均未显示收藏业务缺陷，故没有强改业务代码。工作流仍安装 `httpx2`，并新增真实应用烟测覆盖收藏创建、重启恢复、标签与正文关键词组合筛选和现有书签导出入口。
-
-CI 工作流末尾会在所有检查通过后打印 `CI_GREEN head_sha=<完整提交 SHA>`。本轮交付记录以该输出绑定本地完整工作流结论；当前环境无法查询远端 Actions 状态时，不将本地验证冒称为 GitHub Actions 运行结果。
+CI 工作流在所有检查通过后打印 `CI_GREEN head_sha=<完整提交 SHA>`，以关联验证结果与运行时的提交。
 
 ### 冷启动并复跑 CI
 
-以下命令从新建的临时目录安装 Python 和 npm 依赖，然后按工作流次序运行编译、测试、代码检查和冒烟测试。系统依赖安装命令适用于 Ubuntu。GitHub Actions 会安装 Chromium；本机已有浏览器时复用默认缓存，不要重复下载：
+以下命令适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录，Playwright 复用已有的浏览器缓存。
 
 ```sh
 sudo apt-get update
@@ -383,8 +363,15 @@ export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-pla
 python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx2 pytest ruff
 npm ci --cache "$npm_config_cache"
+npx playwright install --with-deps chromium
 "$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pytest -q
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bulk_url_capture.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_filters.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_filter.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_archive_filter.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_markdown_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_ci_recovery.py
 "$CLIPNEST_CI_DIR/venv/bin/ruff" check .
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_ci_recovery.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bookmark_html_import.py
@@ -403,6 +390,18 @@ PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_browser
 
 若在 macOS、其他 Linux 发行版或非 CI 的 Python/Node 版本中运行，请将系统依赖安装步骤替换为对应平台的安装方式；OCR 和浏览器烟测仍分别需要 Tesseract 语言包、字体、Chromium 与图形环境或 `xvfb-run`。
 
+### 中文剪藏与 Markdown 下载冒烟测试
+
+安装应用依赖与 Playwright Chromium 后，在仓库根目录运行以下命令。
+
+```sh
+python scripts/smoke_clip_ci_recovery.py
+```
+
+脚本使用临时 SQLite 数据库启动真实 ClipNest 服务，在浏览器中保存两条中文剪藏，刷新页面后用正文里的中文关键词搜索，确认只匹配目标剪藏。随后在页面下载 Markdown，比较下载文件与 HTTP 响应正文，再以 UTF-8 核对标题、正文和链接。
+
+运行成功后，终端会打印证据目录。脚本默认在 `$TMPDIR`（未设置时为系统临时目录）下新建目录，也可用 `--artifacts-dir` 指定临时根目录内的父目录，脚本会在其中为本次运行新建子目录。产物包括 `clip-search.png`、`收藏导出.md` 和 `uvicorn.log`。
+
 ### CLI、API 与收藏集导出恢复烟测
 
 如果只需检查命令行启动、API 写入与读取、重启后的 SQLite 持久化、标签和关键词组合筛选，以及收藏集书签 HTML 导出，可在仓库根目录直接运行恢复烟测。它使用空临时目录中的数据库和空闲端口，不会改动默认数据库，也不需要浏览器：
@@ -413,7 +412,7 @@ python scripts/smoke_collection_ci_recovery.py
 
 脚本通过 `python -m clipnest` 启动服务，调用 `/api/collections`、`/api/clips` 和 `/api/collections/{id}/bookmarks.html`，停止并重启服务后再验证记录及导出内容。成功时会报告重启后仍有 3 条记录、组合筛选命中 1 条，以及 HTML 书签文件包含全部 3 条收藏。
 
-本轮实际执行输出为：
+历史执行示例：
 
 ```text
 PASS: temporary SQLite created and loaded 3 clips after restart; tag=recovery plus content keyword filtering returned 1 clip; /api/collections/{id}/bookmarks.html export contained all 3 records.
