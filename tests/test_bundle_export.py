@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -255,6 +256,68 @@ class BundleExportTests(unittest.TestCase):
                 rendered = BundleExportService._markdown_link(url)
                 self.assertNotIn("](", rendered)
                 self.assertIn("alert", rendered) if "alert" in url else None
+
+    def test_markdown_renders_code_snippets_with_language_tags_and_fenced_body(self) -> None:
+        code = "print('hello')\n"
+        with tempfile.TemporaryDirectory() as directory:
+            store = CollectionStore(Path(directory) / "clipnest.sqlite3")
+            snippet = store.create_clip(
+                title="问候脚本",
+                content=code,
+                source_type="code",
+                language="python",
+                tags=["示例", "导出测试"],
+            )
+            try:
+                markdown = BundleExportService(store).export(
+                    [snippet["id"]], "markdown"
+                ).content.decode("utf-8")
+                self.assertIn("## 1. 问候脚本", markdown)
+                self.assertIn("- 类型：代码片段", markdown)
+                self.assertIn("- 语言：python", markdown)
+                self.assertRegex(markdown, r"- 标签：(?:导出测试、示例|示例、导出测试)")
+                self.assertIn("```python\nprint('hello')\n```", markdown)
+            finally:
+                store.close()
+
+    def test_markdown_code_fence_cannot_be_closed_by_snippet_content(self) -> None:
+        code = 'const marker = "```";\n```\nkept inside the snippet\n```'
+        with tempfile.TemporaryDirectory() as directory:
+            store = CollectionStore(Path(directory) / "clipnest.sqlite3")
+            snippet = store.create_clip(
+                title="含围栏的 JavaScript",
+                content=code,
+                source_type="code",
+                language="javascript",
+            )
+            try:
+                markdown = BundleExportService(store).export(
+                    [snippet["id"]], "markdown"
+                ).content.decode("utf-8")
+                opening_fences = [
+                    line
+                    for line in markdown.splitlines()
+                    if re.fullmatch(r"`{4,}javascript", line)
+                ]
+                self.assertEqual(len(opening_fences), 1)
+                fence = opening_fences[0][: -len("javascript")]
+                self.assertIn(f"{fence}javascript\n{code}\n{fence}", markdown)
+            finally:
+                store.close()
+
+    def test_empty_markdown_preview_and_export(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = CollectionStore(Path(directory) / "clipnest.sqlite3")
+            try:
+                exporter = BundleExportService(store)
+                preview = exporter.preview([], "markdown")
+                self.assertEqual(preview["count"], 0)
+                self.assertEqual(preview["items"], [])
+                self.assertEqual(preview["filename"], "收藏导出.md")
+                with self.assertRaisesRegex(ValueError, "请至少选择一条收藏内容"):
+                    exporter.export([], "markdown")
+            finally:
+                store.close()
 
 
 if __name__ == "__main__":
