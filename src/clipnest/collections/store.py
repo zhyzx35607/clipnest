@@ -28,6 +28,9 @@ class CollectionStore:
         )
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.create_function(
+            "unicode_casefold", 1, self._unicode_casefold, deterministic=True
+        )
         self._create_schema()
 
     def close(self) -> None:
@@ -372,7 +375,7 @@ class CollectionStore:
         if tag is not None and tag.strip():
             clauses.append(
                 "EXISTS (SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id "
-                "AND lower(ct.tag) = lower(?))"
+                "AND unicode_casefold(ct.tag) = unicode_casefold(?))"
             )
             parameters.append(tag.strip())
 
@@ -500,6 +503,10 @@ class CollectionStore:
             "failure_count": len(results) - success_count,
             "results": results,
         }
+
+    @staticmethod
+    def _unicode_casefold(value: object) -> object:
+        return value.casefold() if isinstance(value, str) else value
 
     @staticmethod
     def _search_term(query: str | None) -> tuple[str | None, bool]:
