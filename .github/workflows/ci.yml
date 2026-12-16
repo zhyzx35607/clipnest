@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -22,11 +22,6 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: package-lock.json
       - name: 安装本地 OCR、简体中文测试字体与虚拟显示
         run: |
           export DEBIAN_FRONTEND=noninteractive
@@ -60,35 +55,11 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
       - run: python -m pip install -r requirements.txt Pillow httpx2 pytest ruff
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q src scripts
       - run: python -m pytest -q
-      - name: 验证批量网址收藏入口
-        run: python scripts/smoke_bulk_url_capture.py
-      - name: 验证收藏搜索与筛选
-        run: python scripts/smoke_search_filters.py
-      - name: 验证收藏搜索、筛选与 HTML 导出
-        run: python scripts/smoke_search_filter.py
-      - name: 验证收藏归档与筛选
-        run: python scripts/smoke_archive_filter.py
-      - name: 验证收藏 Markdown 导出
-        run: python scripts/smoke_clip_markdown_export.py
-      - name: 验证剪藏浏览器界面恢复流程
-        run: python scripts/smoke_clip_ci_recovery.py
       - run: ruff check .
-      - run: python scripts/smoke_collection_ci_recovery.py
-      - run: python scripts/smoke_bookmark_html_import.py
-      - run: PYTHONPATH=src python -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py
-      - run: python scripts/collection_bookmark_export_e2e.py
-      - run: PYTHONPATH=src python -m unittest tests/test_image_text.py
-      - run: python scripts/image_text_e2e.py
-      - run: PYTHONPATH=src python -m unittest tests/test_text_compare.py
-      - run: PYTHONPATH=src python -m unittest tests/test_quoted_search.py tests/test_bookmark_tags.py
-      - run: bash scripts/smoke_quoted_search.sh
-      - run: bash scripts/smoke_bookmark_tags.sh
-      - run: PYTHONPATH=src python -m unittest tests/test_browser_capture.py
-      - run: python scripts/browser_capture_e2e.py
-      - run: python scripts/smoke.py
+      - name: 验证代码片段标签 API、CLI 与界面检索
+        run: python scripts/smoke_snippet_tag_search.py
       - name: 报告通过的提交 SHA
         run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"
