@@ -638,6 +638,10 @@ const title = '扩展真实浏览器页面标题';
 const pageContent = '扩展读取并保存的真实网页正文。';
 const initialTags = ['扩展初始标签', '快速收藏'];
 const editedTag = '收件箱编辑标签';
+const duplicateTitle = '相似提示原有收藏';
+const duplicateSourceUrl = 'https://saved.example.test/original';
+const duplicateContent = 'duplicate-warning-source-67291。原收藏正文包含完整的阅读室记录、细致笔记和逐项核对的资料，供相似内容提示检查来源与原文。';
+const similarContent = `${duplicateContent}\n这是新剪藏中补充的一句后续说明。`;
 
 (async () => {
   const context = await chromium.launchPersistentContext(profileDir, {
@@ -720,6 +724,7 @@ const editedTag = '收件箱编辑标签';
     assert.deepEqual([...savedClip.tags].sort(), [...initialTags].sort());
     assert.equal(savedClip.collection_id, collectionId);
 
+    await detail.close();
     const library = await context.newPage();
     await library.goto(`${baseUrl}/`);
     await library.locator('#clipList .clip-title').first().waitFor();
@@ -754,6 +759,71 @@ const editedTag = '收件箱编辑标签';
       await library.locator('#clipList .clip-card .tag').allTextContents(),
       [editedTag],
     );
+
+    const originalResponse = await source.request.post(`${baseUrl}/api/clips`, {
+      data: {
+        source_type: 'web',
+        title: duplicateTitle,
+        url: duplicateSourceUrl,
+        content: duplicateContent,
+      },
+    });
+    assert.equal(originalResponse.status(), 201);
+    const originalClip = await originalResponse.json();
+    await popup.locator('#pageContent').fill(similarContent);
+    await popup.locator('#saveClip').click();
+
+    const warning = popup.locator('section[aria-live="polite"]')
+      .filter({ hasText: '发现可能相似的剪藏' });
+    await warning.waitFor({ state: 'visible' });
+    await warning.getByText(duplicateTitle, { exact: true }).waitFor();
+    await warning.getByText(`来源：网页 · ${duplicateSourceUrl}`, { exact: true }).waitFor();
+    await warning.getByText(duplicateContent, { exact: false }).waitFor();
+    assert.equal(await popup.locator('#savedResult').isVisible(), false);
+    const originalLink = warning.getByRole('link', { name: '在收藏库中查看' });
+    const originalUrl = new URL(await originalLink.getAttribute('href'));
+    assert.equal(originalUrl.searchParams.get('clip'), String(originalClip.id));
+
+    const countBeforeConfirm = await source.request
+      .get(`${baseUrl}/api/clips?q=${encodeURIComponent('相似内容待保存')}`)
+      .then(response => response.json());
+    assert.equal(countBeforeConfirm.length, 0);
+    const originalBeforeConfirm = await source.request
+      .get(`${baseUrl}/api/clips/${originalClip.id}`)
+      .then(response => response.json());
+    assert.equal(originalBeforeConfirm.title, duplicateTitle);
+    assert.equal(originalBeforeConfirm.content, duplicateContent);
+    assert.equal(originalBeforeConfirm.url, duplicateSourceUrl);
+
+    const originalDetailPromise = context.waitForEvent('page');
+    await originalLink.click();
+    const originalDetail = await originalDetailPromise;
+    await originalDetail.waitForURL(originalUrl.href);
+    await originalDetail.locator('#detailDialog[open]').waitFor();
+    assert.equal(await originalDetail.locator('#detailTitle').textContent(), duplicateTitle);
+    assert.ok((await originalDetail.locator('#detailBody').textContent()).includes(duplicateContent));
+    await originalDetail.close();
+
+    await warning.getByRole('button', { name: '仍要保存新剪藏' }).click();
+    await popup.locator('#savedResult').waitFor({ state: 'visible' });
+    await popup.waitForFunction(() =>
+      document.querySelector('#status').textContent.includes('已保存到收件箱'),
+    );
+    const confirmedUrl = new URL(await popup.locator('#openClip').getAttribute('href'));
+    const confirmedId = Number(confirmedUrl.searchParams.get('clip'));
+    assert.ok(Number.isInteger(confirmedId) && confirmedId !== originalClip.id);
+    const confirmedClip = await source.request
+      .get(`${baseUrl}/api/clips/${confirmedId}`)
+      .then(response => response.json());
+    assert.equal(confirmedClip.title, title);
+    assert.equal(confirmedClip.content, similarContent);
+    const originalAfterConfirm = await source.request
+      .get(`${baseUrl}/api/clips/${originalClip.id}`)
+      .then(response => response.json());
+    assert.equal(originalAfterConfirm.title, duplicateTitle);
+    assert.equal(originalAfterConfirm.content, duplicateContent);
+    assert.equal(originalAfterConfirm.url, duplicateSourceUrl);
+
     console.log('真实 Chromium 扩展保存与回看检查通过');
   } finally {
     await context.close();
@@ -2075,7 +2145,7 @@ def browser_extension_end_to_end_smoke(
         server, base_url = start_server(database_path)
         saved_clips = request(
             base_url,
-            f"/api/clips?{urlencode({'q': '扩展真实浏览器页面标题'})}",
+            f"/api/clips?{urlencode({'q': '真实网页正文'})}",
         )
         assert len(saved_clips) == 1
         clip = request(base_url, f"/api/clips/{saved_clips[0]['id']}")
@@ -2085,18 +2155,32 @@ def browser_extension_end_to_end_smoke(
         assert clip["tags"] == ["收件箱编辑标签"]
         assert clip["collection_id"] == collection["id"]
         assert clip["in_inbox"] is True
-        assert clip["id"] in {
+        confirmed_matches = request(
+            base_url, f"/api/clips?{urlencode({'q': '后续说明'})}"
+        )
+        assert len(confirmed_matches) == 1
+        confirmed_clip = request(
+            base_url, f"/api/clips/{confirmed_matches[0]['id']}"
+        )
+        assert confirmed_clip["id"] != clip["id"]
+        assert confirmed_clip["title"] == clip["title"]
+        assert confirmed_clip["url"] == source_url
+        assert "这是新剪藏中补充的一句后续说明。" in confirmed_clip["content"]
+        assert confirmed_clip["collection_id"] == collection["id"]
+        assert confirmed_clip["in_inbox"] is True
+        inbox_clip_ids = {
             item["id"] for item in request(base_url, "/api/inbox")["clips"]
         }
+        assert {clip["id"], confirmed_clip["id"]} <= inbox_clip_ids
         assert [item["id"] for item in request(
             base_url, f"/api/clips?collection={collection['id']}"
-        )] == [clip["id"]]
+        )] == [confirmed_clip["id"], clip["id"]]
         persisted_collection = next(
             item
             for item in request(base_url, "/api/collections")
             if item["id"] == collection["id"]
         )
-        assert persisted_collection["clip_count"] == 1
+        assert persisted_collection["clip_count"] == 2
         assert [item["id"] for item in request(
             base_url, f"/api/clips?{urlencode({'q': '真实网页正文'})}"
         )] == [clip["id"]]

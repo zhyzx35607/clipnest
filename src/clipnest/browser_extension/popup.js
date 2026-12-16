@@ -323,7 +323,7 @@ refreshButton.addEventListener("click", () => loadCollections(true));
 collectionSelect.addEventListener("change", () => {
   chrome.storage.local.set({ collectionId: collectionSelect.value });
 });
-saveButton.addEventListener("click", savePage);
+saveButton.addEventListener("click", () => savePage());
 confirmSimilarButton.addEventListener("click", () => savePage(true));
 pageContent.addEventListener("input", invalidateSimilarWarning);
 tagsInput.addEventListener("input", invalidateSimilarWarning);

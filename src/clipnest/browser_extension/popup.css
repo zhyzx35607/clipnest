@@ -228,6 +228,10 @@ select {
   font-size: 12px;
 }
 
+.saved-result[hidden] {
+  display: none;
+}
+
 .saved-result a {
   color: #24573a;
   font-weight: 700;
