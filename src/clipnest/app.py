@@ -134,6 +134,7 @@ class BundleExportInput(BaseModel):
     clip_ids: list[int] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     template_ids: list[int] = Field(default_factory=list)
+    all_snippets: bool = False
     format: str = "markdown"
 
 
@@ -220,6 +221,7 @@ def prepare_bundle_import_record(record: object) -> tuple[dict[str, object] | No
     tags = record.get("标签", record.get("tags", []))
     url = record.get("链接", record.get("url", ""))
     notes = record.get("备注", record.get("notes", ""))
+    favorited = record.get("favorited", record.get("已收藏"))
     if (
         not display_title
         or not isinstance(content, str)
@@ -228,6 +230,7 @@ def prepare_bundle_import_record(record: object) -> tuple[dict[str, object] | No
         or any(not isinstance(tag, str) for tag in tags)
         or not isinstance(url, str)
         or not isinstance(notes, str)
+        or (favorited is not None and not isinstance(favorited, bool))
     ):
         return None, "unsupported"
 
@@ -265,6 +268,7 @@ def prepare_bundle_import_record(record: object) -> tuple[dict[str, object] | No
         "tags": normalized_tags,
         "url": url,
         "notes": notes,
+        "favorited": favorited,
     }, "ready"
 
 
@@ -305,7 +309,18 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     def resolve_bundle_clip_ids(
         payload: BundleExportInput, store: CollectionStore
     ) -> list[int]:
-        """Resolve tag-selected code snippets when no explicit clip IDs are given."""
+        """Resolve selected or complete-library code snippets for export."""
+        if payload.all_snippets:
+            return [
+                int(clip["id"])
+                for clip in store.list_clips()
+                if str(clip.get("source_type", ""))
+                .strip()
+                .casefold()
+                .replace("-", "_")
+                .replace(" ", "_")
+                in {"code", "code_snippet"}
+            ]
         if payload.clip_ids or not payload.tags:
             return list(payload.clip_ids)
         requested_tags = [tag.strip() for tag in payload.tags if tag.strip()]
@@ -327,7 +342,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         exporter = BundleExportService(store, templates)
         clip_ids = resolve_bundle_clip_ids(payload, store)
         return exporter.preview(
-            clip_ids, payload.format, template_ids=payload.template_ids
+            clip_ids,
+            payload.format,
+            template_ids=[] if payload.all_snippets else payload.template_ids,
         )
 
     @app.post("/api/bundle-export/download")
@@ -343,7 +360,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                 detail="没有找到符合所选标签的代码片段",
             )
         export_file = BundleExportService(store, templates).export(
-            clip_ids, payload.format, template_ids=payload.template_ids
+            clip_ids,
+            payload.format,
+            template_ids=[] if payload.all_snippets else payload.template_ids,
         )
         return Response(
             content=export_file.content,
@@ -399,6 +418,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
 
         return {
             "count": len(items),
+            "new_count": sum(item["status"] == "ready" for item in items),
+            "duplicate_count": sum(item["status"] == "skipped" for item in items),
+            "conflict_count": sum(item["status"] == "conflict" for item in items),
             "unsupported_count": unsupported_count,
             "items": items,
         }
