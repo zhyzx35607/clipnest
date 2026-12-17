@@ -970,6 +970,15 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return store.update_image_text(clip_id, raw_ocr_text=raw_text)
 
+    @app.get("/api/clips/{clip_id}/similar")
+    def list_similar_clips(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> list[dict]:
+        clip = store.get_clip(clip_id)
+        return store.find_similar_clips(
+            str(clip.get("content") or ""), exclude_clip_id=clip_id
+        )
+
     @app.get("/api/clips/{clip_id}")
     def get_clip(
         clip_id: int, store: CollectionStore = Depends(get_store)

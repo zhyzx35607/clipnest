@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import secrets
 import threading
 import uuid
 from datetime import UTC, datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -735,6 +737,73 @@ class CollectionStore:
                     group["count"] = len(clips)
 
             return [group for group in groups.values() if group["count"] >= 2]
+
+    def find_similar_clips(
+        self,
+        content: str,
+        exclude_clip_id: int | str | None = None,
+    ) -> list[dict[str, object]]:
+        """Find text and code clips with exact or meaningful body matches."""
+        if not isinstance(content, str):
+            raise ValueError("待匹配正文必须是字符串")
+        normalized_content = self._normalize_similarity_content(content)
+        if not normalized_content:
+            return []
+        normalized_exclude_id = (
+            self._normalize_id(exclude_clip_id)
+            if exclude_clip_id is not None
+            else None
+        )
+
+        matches: list[dict[str, object]] = []
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM clips WHERE trim(COALESCE(content, '')) <> '' "
+                "AND lower(replace(replace(trim(source_type), '-', '_'), ' ', '_')) "
+                "IN ('text', 'code', 'code_snippet') "
+                "ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+            for row in rows:
+                if normalized_exclude_id is not None and row["id"] == normalized_exclude_id:
+                    continue
+                candidate_content = self._normalize_similarity_content(row["content"])
+                if not candidate_content:
+                    continue
+
+                if candidate_content == normalized_content:
+                    match_type = "exact"
+                    similarity = 1.0
+                    matched_length = len(normalized_content)
+                else:
+                    similarity, matched_length, longest_match = (
+                        self._similarity_details(normalized_content, candidate_content)
+                    )
+                    if not self._is_meaningful_similarity(
+                        normalized_content,
+                        candidate_content,
+                        similarity,
+                        matched_length,
+                        longest_match,
+                    ):
+                        continue
+                    match_type = "similar"
+
+                clip = self._clip_dict(row)
+                clip["match_type"] = match_type
+                clip["similarity"] = similarity
+                clip["matched_length"] = matched_length
+                matches.append(clip)
+
+        matches.sort(
+            key=lambda clip: (
+                clip["match_type"] == "exact",
+                float(clip["similarity"]),
+                str(clip["created_at"]),
+                int(clip["id"]),
+            ),
+            reverse=True,
+        )
+        return matches
 
     def archive_clips(
         self, clip_ids: list[int], archived: bool
@@ -1688,6 +1757,50 @@ class CollectionStore:
     def _is_code_source_type(source_type: str) -> bool:
         normalized = source_type.strip().lower().replace("-", "_").replace(" ", "_")
         return normalized in {"code", "code_snippet"}
+
+    @staticmethod
+    def _normalize_similarity_content(content: object) -> str:
+        if not isinstance(content, str):
+            return ""
+        return content.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    @staticmethod
+    def _similarity_token_count(content: str) -> int:
+        return len(
+            re.findall(
+                r"[A-Za-z0-9_]+|[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]|[^\W\d_]",
+                content,
+                flags=re.UNICODE,
+            )
+        )
+
+    @staticmethod
+    def _similarity_details(left: str, right: str) -> tuple[float, int, int]:
+        matcher = SequenceMatcher(a=left, b=right, autojunk=False)
+        blocks = matcher.get_matching_blocks()
+        matched_length = sum(block.size for block in blocks)
+        longest_match = max((block.size for block in blocks), default=0)
+        return matcher.ratio(), matched_length, longest_match
+
+    @classmethod
+    def _is_meaningful_similarity(
+        cls,
+        left: str,
+        right: str,
+        similarity: float,
+        matched_length: int,
+        longest_match: int,
+    ) -> bool:
+        if similarity < 0.72:
+            return False
+        if min(len(left), len(right)) < 20:
+            return False
+        if min(cls._similarity_token_count(left), cls._similarity_token_count(right)) < 4:
+            return False
+        shorter_length = min(len(left), len(right))
+        if matched_length < max(12, int(shorter_length * 0.45)):
+            return False
+        return longest_match >= max(8, int(shorter_length * 0.2))
 
     @staticmethod
     def _normalize_name(name: str) -> str:

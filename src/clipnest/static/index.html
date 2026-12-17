@@ -223,6 +223,17 @@
     .code-history-selection h4 { margin: 0; font-size: 14px; }
     .code-history-notes { margin: 0; color: var(--muted); font-size: 13px; white-space: pre-wrap; }
     .code-history-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .similar-clips-section { display: grid; gap: 12px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .similar-clips-section h3 { margin: 0; font-size: 16px; }
+    .similar-clips-status, .similar-clips-empty, .similar-clips-notice { margin: 0; color: var(--muted); font-size: 13px; }
+    .similar-clips-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .similar-clip-card { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .similar-clip-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .similar-clip-open { border: 0; padding: 0; background: transparent; color: var(--green-dark); font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+    .similar-clip-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .similar-clip-match { border-radius: 999px; padding: 3px 8px; background: var(--soft-green); color: var(--green-dark); font-size: 11px; font-weight: 700; }
+    .similar-clip-meta, .similar-clip-tags { margin: 0; color: var(--muted); font-size: 12px; }
+    .similar-clip-excerpt { max-height: 4.8em; margin: 0; overflow: hidden; color: var(--ink); font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     .code-history-comparison { display: grid; gap: 12px; }
     .code-history-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .code-history-compare-grid h4, .code-history-diff-heading { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
@@ -760,6 +771,7 @@
         <h2 id="detailTitle">剪藏详情</h2>
         <div class="results-actions">
           <a class="quiet-button download-link" id="exportClipEpub" download>下载 EPUB</a>
+          <button class="quiet-button" id="findSimilarClipsButton" type="button" hidden>查找相似片段</button>
           <button class="quiet-button" id="compareClipFromDetail" type="button" hidden>与另一段文字对比</button>
           <button class="quiet-button" id="makeTemplateFromClip" type="button" hidden>转为填空模板</button>
           <button class="quiet-button" id="closeDialog" type="button">关闭</button>
@@ -798,6 +810,13 @@
             <div><h4 class="code-history-diff-heading">服务端差异</h4><pre class="code-history-diff" id="codeHistoryDiff"></pre></div>
           </section>
         </section>
+      </section>
+      <section class="similar-clips-section" id="similarClipsSection" hidden aria-labelledby="similarClipsHeading">
+        <h3 id="similarClipsHeading">相似片段</h3>
+        <p class="similar-clips-notice" id="similarClipsNotice">匹配结果仅供人工核查建议；不会自动合并或删除剪藏。</p>
+        <p class="similar-clips-status" id="similarClipsStatus" role="status" aria-live="polite" hidden></p>
+        <p class="similar-clips-empty" id="similarClipsEmpty" role="status" aria-live="polite" hidden>没有找到相似片段。</p>
+        <ul class="similar-clips-list" id="similarClipsList" aria-label="相似片段结果"></ul>
       </section>
       <p class="match-location-status" id="matchLocationStatus" aria-live="polite" hidden></p>
       <section class="detail-content-editor" id="detailContentEditorSection" hidden aria-labelledby="detailContentHeading">
@@ -955,6 +974,7 @@
     let codeHistoryVersions = [];
     let codeHistoryRequestId = 0;
     let codeHistoryCompareRequestId = 0;
+    let similarClipsRequestId = 0;
     let selectedCodeHistoryVersion = null;
     let filterTimeout = null;
     let archiveActionBusy = false;
@@ -1215,8 +1235,98 @@
       return fallback;
     }
 
+    function resetSimilarClips() {
+      similarClipsRequestId += 1;
+      document.querySelector("#findSimilarClipsButton").disabled = false;
+      document.querySelector("#similarClipsSection").hidden = true;
+      document.querySelector("#similarClipsStatus").hidden = true;
+      document.querySelector("#similarClipsStatus").textContent = "";
+      document.querySelector("#similarClipsEmpty").hidden = true;
+      document.querySelector("#similarClipsList").replaceChildren();
+    }
+
+    async function loadSimilarClips(clipId) {
+      const requestId = ++similarClipsRequestId;
+      const findButton = document.querySelector("#findSimilarClipsButton");
+      const section = document.querySelector("#similarClipsSection");
+      const status = document.querySelector("#similarClipsStatus");
+      const empty = document.querySelector("#similarClipsEmpty");
+      const list = document.querySelector("#similarClipsList");
+      section.hidden = false;
+      status.hidden = false;
+      status.textContent = "正在查找相似片段…";
+      empty.hidden = true;
+      list.replaceChildren();
+      findButton.disabled = true;
+
+      try {
+        const matches = await request(`/api/clips/${clipId}/similar`);
+        if (state.activeClipId !== clipId || requestId !== similarClipsRequestId) return;
+        if (!Array.isArray(matches)) throw new Error("服务返回了无效的相似片段列表。");
+        status.hidden = true;
+        if (!matches.length) {
+          empty.hidden = false;
+          return;
+        }
+
+        for (const match of matches) {
+          const item = document.createElement("li");
+          const card = document.createElement("article");
+          card.className = "similar-clip-card";
+          const head = document.createElement("div");
+          head.className = "similar-clip-card-head";
+          const openButton = button(
+            match.title || match.url || `剪藏 #${match.id}`,
+            "similar-clip-open",
+            "open-similar-clip",
+            { "data-id": String(match.id) }
+          );
+          head.append(openButton);
+          const matchBadge = document.createElement("span");
+          matchBadge.className = "similar-clip-match";
+          matchBadge.textContent = match.match_type === "exact" ? "正文相同" : "高度相似";
+          head.append(matchBadge);
+          const similarity = Number(match.similarity);
+          const matchedLength = Number(match.matched_length);
+          const details = [
+            Number.isFinite(similarity) ? `相似度 ${Math.round(similarity * 100)}%` : "",
+            Number.isFinite(matchedLength) ? `${matchedLength} 个字符重合` : ""
+          ].filter(Boolean);
+          const meta = document.createElement("p");
+          meta.className = "similar-clip-meta";
+          meta.textContent = details.join(" · ");
+          card.append(head, meta);
+          const tags = Array.isArray(match.tags) ? match.tags.filter(Boolean) : [];
+          const tagSummary = document.createElement("p");
+          tagSummary.className = "similar-clip-tags";
+          tagSummary.textContent = `标签：${tags.length ? tags.join("、") : "无"}`;
+          card.append(tagSummary);
+          const content = String(match.content || "").trim();
+          if (content) {
+            const excerpt = document.createElement("p");
+            excerpt.className = "similar-clip-excerpt";
+            excerpt.textContent = content.length > 240 ? `${content.slice(0, 240)}…` : content;
+            card.append(excerpt);
+          }
+          item.append(card);
+          list.append(item);
+        }
+      } catch (error) {
+        if (state.activeClipId === clipId && requestId === similarClipsRequestId) {
+          status.hidden = false;
+          status.textContent = `查找相似片段失败：${error.message || "请稍后重试。"}`;
+        }
+      } finally {
+        if (state.activeClipId === clipId && requestId === similarClipsRequestId) {
+          findButton.disabled = false;
+        }
+      }
+    }
+
     async function openClip(id, match = null) {
       state.activeClipId = id;
+      resetSimilarClips();
+      document.querySelector("#findSimilarClipsButton").hidden = true;
       resetCodeHistory();
       renderHighlightMessage(document.querySelector("#detailHighlights"), "正在读取摘录…");
       const matchLocationStatus = document.querySelector("#matchLocationStatus");
@@ -1252,6 +1362,9 @@
       };
       const normalizedSourceType = String(clip.source_type || "").toLowerCase().replace(/[\s_-]+/g, "_");
       const isCode = normalizedSourceType === "code" || normalizedSourceType === "code_snippet";
+      const isText = normalizedSourceType === "text";
+      document.querySelector("#findSimilarClipsButton").hidden =
+        !(String(clip.content || "").trim() && (isText || isCode));
       const isImage = clip.source_type === "image";
       if (isImage) addRow("类型", "图片截图");
       else if (clip.url) addRow("链接", clip.url, true);
@@ -4242,6 +4355,19 @@
     });
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
+    document.querySelector("#findSimilarClipsButton").addEventListener("click", () => {
+      if (state.activeClipId) loadSimilarClips(state.activeClipId);
+    });
+    document.querySelector("#similarClipsList").addEventListener("click", async event => {
+      const openButton = event.target.closest('button[data-action="open-similar-clip"]');
+      const clipId = Number(openButton?.dataset.id);
+      if (!openButton || !Number.isSafeInteger(clipId) || clipId <= 0) return;
+      try {
+        await openClip(clipId);
+      } catch (error) {
+        showError(error);
+      }
+    });
     detailDialog.addEventListener("click", event => {
       if (event.target === detailDialog) detailDialog.close();
     });
