@@ -357,6 +357,7 @@ class CollectionStore:
         tags: list[str] | tuple[str, ...] | None = None,
         notes: str | None = None,
         content: str | None = None,
+        language: str | None = None,
         collection_id: int | str | None = None,
     ) -> dict[str, object]:
         normalized_id = self._normalize_id(clip_id)
@@ -366,29 +367,54 @@ class CollectionStore:
             raise ValueError("备注必须是字符串")
         if content is not None and not isinstance(content, str):
             raise ValueError("剪藏内容必须是字符串")
+        if language is not None and not isinstance(language, str):
+            raise ValueError("语言标记必须是字符串")
         normalized_tags = self._normalize_tags(tags) if tags is not None else None
+        normalized_language = (language.strip() or None) if language is not None else None
         normalized_collection_id = (
             self._normalize_id(collection_id) if collection_id is not None else None
         )
         with self._lock, self._connection:
             self._require_clip(normalized_id)
-            clip_source_type = self._connection.execute(
-                "SELECT source_type FROM clips WHERE id = ?", (normalized_id,)
-            ).fetchone()["source_type"]
+            current = self._connection.execute(
+                "SELECT * FROM clips WHERE id = ?", (normalized_id,)
+            ).fetchone()
+            clip_source_type = current["source_type"]
             if normalized_collection_id is not None:
                 self._require_collection(normalized_collection_id)
             now = self._now()
             updates: list[str] = []
             values: list[object] = []
-            if title is not None:
+            next_title = title.strip() if title is not None else current["title"]
+            next_notes = notes.strip() if notes is not None else current["notes"]
+            next_content = (
+                (content if self._is_code_source_type(clip_source_type) else content.strip())
+                if content is not None
+                else current["content"]
+            )
+            next_language = normalized_language if language is not None else current["language"]
+            versioned_change = self._is_code_source_type(clip_source_type) and any(
+                (
+                    next_title != current["title"],
+                    next_notes != current["notes"],
+                    next_content != current["content"],
+                    next_language != current["language"],
+                )
+            )
+            if versioned_change:
+                self._insert_clip_version(normalized_id, current)
+            if title is not None and next_title != current["title"]:
                 updates.append("title = ?")
-                values.append(title.strip())
-            if notes is not None:
+                values.append(next_title)
+            if notes is not None and next_notes != current["notes"]:
                 updates.append("notes = ?")
-                values.append(notes.strip())
-            if content is not None:
+                values.append(next_notes)
+            if content is not None and next_content != current["content"]:
                 updates.append("content = ?")
-                values.append(content if clip_source_type == "code" else content.strip())
+                values.append(next_content)
+            if language is not None and next_language != current["language"]:
+                updates.append("language = ?")
+                values.append(next_language)
             if updates:
                 updates.append("updated_at = ?")
                 values.extend((now, normalized_id))
@@ -418,6 +444,76 @@ class CollectionStore:
                         "UPDATE collections SET updated_at = ? WHERE id = ?",
                         (now, normalized_collection_id),
                     )
+            return self._get_clip(normalized_id)
+
+    def list_clip_versions(self, clip_id: int | str) -> list[dict[str, object]]:
+        normalized_id = self._normalize_id(clip_id)
+        with self._lock:
+            clip = self._connection.execute(
+                "SELECT source_type FROM clips WHERE id = ?", (normalized_id,)
+            ).fetchone()
+            if clip is None:
+                raise LookupError("找不到剪藏")
+            if not self._is_code_source_type(clip["source_type"]):
+                return []
+            rows = self._connection.execute(
+                "SELECT * FROM clip_versions WHERE clip_id = ? ORDER BY id DESC",
+                (normalized_id,),
+            ).fetchall()
+            return [self._clip_version_dict(row) for row in rows]
+
+    def get_clip_version(
+        self, clip_id: int | str, version_id: int | str
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        normalized_version_id = self._normalize_id(version_id)
+        with self._lock:
+            self._require_clip(normalized_id)
+            row = self._connection.execute(
+                "SELECT * FROM clip_versions WHERE id = ? AND clip_id = ?",
+                (normalized_version_id, normalized_id),
+            ).fetchone()
+            if row is None:
+                raise LookupError("找不到代码片段版本")
+            return self._clip_version_dict(row)
+
+    def restore_clip_version(
+        self, clip_id: int | str, version_id: int | str
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        normalized_version_id = self._normalize_id(version_id)
+        with self._lock, self._connection:
+            current = self._connection.execute(
+                "SELECT * FROM clips WHERE id = ?", (normalized_id,)
+            ).fetchone()
+            if current is None:
+                raise LookupError("找不到剪藏")
+            if not self._is_code_source_type(current["source_type"]):
+                raise LookupError("找不到代码片段版本")
+            version = self._connection.execute(
+                "SELECT * FROM clip_versions WHERE id = ? AND clip_id = ?",
+                (normalized_version_id, normalized_id),
+            ).fetchone()
+            if version is None:
+                raise LookupError("找不到代码片段版本")
+            changed = any(
+                current[field] != version[field]
+                for field in ("title", "content", "language", "notes")
+            )
+            if changed:
+                self._insert_clip_version(normalized_id, current)
+                self._connection.execute(
+                    "UPDATE clips SET title = ?, content = ?, language = ?, notes = ?, "
+                    "updated_at = ? WHERE id = ?",
+                    (
+                        version["title"],
+                        version["content"],
+                        version["language"],
+                        version["notes"],
+                        self._now(),
+                        normalized_id,
+                    ),
+                )
             return self._get_clip(normalized_id)
 
     def complete_clip(self, clip_id: int | str) -> dict[str, object]:
@@ -1220,6 +1316,18 @@ class CollectionStore:
                 CREATE INDEX IF NOT EXISTS clips_created_at_idx ON clips(created_at DESC);
                 CREATE INDEX IF NOT EXISTS clips_source_domain_idx ON clips(source_domain);
 
+                CREATE TABLE IF NOT EXISTS clip_versions (
+                    id INTEGER PRIMARY KEY,
+                    clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    language TEXT,
+                    notes TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS clip_versions_clip_created_idx
+                    ON clip_versions(clip_id, id DESC);
+
                 CREATE TABLE IF NOT EXISTS clip_images (
                     clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE,
                     image_data BLOB NOT NULL,
@@ -1418,6 +1526,33 @@ class CollectionStore:
             "collection_ids": collection_ids,
             "tags": [tag_row["tag"] for tag_row in tags],
         }
+
+    @staticmethod
+    def _clip_version_dict(row: sqlite3.Row) -> dict[str, object]:
+        return {
+            "id": row["id"],
+            "clip_id": row["clip_id"],
+            "created_at": row["created_at"],
+            "title": row["title"],
+            "content": row["content"],
+            "language": row["language"],
+            "notes": row["notes"],
+        }
+
+    def _insert_clip_version(self, clip_id: int, clip: sqlite3.Row) -> int:
+        cursor = self._connection.execute(
+            "INSERT INTO clip_versions (clip_id, created_at, title, content, language, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                clip_id,
+                self._now(),
+                clip["title"],
+                clip["content"],
+                clip["language"],
+                clip["notes"],
+            ),
+        )
+        return int(cursor.lastrowid)
 
     def _get_collection(self, collection_id: int) -> dict[str, object]:
         row = self._connection.execute(
