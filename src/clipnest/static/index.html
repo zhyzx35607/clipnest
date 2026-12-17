@@ -452,6 +452,8 @@
           </select>
           <label class="sr-only" for="queryFilter">搜索标题、网址、备注等内容</label>
           <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、网址、备注、正文、标签、来源域名、网页快照或修订截图文字">
+          <label class="sr-only" for="snippetQueryFilter">仅搜索代码片段正文</label>
+          <input id="snippetQueryFilter" name="snippet_q" placeholder="仅搜索代码片段正文">
           <label class="sr-only" for="tagFilter">按标签筛选，可输入多个标签</label>
           <input id="tagFilter" name="tags" list="tagOptions" placeholder="输入标签，多个标签用逗号分隔">
           <datalist id="tagOptions"></datalist>
@@ -812,7 +814,7 @@
   <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
-      collections: [], selectedCollection: null, tags: [], tag: "", source: "", query: "", archivedFilter: "all",
+      collections: [], selectedCollection: null, tags: [], tag: "", source: "", query: "", snippetQuery: "", archivedFilter: "all",
       clips: [], duplicateGroups: [], duplicateCount: 0, duplicateLoadError: "", inboxClips: [], inboxCount: 0, templates: [],
       selectedClipIds: new Set(),
       selectedTemplateIds: new Set(),
@@ -2594,9 +2596,11 @@
       if (!state.clips.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = state.selectedCollection !== null || state.query || state.tags.length || state.source || state.archivedFilter !== "all"
-          ? "没有符合筛选条件的剪藏。请调整或清除筛选条件。"
-          : "还没有剪藏。保存一个链接或一段文字后即可在这里查找。";
+        empty.textContent = state.snippetQuery
+          ? "没有找到匹配的代码片段正文。请调整或清除筛选条件。"
+          : state.selectedCollection !== null || state.query || state.tags.length || state.source || state.archivedFilter !== "all"
+            ? "没有符合筛选条件的剪藏。请调整或清除筛选条件。"
+            : "还没有剪藏。保存一个链接或一段文字后即可在这里查找。";
         clipList.append(empty);
         updateBulkExportControls();
         return;
@@ -2618,8 +2622,18 @@
         meta.className = "clip-meta";
         const source = document.createElement("span");
         source.className = "source";
-        source.textContent = clip.source_type === "image" ? "截图图片" : clip.source_domain || "未知来源";
+        const codeClip = isCodeClip(clip);
+        source.textContent = clip.source_type === "image"
+          ? "截图图片"
+          : codeClip ? "代码片段" : clip.source_domain || "未知来源";
         meta.append(source);
+        if (codeClip) {
+          const language = document.createElement("span");
+          language.className = "code-language-badge";
+          language.textContent = String(clip.language || "").trim() || "未指定语言";
+          language.setAttribute("aria-label", `代码语言：${language.textContent}`);
+          meta.append(language);
+        }
         if (clip.created_at) {
           const date = document.createElement("span"); date.textContent = clipDate(clip.created_at); meta.append(date);
         }
@@ -2719,6 +2733,7 @@
         for (const tag of state.tags) params.append("tags", tag);
         if (state.source) params.set("source", state.source);
         if (state.query) params.set("q", state.query);
+        if (state.snippetQuery) params.set("snippet_q", state.snippetQuery);
         if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
         const duplicateGroupsPromise = request("/api/clips/duplicates")
           .then(data => ({ data }))
@@ -2900,10 +2915,12 @@
         form.reset();
         state.selectedCollection = null;
         state.query = "";
+        state.snippetQuery = "";
         state.tags = [];
         state.tag = "";
         state.source = "";
         document.querySelector("#queryFilter").value = "";
+        document.querySelector("#snippetQueryFilter").value = "";
         document.querySelector("#tagFilter").value = "";
         document.querySelector("#sourceFilter").value = "";
         await refresh();
@@ -3226,6 +3243,7 @@
       const collection = document.querySelector("#collectionFilter").value;
       state.selectedCollection = collection ? Number(collection) : null;
       state.query = document.querySelector("#queryFilter").value.trim();
+      state.snippetQuery = document.querySelector("#snippetQueryFilter").value.trim();
       state.tags = normalizedFilterTags(document.querySelector("#tagFilter").value);
       state.tag = state.tags.join(", ");
       state.source = document.querySelector("#sourceFilter").value.trim();
@@ -3246,7 +3264,7 @@
     });
     document.querySelector("#collectionFilter").addEventListener("change", applyFilters);
     document.querySelector("#archivedFilter").addEventListener("change", applyFilters);
-    document.querySelectorAll("#queryFilter, #tagFilter, #sourceFilter").forEach(input => {
+    document.querySelectorAll("#queryFilter, #snippetQueryFilter, #tagFilter, #sourceFilter").forEach(input => {
       input.addEventListener("input", event => {
         if (event.isComposing) return;
         scheduleFilterRefresh();

@@ -462,6 +462,7 @@ class CollectionStore:
         query: str | None = None,
         archived: str = "all",
         tags: list[str] | tuple[str, ...] | None = None,
+        snippet_query: str | None = None,
     ) -> list[dict[str, object]]:
         clauses: list[str] = []
         parameters: list[object] = []
@@ -501,6 +502,7 @@ class CollectionStore:
             parameters.append(self._normalize_source_filter(source))
 
         search_term, _ = self._search_term(query)
+        snippet_search_term, _ = self._search_term(snippet_query)
         snapshots_available = False
         if search_term:
             with self._lock:
@@ -522,6 +524,13 @@ class CollectionStore:
             parameters.extend([search_pattern] * 7)
             if snapshots_available:
                 parameters.append(search_pattern)
+
+        if snippet_search_term:
+            clauses.append(
+                "lower(replace(replace(trim(clips.source_type), '-', '_'), ' ', '_')) "
+                "IN ('code', 'code_snippet') AND clips.content LIKE ? ESCAPE char(92)"
+            )
+            parameters.append(f"%{self._escape_like(snippet_search_term)}%")
 
         where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         if collection_id is not None:
@@ -547,9 +556,10 @@ class CollectionStore:
                 parameters,
             ).fetchall()
             clips = [self._clip_dict(row) for row in rows]
-            if search_term:
+            match_term = snippet_search_term or search_term
+            if match_term:
                 for clip, row in zip(clips, rows, strict=True):
-                    self._add_match_details(clip, row, search_term)
+                    self._add_match_details(clip, row, match_term)
             return clips
 
     def list_duplicate_groups(self) -> list[dict[str, object]]:

@@ -538,6 +538,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         tags: list[str] | None = Query(default=None),
         source: str | None = None,
         q: str | None = None,
+        snippet_q: str | None = None,
         archived: str = "all",
     ) -> list[dict]:
         parsed_tags = [
@@ -552,6 +553,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             tags=parsed_tags or None,
             source=source,
             query=q,
+            snippet_query=snippet_q,
             archived=archived,
         )
 
