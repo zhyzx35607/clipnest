@@ -276,6 +276,14 @@ python -m clipnest export-snippets-html "Python" --output "Python 代码片段.h
 
 如果没有选择代码片段（包括只选择了其他类型的剪藏），不会生成 ZIP；页面会提示先选择代码片段再导出。
 
+可在“设置”页的“导入收藏合集”区域选择 ClipNest 导出的 ZIP 或 JSON 文件。先点击“预览合集”检查条目状态，再点击“确认导入”；导入仅处理代码片段，标题、语言、标签、链接、备注和正文会保留，不支持的条目会标明并跳过。重复导入时，标识和内容均相同的片段会显示“已跳过”；标识相同但内容或元数据不同的条目会显示“存在冲突，已跳过”，不会覆盖本地片段。导入结果会分别显示新增、跳过、冲突和不支持的数量。
+
+可运行精简的真实 HTTP 端到端烟测，在 `$TMPDIR` 下创建隔离数据库，验证多选 ZIP 导出、元数据与正文导入、重复跳过及冲突保护：
+
+```sh
+python scripts/smoke_snippet_bundle_export.py
+```
+
 API 可用重复的 `tags` 查询参数或逗号分隔值筛选剪藏，例如 `GET /api/clips?tags=Python&tags=异步`。多个标签采用 AND 语义，必须同时匹配。`POST /api/bundle-export/preview` 和 `/download` 在未提供剪藏编号时也接受 `tags` 筛选条件，按标签选择符合条件的代码片段；提供了 `clip_ids` 时则按显式编号导出：
 
 ```sh

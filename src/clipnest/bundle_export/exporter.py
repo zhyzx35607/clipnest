@@ -145,6 +145,7 @@ class BundleExportService:
         return {
             "key": f"clip-{clip['id']}",
             "id": clip["id"],
+            "bundle_id": clip["bundle_id"],
             "kind": kind,
             "source_type": source_type,
             "title": str(clip["title"]),
@@ -216,6 +217,7 @@ class BundleExportService:
                     "标签": item["tags"],
                     "创建时间": item["created_at"],
                     "来源": item["source"],
+                    "bundle_id": item.get("bundle_id"),
                     "链接": item["url"],
                     "正文": item["content"],
                     "备注": item["notes"],

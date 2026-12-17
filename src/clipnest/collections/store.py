@@ -208,7 +208,9 @@ class CollectionStore:
             raise ValueError("备注必须是字符串")
         normalized_title = title.strip()
         normalized_language = (language.strip() or None) if language is not None else None
-        normalized_tags = sorted(self._normalize_tags(tags), key=str.casefold)
+        normalized_tags = sorted(
+            self._normalize_tags(tags), key=lambda tag: (tag.casefold(), tag)
+        )
         normalized_url, source_domain = (
             self._normalize_url(url) if url.strip() else ("", "")
         )
@@ -225,7 +227,10 @@ class CollectionStore:
                     and clip["title"] == normalized_title
                     and clip["content"] == content
                     and clip["language"] == normalized_language
-                    and clip["tags"] == normalized_tags
+                    and sorted(
+                        clip["tags"], key=lambda tag: (tag.casefold(), tag)
+                    )
+                    == normalized_tags
                     and clip["url"] == normalized_url
                     and clip["notes"] == normalized_notes
                 )
@@ -269,7 +274,9 @@ class CollectionStore:
         normalized_bundle_id = self._normalize_bundle_id(bundle_id)
         normalized_title = title.strip() if isinstance(title, str) else ""
         normalized_language = (language.strip() or None) if isinstance(language, str) else None
-        normalized_tags = sorted(self._normalize_tags(tags), key=str.casefold)
+        normalized_tags = sorted(
+            self._normalize_tags(tags), key=lambda tag: (tag.casefold(), tag)
+        )
         normalized_url, _ = (
             self._normalize_url(url)
             if isinstance(url, str) and url.strip()
@@ -288,7 +295,10 @@ class CollectionStore:
                 and clip["title"] == normalized_title
                 and clip["content"] == content
                 and clip["language"] == normalized_language
-                and clip["tags"] == normalized_tags
+                and sorted(
+                    clip["tags"], key=lambda tag: (tag.casefold(), tag)
+                )
+                == normalized_tags
                 and clip["url"] == normalized_url
                 and clip["notes"] == normalized_notes
             )

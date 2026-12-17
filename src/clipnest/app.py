@@ -39,6 +39,9 @@ from clipnest.snippet_templates import (
 from clipnest.text_compare import compare_text
 
 MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024
+MAX_BUNDLE_IMPORT_BYTES = 64 * 1024 * 1024
+MAX_BUNDLE_INDEX_BYTES = 32 * 1024 * 1024
+MAX_BUNDLE_RECORDS = 10_000
 
 
 class ClipInput(BaseModel):
@@ -152,15 +155,25 @@ def parse_bundle_import_records(content: bytes, filename: str) -> list[object]:
     """Read a JSON bundle index from a standalone file or a ZIP archive."""
     if not content:
         raise ValueError("合集文件不能为空")
+    if len(content) > MAX_BUNDLE_IMPORT_BYTES:
+        raise ValueError("合集文件不能超过 64 MiB")
     suffix = Path(filename).suffix.casefold()
     try:
         if suffix == ".zip":
             with zipfile.ZipFile(BytesIO(content)) as archive:
-                try:
-                    index_data = archive.read("索引.json")
-                except KeyError as error:
-                    raise ValueError("ZIP 合集中缺少索引.json") from error
+                index_files = [
+                    item for item in archive.infolist() if item.filename == "索引.json"
+                ]
+                if not index_files:
+                    raise ValueError("ZIP 合集中缺少索引.json")
+                if len(index_files) != 1:
+                    raise ValueError("ZIP 合集不能包含重复的索引.json")
+                if index_files[0].file_size > MAX_BUNDLE_INDEX_BYTES:
+                    raise ValueError("合集索引不能超过 32 MiB")
+                index_data = archive.read(index_files[0])
         elif suffix == ".json":
+            if len(content) > MAX_BUNDLE_INDEX_BYTES:
+                raise ValueError("合集索引不能超过 32 MiB")
             index_data = content
         else:
             raise ValueError("合集文件必须是 ZIP 或 JSON 格式")
@@ -172,7 +185,22 @@ def parse_bundle_import_records(content: bytes, filename: str) -> list[object]:
 
     if not isinstance(index, dict) or not isinstance(index.get("收藏内容"), list):
         raise ValueError("合集索引必须包含收藏内容数组")
-    return index["收藏内容"]
+    records = index["收藏内容"]
+    if len(records) > MAX_BUNDLE_RECORDS:
+        raise ValueError("合集最多支持导入 10000 条内容")
+    return records
+
+
+async def read_bundle_import_records(request: Request, filename: str) -> list[object]:
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_BUNDLE_IMPORT_BYTES:
+            raise HTTPException(status_code=413, detail="合集文件不能超过 64 MiB")
+        content.extend(chunk)
+    try:
+        return parse_bundle_import_records(bytes(content), filename)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 def prepare_bundle_import_record(record: object) -> tuple[dict[str, object] | None, str]:
@@ -327,6 +355,93 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                 )
             },
         )
+
+    @app.post("/api/bundle-import/preview")
+    async def preview_bundle_import(
+        request: Request,
+        filename: str = Query(...),
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        records = await read_bundle_import_records(request, filename)
+
+        items = []
+        unsupported_count = 0
+        seen_records: dict[str, dict[str, object]] = {}
+        for record in records:
+            prepared, status = prepare_bundle_import_record(record)
+            title = ""
+            if isinstance(record, dict):
+                raw_title = record.get("标题", record.get("title", ""))
+                title = raw_title if isinstance(raw_title, str) else ""
+            if prepared is None:
+                status = "unsupported"
+                unsupported_count += 1
+            else:
+                try:
+                    status, _ = store.inspect_bundle_clip(**prepared)
+                    normalized = {
+                        **prepared,
+                        "tags": tuple(
+                            sorted(
+                                prepared["tags"],
+                                key=lambda tag: (str(tag).casefold(), str(tag)),
+                            )
+                        ),
+                    }
+                    previous = seen_records.get(str(prepared["bundle_id"]))
+                    if status == "ready" and previous is not None:
+                        status = "skipped" if normalized == previous else "conflict"
+                    seen_records.setdefault(str(prepared["bundle_id"]), normalized)
+                except ValueError:
+                    status = "unsupported"
+                    unsupported_count += 1
+            items.append({"title": title, "status": status})
+
+        return {
+            "count": len(items),
+            "unsupported_count": unsupported_count,
+            "items": items,
+        }
+
+    @app.post("/api/bundle-import/confirm")
+    async def confirm_bundle_import(
+        request: Request,
+        filename: str = Query(...),
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        records = await read_bundle_import_records(request, filename)
+
+        items = []
+        counts = {"imported": 0, "skipped": 0, "conflicts": 0, "unsupported": 0}
+        for record in records:
+            prepared, status = prepare_bundle_import_record(record)
+            title = ""
+            if isinstance(record, dict):
+                raw_title = record.get("标题", record.get("title", ""))
+                title = raw_title if isinstance(raw_title, str) else ""
+            if prepared is None:
+                counts["unsupported"] += 1
+                items.append({"title": title, "status": "unsupported"})
+                continue
+
+            try:
+                status, clip = store.import_code_clip(**prepared)
+            except ValueError:
+                counts["unsupported"] += 1
+                items.append({"title": title, "status": "unsupported"})
+                continue
+
+            if status == "imported":
+                counts["imported"] += 1
+            elif status == "skipped":
+                counts["skipped"] += 1
+            else:
+                counts["conflicts"] += 1
+            items.append(
+                {"id": clip["id"], "title": title, "status": status}
+            )
+
+        return {**counts, "items": items}
 
     @app.post("/api/snippet-gallery/download")
     def download_snippet_gallery(
