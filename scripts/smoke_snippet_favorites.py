@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from smoke_code_snippet_preview import (
     chromium_executable,
@@ -18,7 +19,9 @@ from smoke_code_snippet_preview import (
 
 TARGET_TITLE = "Snippet favorites smoke target"
 OTHER_TITLE = "Snippet favorites smoke other"
-TARGET_CONTENT = "def favorite_target():\n    return True\n"
+TARGET_TAG = "snippet-favorites-smoke"
+TARGET_MARKER = "snippet_favorites_combined_filter_marker"
+TARGET_CONTENT = f"def favorite_target():\n    return '{TARGET_MARKER}'\n"
 OTHER_CONTENT = "def other_snippet():\n    return False\n"
 
 
@@ -32,6 +35,7 @@ def create_snippets(base_url: str) -> tuple[int, int]:
             "content": TARGET_CONTENT,
             "source_type": "code",
             "language": "python",
+            "tags": [TARGET_TAG],
         },
     )
     other = request_json(
@@ -56,6 +60,24 @@ def favorite_ids(base_url: str) -> list[int]:
     clips = request_json(base_url, "/api/clips?favorited_only=true")
     assert isinstance(clips, list), clips
     return [clip["id"] for clip in clips]
+
+
+def assert_combined_favorite_filter(base_url: str, target_clip_id: int) -> None:
+    query = urlencode(
+        {
+            "favorited_only": "true",
+            "snippet_q": TARGET_MARKER,
+            "language": "python",
+            "tags": TARGET_TAG,
+        }
+    )
+    clips = request_json(base_url, f"/api/clips?{query}")
+    assert isinstance(clips, list), clips
+    actual_ids = [clip["id"] for clip in clips]
+    assert actual_ids == [target_clip_id], (
+        "Combined favorite, content, language, and tag filters returned "
+        f"{actual_ids!r}; expected {[target_clip_id]!r}"
+    )
 
 
 def wait_for_favorite_filter(page: Any, target_clip_id: int) -> None:
@@ -143,6 +165,7 @@ def run_browser_smoke(
                     f"{favorite_response.text()}"
                 )
                 assert favorite_response.json().get("favorited") is True
+                assert_combined_favorite_filter(base_url, target_clip_id)
                 page.wait_for_function(
                     "clipId => {"
                     "const button = [...document.querySelectorAll("
@@ -161,6 +184,7 @@ def run_browser_smoke(
             else:
                 assert target_favorite.get_attribute("aria-pressed") == "true"
                 assert favorite_ids(base_url) == [target_clip_id]
+                assert_combined_favorite_filter(base_url, target_clip_id)
                 page.locator("#favoritedOnlyFilter").check()
                 wait_for_favorite_filter(page, target_clip_id)
                 assert target_favorite.get_attribute("aria-pressed") == "true"
