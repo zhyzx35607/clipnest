@@ -489,6 +489,7 @@
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
+          <button class="quiet-button" id="downloadSelectedCodeZip" type="button">下载已选代码 ZIP</button>
           <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
           <button class="quiet-button" id="downloadFilteredCodeHtml" type="button" disabled>下载当前结果代码离线 HTML</button>
           <span class="bulk-export-status" id="filteredCodeExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -865,6 +866,7 @@
     let filterTimeout = null;
     let archiveActionBusy = false;
     let selectedMarkdownDownloadBusy = false;
+    let selectedCodeZipDownloadBusy = false;
     let filteredCodeMarkdownDownloadBusy = false;
     let filteredCodeHtmlDownloadBusy = false;
 
@@ -1815,6 +1817,10 @@
       return [...state.selectedClipIds].map(id => clipsById.get(id)).filter(Boolean);
     }
 
+    function selectedCodeClips() {
+      return selectedClips().filter(isCodeClip);
+    }
+
     function isCodeClip(clip) {
       const sourceType = String(clip.source_type || "").toLowerCase().replace(/[\s_-]+/g, "_");
       return sourceType === "code" || sourceType === "code_snippet";
@@ -1875,6 +1881,7 @@
       document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
       document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
+      document.querySelector("#downloadSelectedCodeZip").disabled = selectedCodeZipDownloadBusy;
 
       const collectionBookmarkButton = document.querySelector("#exportSelectedBookmarks");
       const selectedBookmarkCount = selectedClips().length;
@@ -2132,6 +2139,29 @@
       } finally {
         selectedMarkdownDownloadBusy = false;
         downloadButton.textContent = "下载已选 Markdown";
+        updateBulkExportControls();
+      }
+    }
+
+    async function downloadSelectedCodeZip() {
+      const clipIds = selectedCodeClips().map(clip => clip.id);
+      if (!clipIds.length) {
+        showError(new Error("请先在剪藏列表中选择代码片段，再导出 ZIP。"));
+        return;
+      }
+      const downloadButton = document.querySelector("#downloadSelectedCodeZip");
+      selectedCodeZipDownloadBusy = true;
+      downloadButton.disabled = true;
+      downloadButton.textContent = "正在生成 ZIP…";
+      clearError();
+      try {
+        const filename = await downloadBundleExportFile({ clip_ids: clipIds, template_ids: [] }, "zip");
+        showSuccess(`已下载 ${filename}。`);
+      } catch (error) {
+        showError(error);
+      } finally {
+        selectedCodeZipDownloadBusy = false;
+        downloadButton.textContent = "下载已选代码 ZIP";
         updateBulkExportControls();
       }
     }
@@ -3440,6 +3470,7 @@
     document.querySelector("#cancelBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#downloadBundleExport").addEventListener("click", () => downloadBundleExport());
     document.querySelector("#downloadSelectedMarkdown").addEventListener("click", () => downloadSelectedMarkdown());
+    document.querySelector("#downloadSelectedCodeZip").addEventListener("click", () => downloadSelectedCodeZip());
     document.querySelector("#downloadFilteredCodeMarkdown").addEventListener("click", () => downloadFilteredCodeMarkdown());
     document.querySelector("#downloadFilteredCodeHtml").addEventListener("click", () => downloadFilteredCodeHtml());
     bundleExportDialog.addEventListener("close", () => {

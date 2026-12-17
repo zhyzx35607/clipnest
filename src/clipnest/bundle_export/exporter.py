@@ -42,7 +42,9 @@ class BundleExportService:
     ) -> dict[str, object]:
         normalized_format = self._normalize_format(export_format)
         items = self._selected_items(clip_ids, template_ids)
-        filenames = self._archive_filenames(items)
+        filenames = self._archive_filenames(
+            items, include_code=normalized_format == "zip"
+        )
         suffix = {"markdown": ".md", "json": ".json", "zip": ".zip"}[
             normalized_format
         ]
@@ -187,7 +189,7 @@ class BundleExportService:
         }
 
     def _zip(self, items: list[dict[str, object]]) -> bytes:
-        filenames = self._archive_filenames(items)
+        filenames = self._archive_filenames(items, include_code=True)
         output = BytesIO()
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("索引.md", self._markdown(items, filenames))
@@ -197,6 +199,8 @@ class BundleExportService:
                 filename = filenames.get(item["key"])
                 if image is not None and filename:
                     archive.writestr(filename, image["image_data"])
+                elif item["source_type"] == "code" and filename:
+                    archive.writestr(filename, str(item["content"]).encode("utf-8"))
         return output.getvalue()
 
     @staticmethod
@@ -216,8 +220,16 @@ class BundleExportService:
                     "正文": item["content"],
                     "备注": item["notes"],
                     "图片文字": item["corrected_ocr_text"] or item["raw_ocr_text"],
-                    "原图文件": filenames.get(item["key"]),
+                    "原图文件": (
+                        filenames.get(item["key"]) if image is not None else None
+                    ),
                     "图片类型": image["mime_type"] if image is not None else None,
+                    "语言": item["language"] if item["source_type"] == "code" else None,
+                    "代码文件": (
+                        filenames.get(item["key"])
+                        if item["source_type"] == "code"
+                        else None
+                    ),
                 }
             )
         return json.dumps({"收藏内容": records}, ensure_ascii=False, indent=2) + "\n"
@@ -257,6 +269,13 @@ class BundleExportService:
                 sections.extend(
                     [
                         f"- 语言：{BundleExportService._markdown_text(language) or '未指定'}",
+                    ]
+                )
+                code_filename = filenames.get(item["key"])
+                if code_filename:
+                    sections.append(f"- 代码文件：`{code_filename}`")
+                sections.extend(
+                    [
                         "",
                         "### 代码内容",
                         "",
@@ -265,7 +284,9 @@ class BundleExportService:
                         ),
                     ]
                 )
-            image_filename = filenames.get(item["key"])
+            image_filename = (
+                filenames.get(item["key"]) if item["image"] is not None else None
+            )
             if image_filename:
                 sections.extend(["", f"原图文件：`{image_filename}`（完整原图请下载 ZIP 包）"])
             if item["source_type"] != "code":
@@ -335,29 +356,88 @@ class BundleExportService:
         return f"[{label}](<{destination}>)"
 
     @staticmethod
-    def _archive_filenames(items: list[dict[str, object]]) -> dict[str, str]:
+    def _archive_filenames(
+        items: list[dict[str, object]], include_code: bool = False
+    ) -> dict[str, str]:
         filenames = {}
         for item in items:
             image = item["image"]
-            if image is None:
-                continue
-            original_name = PurePosixPath(str(image["filename"]).replace("\\", "/")).name
-            extension = PurePosixPath(original_name).suffix
-            if (
-                not extension
-                or len(extension) > 12
-                or not re.fullmatch(r"\.[\w-]+", extension)
-            ):
-                extension = mimetypes.guess_extension(str(image["mime_type"])) or ".img"
-            original_extension = PurePosixPath(original_name).suffix
-            base = (
-                original_name[: -len(original_extension)]
-                if original_extension
-                else original_name
-            )
-            safe_base = BundleExportService._safe_filename(base) or f"图片-{item['id']}"
-            filenames[item["key"]] = f"图片/{item['id']}-{safe_base}{extension}"
+            if image is not None:
+                original_name = PurePosixPath(str(image["filename"]).replace("\\", "/")).name
+                extension = PurePosixPath(original_name).suffix
+                if (
+                    not extension
+                    or len(extension) > 12
+                    or not re.fullmatch(r"\.[\w-]+", extension)
+                ):
+                    extension = mimetypes.guess_extension(str(image["mime_type"])) or ".img"
+                original_extension = PurePosixPath(original_name).suffix
+                base = (
+                    original_name[: -len(original_extension)]
+                    if original_extension
+                    else original_name
+                )
+                safe_base = BundleExportService._safe_filename(base) or f"图片-{item['id']}"
+                filenames[item["key"]] = f"图片/{item['id']}-{safe_base}{extension}"
+            elif include_code and item["source_type"] == "code":
+                safe_title = BundleExportService._safe_filename(str(item["title"]))
+                safe_title = safe_title or f"代码片段-{item['id']}"
+                extension = BundleExportService._snippet_extension(
+                    str(item["language"])
+                )
+                filenames[item["key"]] = f"代码/{safe_title}-{item['id']}{extension}"
         return filenames
+
+    @staticmethod
+    def _snippet_extension(language: str) -> str:
+        extensions = {
+            "bash": ".sh",
+            "c": ".c",
+            "c#": ".cs",
+            "c++": ".cpp",
+            "clojure": ".clj",
+            "css": ".css",
+            "dart": ".dart",
+            "dockerfile": ".dockerfile",
+            "go": ".go",
+            "golang": ".go",
+            "html": ".html",
+            "java": ".java",
+            "javascript": ".js",
+            "js": ".js",
+            "jsx": ".jsx",
+            "json": ".json",
+            "kotlin": ".kt",
+            "kotlin-script": ".kts",
+            "lua": ".lua",
+            "markdown": ".md",
+            "objective-c": ".m",
+            "objective-c++": ".mm",
+            "perl": ".pl",
+            "php": ".php",
+            "powershell": ".ps1",
+            "python": ".py",
+            "python3": ".py",
+            "r": ".r",
+            "ruby": ".rb",
+            "rust": ".rs",
+            "scala": ".scala",
+            "scss": ".scss",
+            "shell": ".sh",
+            "sql": ".sql",
+            "swift": ".swift",
+            "typescript": ".ts",
+            "ts": ".ts",
+            "tsx": ".tsx",
+            "text": ".txt",
+            "plaintext": ".txt",
+            "vue": ".vue",
+            "xml": ".xml",
+            "yaml": ".yaml",
+            "yml": ".yml",
+        }
+        normalized_language = language.strip().lower()
+        return extensions.get(normalized_language, ".txt")
 
     @staticmethod
     def _safe_filename(value: str) -> str:

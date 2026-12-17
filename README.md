@@ -268,6 +268,14 @@ python -m clipnest export-snippets-html "Python" "异步" --output "异步 Pytho
 python -m clipnest export-snippets-html "Python" --output "Python 代码片段.html" --db-path ./data/clipnest.sqlite3
 ```
 
+### 导出已选代码片段 ZIP
+
+在首页“筛选剪藏”列表中勾选要导出的代码片段，再点击“下载已选代码 ZIP”。已选内容会在更换标签或搜索条件后保留，可跨筛选累积；导出时只包含已选代码片段，即使同时选中了网页、文字或图片剪藏，也会忽略非代码内容。
+
+下载的 `收藏导出.zip` 包含可阅读的 `索引.md`、便于程序处理的 `索引.json`，以及 `代码/` 目录下每条代码片段的独立 UTF-8 源码文件。源码文件名包含标题和剪藏编号，扩展名按语言标记生成；未知或未填写语言时使用 `.txt`。索引会记录标题、语言、标签、创建时间、来源和代码内容。
+
+如果没有选择代码片段（包括只选择了其他类型的剪藏），不会生成 ZIP；页面会提示先选择代码片段再导出。
+
 API 可用重复的 `tags` 查询参数或逗号分隔值筛选剪藏，例如 `GET /api/clips?tags=Python&tags=异步`。多个标签采用 AND 语义，必须同时匹配。`POST /api/bundle-export/preview` 和 `/download` 在未提供剪藏编号时也接受 `tags` 筛选条件，按标签选择符合条件的代码片段；提供了 `clip_ids` 时则按显式编号导出：
 
 ```sh

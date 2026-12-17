@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -76,6 +79,83 @@ def _run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
 
 
 class TaggedSnippetBundleExportTests(unittest.TestCase):
+    def test_zip_download_exports_tagged_snippets_as_individual_exact_files(self) -> None:
+        snippets = {
+            "Deploy helper": {
+                "tags": ["bundle", "python"],
+                "language": "python",
+                "content": 'def deploy():\n    return "SHIP_IT"\n',
+            },
+            "Greeting helper": {
+                "tags": ["bundle", "shell"],
+                "language": "shell",
+                "content": "printf 'hello'\n\n",
+            },
+        }
+        with _client() as (client, _database_path):
+            created = {}
+            for title, snippet in snippets.items():
+                created[title] = _create_clip(
+                    client,
+                    title=title,
+                    source_type="code",
+                    tags=snippet["tags"],
+                    language=snippet["language"],
+                    content=snippet["content"],
+                )
+
+            preview_response = client.post(
+                "/api/bundle-export/preview",
+                json={"tags": ["bundle"], "format": "zip"},
+            )
+            self.assertEqual(preview_response.status_code, 200, preview_response.text)
+            preview = preview_response.json()
+            self.assertEqual(preview["count"], 2)
+            previews_by_title = {item["title"]: item for item in preview["items"]}
+            self.assertEqual(set(previews_by_title), set(snippets))
+
+            download_response = client.post(
+                "/api/bundle-export/download",
+                json={"tags": ["bundle"], "format": "zip"},
+            )
+            self.assertEqual(download_response.status_code, 200, download_response.text)
+            self.assertEqual(download_response.headers["content-type"], "application/zip")
+
+            with zipfile.ZipFile(BytesIO(download_response.content)) as archive:
+                self.assertIsNone(archive.testzip())
+                names = archive.namelist()
+                self.assertIn("索引.md", names)
+                self.assertIn("索引.json", names)
+                self.assertEqual(len(names), len(snippets) + 2)
+
+                markdown_index = archive.read("索引.md").decode("utf-8")
+                records = json.loads(archive.read("索引.json").decode("utf-8"))[
+                    "收藏内容"
+                ]
+                records_by_title = {record["标题"]: record for record in records}
+                self.assertEqual(set(records_by_title), set(snippets))
+
+                for title, snippet in snippets.items():
+                    with self.subTest(title=title):
+                        filename = previews_by_title[title]["archive_filename"]
+                        self.assertTrue(filename.startswith("代码/"))
+                        expected_extension = (
+                            ".py" if snippet["language"] == "python" else ".sh"
+                        )
+                        self.assertTrue(filename.endswith(expected_extension))
+                        self.assertEqual(
+                            archive.read(filename).decode("utf-8"), snippet["content"]
+                        )
+                        record = records_by_title[title]
+                        self.assertEqual(record["标签"], snippet["tags"])
+                        self.assertEqual(record["代码文件"], filename)
+                        self.assertEqual(record["正文"], snippet["content"])
+                        self.assertIn(title, markdown_index)
+                        self.assertIn(
+                            "- 标签：" + "、".join(snippet["tags"]), markdown_index
+                        )
+                        self.assertIn(f"- 代码文件：`{filename}`", markdown_index)
+
     def test_api_and_cli_use_and_tag_matching_and_export_code_metadata(self) -> None:
         with _client() as (client, database_path):
             target = _create_clip(
