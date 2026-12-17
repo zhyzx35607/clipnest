@@ -209,6 +209,25 @@
     .code-language-badge { border-radius: 999px; padding: 4px 10px; background: var(--soft-green); color: var(--green-dark); font-size: 12px; font-weight: 700; }
     .code-preview { min-width: 0; max-height: 55vh; margin: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; tab-size: 2; }
     .code-preview code { color: var(--ink); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
+    .code-content-empty, .code-history-status { margin: 0; color: var(--muted); font-size: 13px; }
+    .code-content-empty[hidden], .code-history-selection[hidden], .code-history-comparison[hidden] { display: none; }
+    .code-history { display: grid; gap: 12px; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+    .code-history h3 { margin: 0; font-size: 16px; }
+    .code-history-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .code-history-item { display: grid; gap: 5px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); text-align: left; }
+    .code-history-item:hover, .code-history-item[aria-pressed="true"] { border-color: #9fc8ad; background: #f2f8f3; }
+    .code-history-date { color: var(--muted); font-size: 12px; }
+    .code-history-title { font-size: 13px; font-weight: 700; }
+    .code-history-excerpt { overflow: hidden; color: var(--muted); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: pre; }
+    .code-history-selection { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfb; }
+    .code-history-selection h4 { margin: 0; font-size: 14px; }
+    .code-history-notes { margin: 0; color: var(--muted); font-size: 13px; white-space: pre-wrap; }
+    .code-history-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .code-history-comparison { display: grid; gap: 12px; }
+    .code-history-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .code-history-compare-grid h4, .code-history-diff-heading { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+    .code-history-compare-grid .code-preview { max-height: 34vh; }
+    .code-history-diff { max-height: 34vh; margin: 0; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8faf8; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     .code-copy-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
     .detail-tag-input-label { display: grid; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 13px; }
     .detail-tag-input-label input { width: 100%; }
@@ -353,6 +372,7 @@
       .image-upload-form, .image-text-fields { grid-template-columns: 1fr; }
       .compare-pickers { grid-template-columns: 1fr; }
       .diff-row { min-width: 600px; }
+      .code-history-compare-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -753,7 +773,31 @@
           <button class="quiet-button" id="copyCodeButton" type="button" data-action="copy-code" data-clip-id="">复制代码</button>
         </div>
         <pre class="code-preview" id="codePreview"><code></code></pre>
+        <p class="code-content-empty" id="codeContentEmpty" hidden>当前代码内容为空。</p>
         <p class="code-copy-status" id="codeCopyStatus" aria-live="polite"></p>
+        <section class="code-history" id="codeHistorySection" aria-labelledby="codeHistoryHeading">
+          <h3 id="codeHistoryHeading">版本历史</h3>
+          <p class="code-history-status" id="codeHistoryStatus" role="status" aria-live="polite">正在读取版本历史…</p>
+          <ol class="code-history-list" id="codeHistoryList" aria-label="代码片段历史版本"></ol>
+          <section class="code-history-selection" id="codeHistorySelection" hidden aria-labelledby="codeHistorySelectedTitle">
+            <h4 id="codeHistorySelectedTitle"></h4>
+            <p class="code-history-notes" id="codeHistorySelectedNotes" hidden></p>
+            <pre class="code-preview"><code id="codeHistorySelectedContent"></code></pre>
+            <p class="code-content-empty" id="codeHistorySelectedEmpty" hidden>此历史版本的代码内容为空。</p>
+            <div class="code-history-actions">
+              <button class="quiet-button" id="compareCodeVersion" type="button">与当前版本比较</button>
+              <button class="primary-button" id="restoreCodeVersion" type="button">恢复此版本</button>
+            </div>
+          </section>
+          <section class="code-history-comparison" id="codeHistoryComparison" hidden aria-label="版本差异比较">
+            <p class="code-history-status" id="codeHistoryCompareStatus" role="status" aria-live="polite"></p>
+            <div class="code-history-compare-grid">
+              <div><h4>历史版本</h4><pre class="code-preview"><code id="codeHistoryCompareVersion"></code></pre><p class="code-content-empty" id="codeHistoryCompareVersionEmpty" hidden>历史版本内容为空。</p></div>
+              <div><h4>当前版本</h4><pre class="code-preview"><code id="codeHistoryCompareCurrent"></code></pre><p class="code-content-empty" id="codeHistoryCompareCurrentEmpty" hidden>当前版本内容为空。</p></div>
+            </div>
+            <div><h4 class="code-history-diff-heading">服务端差异</h4><pre class="code-history-diff" id="codeHistoryDiff"></pre></div>
+          </section>
+        </section>
       </section>
       <p class="match-location-status" id="matchLocationStatus" aria-live="polite" hidden></p>
       <section class="detail-content-editor" id="detailContentEditorSection" hidden aria-labelledby="detailContentHeading">
@@ -908,6 +952,10 @@
     let bundleImportReadId = 0;
     let snippetMarkdownImportBusy = false;
     let refreshRequestId = 0;
+    let codeHistoryVersions = [];
+    let codeHistoryRequestId = 0;
+    let codeHistoryCompareRequestId = 0;
+    let selectedCodeHistoryVersion = null;
     let filterTimeout = null;
     let archiveActionBusy = false;
     let codeSnippetMergeCopyBusy = false;
@@ -1071,8 +1119,105 @@
       mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
     }
 
+    function formatCodeVersionDate(value) {
+      if (!value) return "时间未知";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("zh-CN");
+    }
+
+    function resetCodeHistory() {
+      codeHistoryRequestId += 1;
+      codeHistoryCompareRequestId += 1;
+      codeHistoryVersions = [];
+      selectedCodeHistoryVersion = null;
+      document.querySelector("#codeHistoryStatus").textContent = "正在读取版本历史…";
+      document.querySelector("#codeHistoryList").replaceChildren();
+      document.querySelector("#codeHistorySelection").hidden = true;
+      document.querySelector("#codeHistoryComparison").hidden = true;
+      document.querySelector("#codeHistoryCompareStatus").textContent = "";
+    }
+
+    function renderCodeHistorySelection(version) {
+      selectedCodeHistoryVersion = version;
+      codeHistoryCompareRequestId += 1;
+      const selection = document.querySelector("#codeHistorySelection");
+      const content = String(version.content ?? "");
+      document.querySelector("#codeHistorySelectedTitle").textContent = `${formatCodeVersionDate(version.created_at)} · ${version.title || "未命名版本"} · ${String(version.language || "").trim() || "未指定语言"}`;
+      const notes = document.querySelector("#codeHistorySelectedNotes");
+      notes.textContent = String(version.notes || "");
+      notes.hidden = !notes.textContent.trim();
+      document.querySelector("#codeHistorySelectedContent").textContent = content;
+      document.querySelector("#codeHistorySelectedEmpty").hidden = Boolean(content.trim());
+      document.querySelector("#compareCodeVersion").disabled = false;
+      document.querySelector("#restoreCodeVersion").disabled = false;
+      document.querySelector("#codeHistoryComparison").hidden = true;
+      document.querySelector("#codeHistoryCompareStatus").textContent = "";
+      selection.hidden = false;
+      document.querySelectorAll("#codeHistoryList .code-history-item").forEach(item => {
+        item.setAttribute("aria-pressed", String(item.dataset.versionId === String(version.id)));
+      });
+    }
+
+    function renderCodeHistoryList(versions) {
+      const list = document.querySelector("#codeHistoryList");
+      list.replaceChildren();
+      if (!versions.length) {
+        document.querySelector("#codeHistoryStatus").textContent = "暂无历史版本；保存过代码修改后，历史内容会显示在这里。";
+        return;
+      }
+      document.querySelector("#codeHistoryStatus").textContent = `共 ${versions.length} 个历史版本，选择一个可查看内容、比较或恢复。`;
+      for (const version of versions) {
+        const item = document.createElement("li");
+        const select = button("", "code-history-item", "select-code-version", {
+          "data-version-id": String(version.id),
+          "aria-pressed": "false"
+        });
+        const date = document.createElement("span");
+        date.className = "code-history-date";
+        date.textContent = formatCodeVersionDate(version.created_at);
+        const title = document.createElement("span");
+        title.className = "code-history-title";
+        title.textContent = `${version.title || "未命名版本"} · ${String(version.language || "").trim() || "未指定语言"}`;
+        const excerpt = document.createElement("span");
+        excerpt.className = "code-history-excerpt";
+        const content = String(version.content ?? "");
+        excerpt.textContent = content.trim() ? content.slice(0, 180) : "（此版本代码内容为空）";
+        select.append(date, title, excerpt);
+        item.append(select);
+        list.append(item);
+      }
+    }
+
+    async function loadCodeHistory(clipId) {
+      const requestId = ++codeHistoryRequestId;
+      codeHistoryCompareRequestId += 1;
+      codeHistoryVersions = [];
+      selectedCodeHistoryVersion = null;
+      document.querySelector("#codeHistoryStatus").textContent = "正在读取版本历史…";
+      document.querySelector("#codeHistoryList").replaceChildren();
+      document.querySelector("#codeHistorySelection").hidden = true;
+      document.querySelector("#codeHistoryComparison").hidden = true;
+      try {
+        const versions = await request(`/api/clips/${clipId}/versions`);
+        if (state.activeClipId !== clipId || requestId !== codeHistoryRequestId) return;
+        codeHistoryVersions = Array.isArray(versions) ? versions : [];
+        renderCodeHistoryList(codeHistoryVersions);
+      } catch (error) {
+        if (state.activeClipId === clipId && requestId === codeHistoryRequestId) {
+          document.querySelector("#codeHistoryStatus").textContent = `读取版本历史失败：${error.message}`;
+        }
+      }
+    }
+
+    function responseCodeContent(value, fallback = "") {
+      if (typeof value === "string") return value;
+      if (value && typeof value === "object" && value.content !== undefined) return String(value.content ?? "");
+      return fallback;
+    }
+
     async function openClip(id, match = null) {
       state.activeClipId = id;
+      resetCodeHistory();
       renderHighlightMessage(document.querySelector("#detailHighlights"), "正在读取摘录…");
       const matchLocationStatus = document.querySelector("#matchLocationStatus");
       matchLocationStatus.hidden = true;
@@ -1118,6 +1263,7 @@
       const codeCopyStatus = document.querySelector("#codeCopyStatus");
       codeDetailSection.hidden = !isCode;
       codePreview.textContent = isCode ? String(clip.content ?? "") : "";
+      document.querySelector("#codeContentEmpty").hidden = !isCode || Boolean(String(clip.content ?? "").trim());
       document.querySelector("#codeLanguageBadge").textContent = String(clip.language || "").trim() || "未指定语言";
       codeCopyButton.dataset.clipId = String(id);
       codeCopyStatus.textContent = "";
@@ -1180,6 +1326,7 @@
       document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "false");
       setSnapshotView(null);
       detailDialog.showModal();
+      if (isCode) loadCodeHistory(id);
       if (isImage) {
         try {
           const imageText = await request(`/api/clips/${id}/image-text`);
@@ -3287,6 +3434,82 @@
       }
     });
 
+    document.querySelector("#codeHistoryList").addEventListener("click", event => {
+      const button = event.target.closest(".code-history-item");
+      if (!button) return;
+      const version = codeHistoryVersions.find(item => String(item.id) === button.dataset.versionId);
+      if (version) renderCodeHistorySelection(version);
+    });
+
+    document.querySelector("#compareCodeVersion").addEventListener("click", async event => {
+      const clipId = state.activeClipId;
+      const version = selectedCodeHistoryVersion;
+      if (!clipId || !version) return;
+      const requestId = ++codeHistoryCompareRequestId;
+      const comparison = document.querySelector("#codeHistoryComparison");
+      const status = document.querySelector("#codeHistoryCompareStatus");
+      const button = event.currentTarget;
+      button.disabled = true;
+      comparison.hidden = false;
+      status.textContent = "正在从服务端读取版本差异…";
+      document.querySelector("#codeHistoryDiff").textContent = "";
+      try {
+        const result = await request(`/api/clips/${clipId}/versions/${version.id}/diff`);
+        if (state.activeClipId !== clipId || requestId !== codeHistoryCompareRequestId || selectedCodeHistoryVersion?.id !== version.id) return;
+        const versionContent = responseCodeContent(result?.version);
+        const currentContent = responseCodeContent(result?.current);
+        document.querySelector("#codeHistoryCompareVersion").textContent = versionContent;
+        document.querySelector("#codeHistoryCompareCurrent").textContent = currentContent;
+        document.querySelector("#codeHistoryCompareVersionEmpty").hidden = Boolean(versionContent.trim());
+        document.querySelector("#codeHistoryCompareCurrentEmpty").hidden = Boolean(currentContent.trim());
+        document.querySelector("#codeHistoryDiff").textContent = typeof result?.diff === "string" ? result.diff : "";
+        status.textContent = result?.diff ? "已显示服务端生成的版本差异。" : "版本内容相同，服务端未返回差异。";
+      } catch (error) {
+        if (state.activeClipId === clipId && requestId === codeHistoryCompareRequestId) {
+          status.textContent = `读取版本差异失败：${error.message}`;
+        }
+      } finally {
+        if (state.activeClipId === clipId && requestId === codeHistoryCompareRequestId) button.disabled = false;
+      }
+    });
+
+    document.querySelector("#restoreCodeVersion").addEventListener("click", async event => {
+      const clipId = state.activeClipId;
+      const version = selectedCodeHistoryVersion;
+      if (!clipId || !version) return;
+      if (!window.confirm("将当前代码恢复到此历史版本？当前代码会自动保存为一个历史版本。")) return;
+      const button = event.currentTarget;
+      const compareButton = document.querySelector("#compareCodeVersion");
+      const status = document.querySelector("#codeHistoryStatus");
+      button.disabled = true;
+      compareButton.disabled = true;
+      status.textContent = "正在恢复历史版本…";
+      codeHistoryCompareRequestId += 1;
+      document.querySelector("#codeHistoryComparison").hidden = true;
+      try {
+        const clip = await request(`/api/clips/${clipId}/versions/${version.id}/restore`, { method: "POST" });
+        if (state.activeClipId !== clipId) return;
+        const content = String(clip?.content ?? "");
+        document.querySelector("#detailTitle").textContent = clip.title || clip.url || "剪藏详情";
+        document.querySelector("#codePreview code").textContent = content;
+        document.querySelector("#codeContentEmpty").hidden = Boolean(content.trim());
+        document.querySelector("#codeLanguageBadge").textContent = String(clip.language || "").trim() || "未指定语言";
+        document.querySelector("#detailContentEditor").value = content;
+        document.querySelector("#epubContentHint").hidden = Boolean(content.trim());
+        document.querySelector("#compareClipFromDetail").hidden = clip.source_type === "image" || !content.trim();
+        document.querySelector("#makeTemplateFromClip").hidden = !content.trim();
+        document.querySelector("#codeCopyStatus").textContent = "已恢复此历史版本。";
+        await Promise.all([refresh(), loadCodeHistory(clipId)]);
+      } catch (error) {
+        if (state.activeClipId === clipId) status.textContent = `恢复历史版本失败：${error.message}`;
+      } finally {
+        if (state.activeClipId === clipId) {
+          button.disabled = !selectedCodeHistoryVersion;
+          compareButton.disabled = !selectedCodeHistoryVersion;
+        }
+      }
+    });
+
     async function saveReview(complete = false) {
       const clip = state.inboxClips[0];
       const form = document.querySelector("#reviewForm");
@@ -3473,6 +3696,7 @@
       const editor = document.querySelector("#detailContentEditor");
       const status = document.querySelector("#detailContentStatus");
       const content = editor.value;
+      const isCode = !document.querySelector("#codeDetailSection").hidden;
       button.disabled = true;
       editor.disabled = true;
       status.textContent = "正在保存正文…";
@@ -3485,12 +3709,13 @@
         if (state.activeClipId === clipId) {
           editor.value = savedContent;
           updateDetailContentDisplay(savedContent);
+          document.querySelector("#codeContentEmpty").hidden = !isCode || Boolean(savedContent.trim());
           document.querySelector("#epubContentHint").hidden = Boolean(savedContent.trim());
           document.querySelector("#compareClipFromDetail").hidden = !savedContent.trim();
           document.querySelector("#makeTemplateFromClip").hidden = !savedContent.trim();
           status.textContent = "正文已保存。";
         }
-        await refresh();
+        await Promise.all([refresh(), ...(isCode ? [loadCodeHistory(clipId)] : [])]);
       } catch (error) {
         if (state.activeClipId === clipId) status.textContent = `保存正文失败：${error.message}`;
         showError(error);

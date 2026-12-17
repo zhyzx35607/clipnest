@@ -6,6 +6,7 @@ import os
 import json
 import uuid
 import zipfile
+from difflib import unified_diff
 from io import BytesIO
 from threading import RLock
 from pathlib import Path
@@ -70,6 +71,7 @@ class ClipUpdate(BaseModel):
     tags: list[str] | None = None
     notes: str | None = None
     content: str | None = None
+    language: str | None = None
     collection_id: int | None = None
 
 
@@ -974,6 +976,38 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     ) -> dict:
         return store.get_clip(clip_id)
 
+    @app.get("/api/clips/{clip_id}/versions")
+    def list_clip_versions(
+        clip_id: int, store: CollectionStore = Depends(get_store)
+    ) -> list[dict]:
+        return store.list_clip_versions(clip_id)
+
+    @app.get("/api/clips/{clip_id}/versions/{version_id}/diff")
+    def get_clip_version_diff(
+        clip_id: int,
+        version_id: int,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        version = store.get_clip_version(clip_id, version_id)
+        current = store.get_clip(clip_id)
+        diff = "".join(
+            unified_diff(
+                str(version.get("content") or "").splitlines(keepends=True),
+                str(current.get("content") or "").splitlines(keepends=True),
+                fromfile="version",
+                tofile="current",
+            )
+        )
+        return {"version": version, "current": current, "diff": diff}
+
+    @app.post("/api/clips/{clip_id}/versions/{version_id}/restore")
+    def restore_clip_version(
+        clip_id: int,
+        version_id: int,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        return store.restore_clip_version(clip_id, version_id)
+
     @app.patch("/api/clips/{clip_id}/favorite")
     def set_clip_favorite(
         clip_id: int,
@@ -1176,6 +1210,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             tags=payload.tags,
             notes=payload.notes,
             content=payload.content,
+            language=payload.language,
             collection_id=payload.collection_id,
         )
 
