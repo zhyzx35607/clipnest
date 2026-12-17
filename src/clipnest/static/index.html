@@ -272,6 +272,11 @@
     .bookmark-import-item-status { border-radius: 999px; padding: 2px 7px; background: var(--soft-green); color: var(--green-dark); font-size: 11px; font-weight: 650; }
     .bookmark-import-item-status.is-duplicate { background: #fff0d6; color: #80521a; }
     .bookmark-import-return { display: inline-flex; width: fit-content; text-decoration: none; }
+    .bundle-import-results { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .bundle-import-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .bundle-import-result-title { min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
+    .bundle-import-result-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .bundle-import-result-actions .quiet-button { padding: 6px 9px; font-size: 12px; }
     .compare-view { display: grid; gap: 16px; }
     .compare-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .compare-pickers label { display: grid; gap: 7px; color: var(--muted); font-size: 13px; }
@@ -654,6 +659,26 @@
             <a class="primary-button bookmark-import-return" id="bookmarkImportReturn" href="/" hidden>查看剪藏列表</a>
           </form>
         </section>
+        <section class="section" aria-labelledby="bundleImportHeading">
+          <h2 id="bundleImportHeading">导入收藏合集</h2>
+          <p class="bookmark-import-help" id="bundleImportHelp">选择 ClipNest 导出的 ZIP 或 JSON 文件。预览只检查文件内容，点击确认后才会导入。</p>
+          <form class="bookmark-import-form" id="bundleImportForm">
+            <label for="bundleImportFile">合集文件
+              <input id="bundleImportFile" type="file" accept=".zip,.json,application/zip,application/json" aria-describedby="bundleImportHelp" required>
+            </label>
+            <div class="bookmark-import-actions">
+              <button class="quiet-button" id="previewBundleImport" type="submit" disabled>预览合集</button>
+              <button class="primary-button" id="confirmBundleImport" type="button" disabled>确认导入</button>
+            </div>
+            <p class="bookmark-import-status" id="bundleImportStatus" role="status" aria-live="polite"></p>
+            <div id="bundleImportPreview" hidden>
+              <p class="bookmark-import-summary" id="bundleImportSummary"></p>
+              <ul class="bookmark-import-list" id="bundleImportList" aria-label="合集内容预览"></ul>
+              <p class="bookmark-import-limit" id="bundleImportLimit" hidden></p>
+              <div class="bundle-import-results" id="bundleImportResults" hidden aria-label="导入内容入口"></div>
+            </div>
+          </form>
+        </section>
       </section>
     </main>
   </div>
@@ -820,6 +845,14 @@
     let bookmarkImportReadId = 0;
     let bookmarkImportBusy = false;
     let bookmarkImportReading = false;
+    let bundleImportFile = null;
+    let bundleImportPayload = null;
+    let bundleImportPreview = null;
+    let bundleImportBusy = false;
+    let bundleImportReading = false;
+    let bundleImportCanConfirm = false;
+    let bundleImportCompleted = false;
+    let bundleImportReadId = 0;
     let snippetMarkdownImportBusy = false;
     let refreshRequestId = 0;
     let filterTimeout = null;
@@ -830,7 +863,10 @@
     async function request(path, options = {}) {
       const response = await fetch(path, {
         ...options,
-        headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+        headers: {
+          ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+          ...(options.headers || {})
+        }
       });
       if (!response.ok) {
         let message = `请求失败（${response.status}）`;
@@ -1541,6 +1577,130 @@
       if (!html) return 0;
       const documentPreview = new DOMParser().parseFromString(html, "text/html");
       return documentPreview.querySelectorAll("a").length;
+    }
+
+    function updateBundleImportControls() {
+      document.querySelector("#bundleImportFile").disabled = bundleImportBusy;
+      document.querySelector("#previewBundleImport").disabled = bundleImportBusy || bundleImportReading || !bundleImportPayload || bundleImportCompleted;
+      document.querySelector("#confirmBundleImport").disabled = bundleImportBusy || bundleImportReading || !bundleImportCanConfirm || bundleImportCompleted;
+    }
+
+    function clearBundleImportPreview() {
+      bundleImportPreview = null;
+      bundleImportCanConfirm = false;
+      document.querySelector("#bundleImportPreview").hidden = true;
+      document.querySelector("#bundleImportSummary").textContent = "";
+      document.querySelector("#bundleImportList").replaceChildren();
+      document.querySelector("#bundleImportLimit").hidden = true;
+      document.querySelector("#bundleImportLimit").textContent = "";
+      const results = document.querySelector("#bundleImportResults");
+      results.replaceChildren();
+      results.hidden = true;
+    }
+
+    function bundleImportContentType(file) {
+      if (/\.zip$/i.test(file.name)) return "application/zip";
+      if (/\.json$/i.test(file.name)) return "application/json";
+      return "";
+    }
+
+    function bundleImportStatusCategory(status) {
+      const normalized = String(status || "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
+      if (/(unsupported|not supported|unknown type|不支持|无法识别)/.test(normalized)) return "unsupported";
+      if (/(conflict|冲突)/.test(normalized)) return "conflict";
+      if (/(skip|duplicate|already|exists|重复|跳过)/.test(normalized)) return "skipped";
+      if (/(import|success|created|added|ready|new|valid|成功|可导入)/.test(normalized)) return "imported";
+      return "other";
+    }
+
+    function bundleImportStatusLabel(status, phase, canOpen = false) {
+      const category = bundleImportStatusCategory(status);
+      if (category === "unsupported") return "不支持的内容";
+      if (category === "conflict") return "存在冲突，已跳过";
+      if (category === "skipped") return "已跳过";
+      if (phase === "preview") return category === "other" ? "待确认" : "可导入";
+      if (category === "imported" || canOpen) return "导入成功";
+      return "已处理";
+    }
+
+    function renderBundleImportPreview(preview) {
+      const items = Array.isArray(preview.items) ? preview.items : [];
+      const reportedCount = Number(preview.count);
+      const count = Number.isFinite(reportedCount) && reportedCount >= 0 ? reportedCount : items.length;
+      const reportedUnsupported = Number(preview.unsupported_count);
+      const unsupportedCount = Number.isFinite(reportedUnsupported) && reportedUnsupported >= 0
+        ? reportedUnsupported
+        : items.filter(item => bundleImportStatusCategory(item.status) === "unsupported").length;
+      document.querySelector("#bundleImportSummary").textContent = `共 ${count} 项 · 不支持 ${unsupportedCount} 项。请检查状态后再确认导入。`;
+
+      const list = document.querySelector("#bundleImportList");
+      list.replaceChildren();
+      const visibleItems = items.slice(0, 100);
+      if (!visibleItems.length) {
+        const emptyItem = document.createElement("li");
+        emptyItem.className = "bookmark-import-item";
+        emptyItem.textContent = "文件中没有可预览的合集内容。";
+        list.append(emptyItem);
+      }
+      for (const bundleItem of visibleItems) {
+        const item = document.createElement("li");
+        item.className = "bookmark-import-item";
+        const heading = document.createElement("div");
+        heading.className = "bookmark-import-item-title";
+        const title = document.createElement("span");
+        title.textContent = bundleItem.title || "（无标题）";
+        const category = bundleImportStatusCategory(bundleItem.status);
+        const status = document.createElement("span");
+        status.className = `bookmark-import-item-status${["skipped", "conflict", "unsupported"].includes(category) ? " is-duplicate" : ""}`;
+        status.textContent = bundleImportStatusLabel(bundleItem.status, "preview");
+        heading.append(title, status);
+        item.append(heading);
+        list.append(item);
+      }
+      const limit = document.querySelector("#bundleImportLimit");
+      limit.hidden = items.length <= visibleItems.length;
+      limit.textContent = `内容较多，仅显示前 ${visibleItems.length} 项；上方统计包含全部内容。`;
+      document.querySelector("#bundleImportPreview").hidden = false;
+      bundleImportPreview = preview;
+      bundleImportCanConfirm = true;
+      updateBundleImportControls();
+    }
+
+    function renderBundleImportResults(result) {
+      const results = document.querySelector("#bundleImportResults");
+      results.replaceChildren();
+      const heading = document.createElement("p");
+      heading.className = "bookmark-import-summary";
+      heading.textContent = "导入结果";
+      results.append(heading);
+      for (const importedItem of Array.isArray(result.items) ? result.items : []) {
+        const item = document.createElement("div");
+        item.className = "bundle-import-result";
+        const title = document.createElement("span");
+        title.className = "bundle-import-result-title";
+        title.textContent = importedItem.title || "（无标题）";
+        const clipId = Number(importedItem.id);
+        const hasClipId = Number.isSafeInteger(clipId) && clipId > 0;
+        const category = bundleImportStatusCategory(importedItem.status);
+        const isImported = hasClipId && !["skipped", "conflict", "unsupported"].includes(category);
+        const status = document.createElement("span");
+        status.className = `bookmark-import-item-status${["skipped", "conflict", "unsupported"].includes(category) ? " is-duplicate" : ""}`;
+        status.textContent = bundleImportStatusLabel(importedItem.status, "result", isImported);
+        item.append(title, status);
+        if (isImported) {
+          const actions = document.createElement("div");
+          actions.className = "bundle-import-result-actions";
+          const openButton = document.createElement("button");
+          openButton.className = "quiet-button";
+          openButton.type = "button";
+          openButton.textContent = "查看剪藏";
+          openButton.addEventListener("click", () => openClip(clipId).catch(showError));
+          actions.append(openButton);
+          item.append(actions);
+        }
+        results.append(item);
+      }
+      results.hidden = false;
     }
 
     function renderReview() {
@@ -3403,6 +3563,125 @@
     detailDialog.addEventListener("click", event => {
       if (event.target === detailDialog) detailDialog.close();
     });
+    document.querySelector("#bundleImportFile").addEventListener("change", async event => {
+      const file = event.currentTarget.files[0] || null;
+      const readId = ++bundleImportReadId;
+      bundleImportFile = file;
+      bundleImportPayload = null;
+      bundleImportReading = false;
+      bundleImportCompleted = false;
+      clearBundleImportPreview();
+      const status = document.querySelector("#bundleImportStatus");
+      status.textContent = "";
+      if (!file) {
+        updateBundleImportControls();
+        return;
+      }
+
+      if (!bundleImportContentType(file)) {
+        status.textContent = "文件格式无效，请选择 ZIP 或 JSON 合集文件。";
+        updateBundleImportControls();
+        return;
+      }
+      if (file.size === 0) {
+        status.textContent = "所选文件为空，请选择有效的 ZIP 或 JSON 合集文件。";
+        updateBundleImportControls();
+        return;
+      }
+
+      bundleImportReading = true;
+      status.textContent = "正在读取合集文件…";
+      updateBundleImportControls();
+      try {
+        const payload = await file.arrayBuffer();
+        if (readId !== bundleImportReadId) return;
+        if (!payload.byteLength) {
+          status.textContent = "所选文件为空，请选择有效的 ZIP 或 JSON 合集文件。";
+          return;
+        }
+        bundleImportPayload = payload;
+        status.textContent = `“${file.name}”已载入，请先预览合集。`;
+      } catch (error) {
+        if (readId === bundleImportReadId) status.textContent = `读取文件失败：${error.message}`;
+      } finally {
+        if (readId === bundleImportReadId) {
+          bundleImportReading = false;
+          updateBundleImportControls();
+        }
+      }
+    });
+    document.querySelector("#bundleImportForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!bundleImportFile || !bundleImportPayload || bundleImportBusy || bundleImportReading || bundleImportCompleted) return;
+      const readId = bundleImportReadId;
+      const file = bundleImportFile;
+      const contentType = bundleImportContentType(file);
+      const payload = bundleImportPayload;
+      bundleImportBusy = true;
+      clearBundleImportPreview();
+      document.querySelector("#bundleImportStatus").textContent = "正在生成合集预览…";
+      updateBundleImportControls();
+      try {
+        const filename = new URLSearchParams({ filename: file.name }).toString();
+        const preview = await request(`/api/bundle-import/preview?${filename}`, {
+          method: "POST",
+          body: payload,
+          headers: { "Content-Type": contentType }
+        });
+        if (readId !== bundleImportReadId) return;
+        if (!preview || !Array.isArray(preview.items)) throw new Error("预览结果格式无效");
+        renderBundleImportPreview(preview);
+        document.querySelector("#bundleImportStatus").textContent = "预览已完成；确认前不会导入内容。";
+      } catch (error) {
+        if (readId === bundleImportReadId) {
+          document.querySelector("#bundleImportStatus").textContent = `文件无效或无法识别，预览失败：${error.message}`;
+        }
+      } finally {
+        if (readId === bundleImportReadId) {
+          bundleImportBusy = false;
+          updateBundleImportControls();
+        }
+      }
+    });
+    document.querySelector("#confirmBundleImport").addEventListener("click", async () => {
+      if (!bundleImportFile || !bundleImportPayload || !bundleImportPreview || !bundleImportCanConfirm || bundleImportBusy) return;
+      const readId = bundleImportReadId;
+      const file = bundleImportFile;
+      const contentType = bundleImportContentType(file);
+      const payload = bundleImportPayload;
+      bundleImportBusy = true;
+      bundleImportCanConfirm = false;
+      document.querySelector("#bundleImportStatus").textContent = "正在导入合集…";
+      updateBundleImportControls();
+      try {
+        const filename = new URLSearchParams({ filename: file.name }).toString();
+        const result = await request(`/api/bundle-import/confirm?${filename}`, {
+          method: "POST",
+          body: payload,
+          headers: { "Content-Type": contentType }
+        });
+        if (readId !== bundleImportReadId) return;
+        if (!result || !Array.isArray(result.items)) throw new Error("导入结果格式无效");
+        const count = value => {
+          const parsed = Number(value);
+          return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+        };
+        document.querySelector("#bundleImportStatus").textContent = `导入完成：成功 ${count(result.imported)} 条，跳过 ${count(result.skipped)} 条，冲突 ${count(result.conflicts)} 条，不支持 ${count(result.unsupported)} 条。`;
+        renderBundleImportResults(result);
+        bundleImportCompleted = true;
+      } catch (error) {
+        if (readId === bundleImportReadId) {
+          bundleImportCanConfirm = true;
+          document.querySelector("#bundleImportStatus").textContent = `导入失败：${error.message}`;
+        }
+      } finally {
+        if (readId === bundleImportReadId) {
+          bundleImportBusy = false;
+          updateBundleImportControls();
+        }
+      }
+      if (readId === bundleImportReadId && bundleImportCompleted) await refresh();
+    });
     document.querySelector("#bookmarkImportFile").addEventListener("change", async event => {
       const file = event.currentTarget.files[0];
       const readId = ++bookmarkImportReadId;
@@ -3569,6 +3848,7 @@
       }
     });
     updateBookmarkImportControls();
+    updateBundleImportControls();
     renderBookmarklet();
     renderCaptureFields();
     refresh();

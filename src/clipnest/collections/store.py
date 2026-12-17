@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import secrets
 import threading
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -87,8 +88,8 @@ class CollectionStore:
                 self._require_collection(normalized_collection_id)
             cursor = self._connection.execute(
                 "INSERT INTO clips (url, title, source_domain, created_at, content, language, "
-                "source_type, notes, updated_at, in_inbox) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "source_type, notes, updated_at, in_inbox, bundle_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     normalized_url,
                     display_title,
@@ -100,6 +101,7 @@ class CollectionStore:
                     normalized_notes,
                     created_at,
                     int(bool(send_to_inbox)),
+                    str(uuid.uuid4()),
                 ),
             )
             clip_id = cursor.lastrowid
@@ -156,8 +158,9 @@ class CollectionStore:
                 self._require_collection(normalized_collection_id)
             cursor = self._connection.execute(
                 "INSERT INTO clips (url, title, source_domain, created_at, content, source_type, "
-                "notes, updated_at, in_inbox) VALUES ('', ?, '', ?, '', 'image', '', ?, 0)",
-                (normalized_title, created_at, created_at),
+                "notes, updated_at, in_inbox, bundle_id) "
+                "VALUES ('', ?, '', ?, '', 'image', '', ?, 0, ?)",
+                (normalized_title, created_at, created_at, str(uuid.uuid4())),
             )
             clip_id = cursor.lastrowid
             self._connection.execute(
@@ -180,6 +183,116 @@ class CollectionStore:
                     (self._now(), normalized_collection_id),
                 )
             return self._get_clip(clip_id)
+
+    def import_code_clip(
+        self,
+        bundle_id: str,
+        title: str,
+        content: str,
+        language: str | None,
+        tags: list[str] | tuple[str, ...] | None = None,
+        url: str = "",
+        notes: str = "",
+    ) -> tuple[str, dict[str, object]]:
+        """Import a code clip by stable bundle identity, without overwriting local data."""
+        normalized_bundle_id = self._normalize_bundle_id(bundle_id)
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("代码片段标题不能为空")
+        if not isinstance(content, str):
+            raise ValueError("代码片段正文必须是字符串")
+        if language is not None and not isinstance(language, str):
+            raise ValueError("语言标记必须是字符串")
+        if not isinstance(url, str):
+            raise ValueError("链接必须是字符串")
+        if not isinstance(notes, str):
+            raise ValueError("备注必须是字符串")
+        normalized_title = title.strip()
+        normalized_language = (language.strip() or None) if language is not None else None
+        normalized_tags = sorted(self._normalize_tags(tags), key=str.casefold)
+        normalized_url, source_domain = (
+            self._normalize_url(url) if url.strip() else ("", "")
+        )
+        normalized_notes = notes.strip()
+
+        with self._lock, self._connection:
+            existing = self._connection.execute(
+                "SELECT * FROM clips WHERE bundle_id = ?", (normalized_bundle_id,)
+            ).fetchone()
+            if existing is not None:
+                clip = self._clip_dict(existing)
+                same_content = (
+                    self._is_code_source_type(str(clip["source_type"]))
+                    and clip["title"] == normalized_title
+                    and clip["content"] == content
+                    and clip["language"] == normalized_language
+                    and clip["tags"] == normalized_tags
+                    and clip["url"] == normalized_url
+                    and clip["notes"] == normalized_notes
+                )
+                return ("skipped" if same_content else "conflict", clip)
+
+            created_at = self._now()
+            cursor = self._connection.execute(
+                "INSERT INTO clips (url, title, source_domain, created_at, content, language, "
+                "source_type, notes, updated_at, in_inbox, bundle_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'code', ?, ?, 0, ?)",
+                (
+                    normalized_url,
+                    normalized_title,
+                    source_domain,
+                    created_at,
+                    content,
+                    normalized_language,
+                    normalized_notes,
+                    created_at,
+                    normalized_bundle_id,
+                ),
+            )
+            clip_id = cursor.lastrowid
+            self._connection.executemany(
+                "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)",
+                ((clip_id, tag) for tag in normalized_tags),
+            )
+            return "imported", self._get_clip(clip_id)
+
+    def inspect_bundle_clip(
+        self,
+        bundle_id: str,
+        title: str,
+        content: str,
+        language: str | None,
+        tags: list[str] | tuple[str, ...] | None = None,
+        url: str = "",
+        notes: str = "",
+    ) -> tuple[str, dict[str, object] | None]:
+        """Classify a code clip import without changing the database."""
+        normalized_bundle_id = self._normalize_bundle_id(bundle_id)
+        normalized_title = title.strip() if isinstance(title, str) else ""
+        normalized_language = (language.strip() or None) if isinstance(language, str) else None
+        normalized_tags = sorted(self._normalize_tags(tags), key=str.casefold)
+        normalized_url, _ = (
+            self._normalize_url(url)
+            if isinstance(url, str) and url.strip()
+            else ("", "")
+        )
+        normalized_notes = notes.strip() if isinstance(notes, str) else ""
+        with self._lock:
+            existing = self._connection.execute(
+                "SELECT * FROM clips WHERE bundle_id = ?", (normalized_bundle_id,)
+            ).fetchone()
+            if existing is None:
+                return "ready", None
+            clip = self._clip_dict(existing)
+            same_content = (
+                self._is_code_source_type(str(clip["source_type"]))
+                and clip["title"] == normalized_title
+                and clip["content"] == content
+                and clip["language"] == normalized_language
+                and clip["tags"] == normalized_tags
+                and clip["url"] == normalized_url
+                and clip["notes"] == normalized_notes
+            )
+            return ("skipped" if same_content else "conflict"), clip
 
     def get_clip_image(self, clip_id: int | str) -> dict[str, object]:
         normalized_id = self._normalize_id(clip_id)
@@ -1036,7 +1149,8 @@ class CollectionStore:
                     updated_at TEXT,
                     in_inbox INTEGER NOT NULL DEFAULT 0,
                     completed_at TEXT,
-                    archived INTEGER NOT NULL DEFAULT 0
+                    archived INTEGER NOT NULL DEFAULT 0,
+                    bundle_id TEXT
                 );
                 CREATE INDEX IF NOT EXISTS clips_created_at_idx ON clips(created_at DESC);
                 CREATE INDEX IF NOT EXISTS clips_source_domain_idx ON clips(source_domain);
@@ -1123,12 +1237,23 @@ class CollectionStore:
                 "in_inbox": "INTEGER NOT NULL DEFAULT 0",
                 "completed_at": "TEXT",
                 "archived": "INTEGER NOT NULL DEFAULT 0",
+                "bundle_id": "TEXT",
             }
             for name, definition in migrations.items():
                 if name not in columns:
                     self._connection.execute(
                         f"ALTER TABLE clips ADD COLUMN {name} {definition}"
                     )
+            for row in self._connection.execute(
+                "SELECT id FROM clips WHERE bundle_id IS NULL OR bundle_id = ''"
+            ).fetchall():
+                self._connection.execute(
+                    "UPDATE clips SET bundle_id = ? WHERE id = ?",
+                    (str(uuid.uuid4()), row["id"]),
+                )
+            self._connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS clips_bundle_id_idx ON clips(bundle_id)"
+            )
             self._connection.execute(
                 "UPDATE clips SET updated_at = created_at WHERE updated_at IS NULL"
             )
@@ -1206,6 +1331,7 @@ class CollectionStore:
         collection_ids = [collection_row["collection_id"] for collection_row in collection_ids]
         return {
             "id": row["id"],
+            "bundle_id": row["bundle_id"],
             "url": row["url"],
             "title": row["title"],
             "source_domain": row["source_domain"],
@@ -1346,6 +1472,20 @@ class CollectionStore:
                 result.append(normalized_tag)
                 seen.add(normalized_tag.casefold())
         return result
+
+    @staticmethod
+    def _normalize_bundle_id(bundle_id: str) -> str:
+        if not isinstance(bundle_id, str):
+            raise ValueError("Bundle 标识无效")
+        try:
+            return str(uuid.UUID(bundle_id))
+        except (ValueError, AttributeError) as error:
+            raise ValueError("Bundle 标识必须是 UUID") from error
+
+    @staticmethod
+    def _is_code_source_type(source_type: str) -> bool:
+        normalized = source_type.strip().lower().replace("-", "_").replace(" ", "_")
+        return normalized in {"code", "code_snippet"}
 
     @staticmethod
     def _normalize_name(name: str) -> str:
