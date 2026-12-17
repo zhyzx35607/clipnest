@@ -212,12 +212,18 @@ python scripts/smoke_bookmark_html_import.py
 
 - “分类（收藏集）”下拉菜单默认显示“全部剪藏”，选择收藏集后只显示其中的剪藏，并按收藏集中的阅读顺序排列。
 - “归档状态”可切换“全部状态”“未归档”或“已归档”，并可与收藏集、标签、来源域名和搜索条件组合使用。
-- 通用搜索框会查找标题、网址、备注、正文、标签、来源域名、网页正文快照和已保存的修订截图文字，也会搜索代码片段的代码正文。搜索不区分大小写。旁边的“仅搜索代码片段正文”框则只匹配代码片段正文。
+- 通用搜索框会查找标题、网址、备注、正文、标签、来源域名、网页正文快照和已保存的修订截图文字，也会搜索代码片段的标题、代码正文和标签。搜索不区分大小写。旁边的“仅搜索代码片段正文”框则只匹配代码片段正文。
 - “输入标签”支持从已有标签提示中选择，也可以输入标签名称。它会按完整标签匹配剪藏（不匹配标签片段），输入首尾空格会被忽略，且不区分大小写。
 - “输入来源域名”支持从已有来源提示中选择，也可以输入域名。
 - 多个字段会同时生效，只有满足全部条件的剪藏会显示。点击“清除筛选”会恢复全部剪藏。
 
 代码片段可在保存时添加标签，之后也能编辑标签；打开详情可查看并管理这些标签。网页端可在首页“输入标签”筛选框中选择或输入标签，检索带有该标签的剪藏，包括代码片段。
+
+### 快速搜索并复制代码片段
+
+在首页“筛选剪藏”区域的通用搜索框中输入代码片段的标题、代码正文或标签关键词，列表会自动更新；搜索不区分大小写，也可继续组合语言、标签、收藏集和归档状态等筛选条件。匹配的代码片段卡片会显示标题、语言、标签及代码预览；点击卡片上的“复制代码”即可复制完整代码，无需先打开详情。搜索和复制不会修改收藏库中的片段。没有匹配内容时，列表会明确提示“没有符合筛选条件的剪藏。请调整或清除筛选条件。”
+
+通用搜索通过 `GET /api/clips?q=关键词` 查找片段标题、正文和标签；它也会搜索其他类型剪藏的相关内容。若只想搜索代码正文，可使用旁边的“仅搜索代码片段正文”框或 API 的 `snippet_q` 参数，详情见下节。
 
 ### 收藏常用代码片段
 
@@ -236,7 +242,7 @@ curl -sS 'http://127.0.0.1:8000/api/clips?favorited_only=true'
 
 ### 搜索代码片段正文
 
-在首页“筛选剪藏”区域的“仅搜索代码片段正文”框中输入变量名、函数名、错误信息或其他代码文字即可查找；网页界面也可按语言和标签筛选。搜索只匹配代码正文，不会因为标题、标签或网页正文中出现关键词而命中。结果会标出“剪藏内容”这一匹配来源并显示命中上下文；打开详情可查看完整代码并点击“复制代码”。
+在首页“筛选剪藏”区域的“仅搜索代码片段正文”框中输入变量名、函数名、错误信息或其他代码文字即可快速查找，输入时结果会自动更新；也可按语言和标签筛选。搜索只匹配代码正文，不会因为标题、标签或网页正文中出现关键词而命中。匹配结果会显示标题、语言、标签、代码预览和命中上下文，并标出“剪藏内容”这一匹配来源。代码预览用于快速检查；点击对应结果上的“复制代码”即可复制该片段的完整代码，无需先打开详情。打开详情也可查看完整代码。
 
 API 可通过 `GET /api/clips` 搜索代码正文并组合语言、标签筛选。`snippet_q` 搜索代码正文全文；`language` 按语言名称精确筛选且忽略大小写；`tags` 按完整标签名称精确筛选，不匹配标签片段。可重复传入多个 `tags` 参数，也可在一个参数中用逗号分隔多个标签；多个标签及其他查询条件均按 AND 组合。下面的示例查找代码正文含 `parse_config`、语言为 Python、同时带有 `backend` 和 `utility` 标签的剪藏：
 
@@ -532,6 +538,7 @@ npx playwright install --with-deps chromium
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_ci_recovery.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bookmark_html_import.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_library_transfer.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_quick_search.py
 PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py
 PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_image_text.py

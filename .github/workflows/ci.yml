@@ -63,6 +63,8 @@ jobs:
         run: python scripts/smoke_snippet_tag_search.py
       - name: 验证代码片段正文 API 与界面检索
         run: python scripts/smoke_snippet_content_search.py
+      - name: 验证代码片段快速检索与单条复制
+        run: python scripts/smoke_snippet_quick_search.py
       - name: 验证多代码片段合并预览与复制
         run: python scripts/smoke_snippet_batch_copy.py
       - name: 验证代码片段库 JSON/ZIP 导出与导入迁移
