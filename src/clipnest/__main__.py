@@ -16,6 +16,23 @@ class ChineseHelpFormatter(argparse.HelpFormatter):
         return super()._format_usage(usage, actions, groups, prefix)
 
 
+def _format_tag_names(tags: list[str]) -> str:
+    """Format tags for Chinese CLI messages while keeping the values quoted."""
+
+    quoted_tags = [f"「{tag}」" for tag in tags]
+    if len(quoted_tags) == 1:
+        return quoted_tags[0]
+    return "、".join(quoted_tags[:-1]) + "和" + quoted_tags[-1]
+
+
+def _format_tag_filter(tags: list[str]) -> str:
+    """Describe the exact tag filter used by a command."""
+
+    if len(tags) == 1:
+        return f"带有标签{_format_tag_names(tags)}"
+    return f"同时带有标签{_format_tag_names(tags)}（AND）"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="python -m clipnest",
@@ -33,15 +50,23 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", title="命令", metavar="子命令")
     search_parser = commands.add_parser(
         "search-tag",
-        help="按精确标签查找剪藏",
-        description="按标签查找剪藏，并显示可在网页界面打开的入口。",
+        help="按一个或多个精确标签查找剪藏（多个标签需同时匹配，AND）",
+        description=(
+            "按一个或多个标签查找剪藏，并显示可在网页界面打开的入口。"
+            "多个标签采用 AND，剪藏需同时包含全部标签。"
+        ),
         add_help=False,
         formatter_class=ChineseHelpFormatter,
     )
     search_options = search_parser.add_argument_group("选项")
     search_arguments = search_parser.add_argument_group("参数")
     search_options.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
-    search_arguments.add_argument("标签", metavar="标签", help="要精确匹配的标签")
+    search_arguments.add_argument(
+        "标签",
+        nargs="+",
+        metavar="标签",
+        help="一个或多个要精确匹配的标签；多个标签需同时匹配（AND）",
+    )
     search_options.add_argument(
         "--db-path",
         metavar="数据库文件路径",
@@ -51,15 +76,23 @@ def main() -> None:
 
     export_parser = commands.add_parser(
         "export-snippets",
-        help="按精确标签将代码片段导出为 Markdown",
-        description="筛选带指定标签的代码片段，并将 Markdown 写入指定文件。",
+        help="按一个或多个精确标签将代码片段导出为 Markdown（多个标签需同时匹配，AND）",
+        description=(
+            "筛选带指定标签的代码片段，并将 Markdown 写入指定文件。"
+            "多个标签采用 AND，代码片段需同时包含全部标签。"
+        ),
         add_help=False,
         formatter_class=ChineseHelpFormatter,
     )
     export_options = export_parser.add_argument_group("选项")
     export_arguments = export_parser.add_argument_group("参数")
     export_options.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
-    export_arguments.add_argument("标签", metavar="标签", help="要精确匹配的标签")
+    export_arguments.add_argument(
+        "标签",
+        nargs="+",
+        metavar="标签",
+        help="一个或多个要精确匹配的标签；多个标签需同时匹配（AND）",
+    )
     export_options.add_argument(
         "--output",
         metavar="文件路径",
@@ -98,7 +131,8 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "search-tag":
-        if not args.标签.strip():
+        tags = [tag.strip() for tag in args.标签]
+        if any(not tag for tag in tags):
             search_parser.error("标签不能为空")
         from clipnest.collections import CollectionStore
 
@@ -107,21 +141,22 @@ def main() -> None:
         )
         store = CollectionStore(database_path)
         try:
-            clips = store.list_clips(tag=args.标签)
+            clips = store.list_clips(tags=tags)
         finally:
             store.close()
 
+        tag_filter = _format_tag_filter(tags)
         if not clips:
-            print(f"未找到带有标签「{args.标签}」的剪藏。")
+            print(f"未找到{tag_filter}的剪藏。")
             return
 
-        print(f"找到 {len(clips)} 条带有标签「{args.标签}」的剪藏：")
+        print(f"找到 {len(clips)} 条{tag_filter}的剪藏：")
         for clip in clips:
             clip_id = clip["id"]
-            tags = "、".join(str(tag) for tag in clip["tags"])
+            clip_tags = "、".join(str(tag) for tag in clip["tags"])
             print(f"- 标题：{clip['title']}")
             print(f"  ID：{clip_id}")
-            print(f"  标签：{tags}")
+            print(f"  标签：{clip_tags}")
             print(
                 f"  打开入口：http://127.0.0.1:8000/?clip={clip_id}"
                 "（先运行 python -m clipnest 启动服务）"
@@ -129,7 +164,8 @@ def main() -> None:
         return
 
     if args.command == "export-snippets":
-        if not args.标签.strip():
+        tags = [tag.strip() for tag in args.标签]
+        if any(not tag for tag in tags):
             export_parser.error("标签不能为空")
         from clipnest.bundle_export import BundleExportService
         from clipnest.collections import CollectionStore
@@ -139,7 +175,7 @@ def main() -> None:
         )
         store = CollectionStore(database_path)
         try:
-            clips = store.list_clips(tag=args.标签)
+            clips = store.list_clips(tags=tags)
             snippets = [clip for clip in clips if clip["source_type"] == "code"]
             if snippets:
                 export_file = BundleExportService(store).export(
@@ -147,24 +183,34 @@ def main() -> None:
                 )
                 markdown = export_file.content.decode("utf-8")
             else:
-                markdown = (
-                    "# 代码片段导出\n\n"
-                    f"标签：{args.标签}\n\n"
-                    "没有找到带有此标签的代码片段。\n"
-                )
+                tag_filter = _format_tag_filter(tags)
+                if len(tags) == 1:
+                    markdown = (
+                        "# 代码片段导出\n\n"
+                        f"标签：{tags[0]}\n\n"
+                        "没有找到带有此标签的代码片段。\n"
+                    )
+                else:
+                    markdown = (
+                        "# 代码片段导出\n\n"
+                        f"筛选条件：{tag_filter}\n\n"
+                        f"没有找到{tag_filter}的代码片段。\n"
+                    )
         finally:
             store.close()
 
         output_path = Path(args.output)
         output_path.write_text(markdown, encoding="utf-8")
         if not snippets:
+            tag_filter = _format_tag_filter(tags)
             print(
-                f"未找到带有标签「{args.标签}」的代码片段；"
+                f"未找到{tag_filter}的代码片段；"
                 f"已写入无匹配结果的 Markdown：{output_path}"
             )
             return
 
-        print(f"已将 {len(snippets)} 条带有标签「{args.标签}」的代码片段导出到：{output_path}")
+        tag_filter = _format_tag_filter(tags)
+        print(f"已将 {len(snippets)} 条{tag_filter}的代码片段导出到：{output_path}")
         return
 
     if args.command == "import-markdown":

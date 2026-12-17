@@ -120,6 +120,7 @@ class TextCompareInput(BaseModel):
 
 class BundleExportInput(BaseModel):
     clip_ids: list[int] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
     template_ids: list[int] = Field(default_factory=list)
     format: str = "markdown"
 
@@ -168,6 +169,21 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             request.app.state.snippet_template_store = template_store
         return template_store
 
+    def resolve_bundle_clip_ids(
+        payload: BundleExportInput, store: CollectionStore
+    ) -> list[int]:
+        """Resolve tag-selected code snippets when no explicit clip IDs are given."""
+        if payload.clip_ids or not payload.tags:
+            return list(payload.clip_ids)
+        requested_tags = [tag.strip() for tag in payload.tags if tag.strip()]
+        if not requested_tags:
+            return []
+        return [
+            int(clip["id"])
+            for clip in store.list_clips(tags=requested_tags)
+            if clip.get("source_type") == "code"
+        ]
+
     @app.post("/api/bundle-export/preview")
     def preview_bundle_export(
         payload: BundleExportInput,
@@ -175,8 +191,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         templates: SnippetTemplateStore = Depends(get_template_store),
     ) -> dict:
         exporter = BundleExportService(store, templates)
+        clip_ids = resolve_bundle_clip_ids(payload, store)
         return exporter.preview(
-            payload.clip_ids, payload.format, template_ids=payload.template_ids
+            clip_ids, payload.format, template_ids=payload.template_ids
         )
 
     @app.post("/api/bundle-export/download")
@@ -185,8 +202,14 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         store: CollectionStore = Depends(get_store),
         templates: SnippetTemplateStore = Depends(get_template_store),
     ) -> Response:
+        clip_ids = resolve_bundle_clip_ids(payload, store)
+        if payload.tags and not clip_ids and not payload.template_ids:
+            raise HTTPException(
+                status_code=422,
+                detail="没有找到符合所选标签的代码片段",
+            )
         export_file = BundleExportService(store, templates).export(
-            payload.clip_ids, payload.format, template_ids=payload.template_ids
+            clip_ids, payload.format, template_ids=payload.template_ids
         )
         return Response(
             content=export_file.content,
@@ -381,13 +404,21 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         store: CollectionStore = Depends(get_store),
         collection: int | None = None,
         tag: str | None = None,
+        tags: list[str] | None = Query(default=None),
         source: str | None = None,
         q: str | None = None,
         archived: str = "all",
     ) -> list[dict]:
+        parsed_tags = [
+            value.strip()
+            for raw_value in (tags or [])
+            for value in raw_value.split(",")
+            if value.strip()
+        ]
         return store.list_clips(
             collection_id=collection,
             tag=tag,
+            tags=parsed_tags or None,
             source=source,
             query=q,
             archived=archived,

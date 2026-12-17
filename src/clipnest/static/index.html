@@ -447,8 +447,8 @@
           </select>
           <label class="sr-only" for="queryFilter">搜索标题、网址、备注等内容</label>
           <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、网址、备注、正文、标签、来源域名、网页快照或修订截图文字">
-          <label class="sr-only" for="tagFilter">按标签筛选</label>
-          <input id="tagFilter" name="tag" list="tagOptions" placeholder="输入标签">
+          <label class="sr-only" for="tagFilter">按标签筛选，可输入多个标签</label>
+          <input id="tagFilter" name="tags" list="tagOptions" placeholder="输入标签，多个标签用逗号分隔">
           <datalist id="tagOptions"></datalist>
           <label class="sr-only" for="sourceFilter">按来源域名筛选</label>
           <input id="sourceFilter" name="source" list="sourceOptions" placeholder="输入来源域名">
@@ -785,7 +785,7 @@
   <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
-      collections: [], selectedCollection: null, tag: "", source: "", query: "", archivedFilter: "all",
+      collections: [], selectedCollection: null, tags: [], tag: "", source: "", query: "", archivedFilter: "all",
       clips: [], duplicateGroups: [], duplicateCount: 0, duplicateLoadError: "", inboxClips: [], inboxCount: 0, templates: [],
       selectedClipIds: new Set(),
       selectedTemplateIds: new Set(),
@@ -1186,6 +1186,16 @@
 
     function parseTags(value) {
       return String(value || "").split(/[,،，]/).map(tag => tag.trim()).filter(Boolean);
+    }
+
+    function normalizedFilterTags(value) {
+      const seen = new Set();
+      return parseTags(value).filter(tag => {
+        const key = tag.toLocaleLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     }
 
     function templateFields(body) {
@@ -2365,7 +2375,7 @@
       if (!state.clips.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = state.selectedCollection !== null || state.query || state.tag || state.source || state.archivedFilter !== "all"
+        empty.textContent = state.selectedCollection !== null || state.query || state.tags.length || state.source || state.archivedFilter !== "all"
           ? "没有符合筛选条件的剪藏。请调整或清除筛选条件。"
           : "还没有剪藏。保存一个链接或一段文字后即可在这里查找。";
         clipList.append(empty);
@@ -2487,7 +2497,7 @@
       try {
         const params = new URLSearchParams();
         if (state.selectedCollection !== null) params.set("collection", state.selectedCollection);
-        if (state.tag) params.set("tag", state.tag);
+        for (const tag of state.tags) params.append("tags", tag);
         if (state.source) params.set("source", state.source);
         if (state.query) params.set("q", state.query);
         if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
@@ -2671,6 +2681,7 @@
         form.reset();
         state.selectedCollection = null;
         state.query = "";
+        state.tags = [];
         state.tag = "";
         state.source = "";
         document.querySelector("#queryFilter").value = "";
@@ -2996,7 +3007,8 @@
       const collection = document.querySelector("#collectionFilter").value;
       state.selectedCollection = collection ? Number(collection) : null;
       state.query = document.querySelector("#queryFilter").value.trim();
-      state.tag = document.querySelector("#tagFilter").value.trim();
+      state.tags = normalizedFilterTags(document.querySelector("#tagFilter").value);
+      state.tag = state.tags.join(", ");
       state.source = document.querySelector("#sourceFilter").value.trim();
       state.archivedFilter = document.querySelector("#archivedFilter").value;
       renderPageMode();

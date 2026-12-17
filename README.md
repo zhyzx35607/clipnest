@@ -175,16 +175,35 @@ python scripts/smoke_bookmark_html_import.py
 
 ### 按标签筛选并导出代码片段 Markdown
 
-在首页“筛选剪藏”的“输入标签”框中输入或选择标签，点击“筛选”，再点击“下载当前结果代码 Markdown”。网页会从当前筛选结果中导出所有代码片段，并排除其他类型的剪藏；此操作不受手动勾选影响。标题、语言、标签和代码正文都会写入 Markdown。
+在首页“筛选剪藏”的“输入标签”框中输入一个标签，或用英文逗号、中文逗号分隔多个标签，再点击“筛选”。多个标签采用 AND 语义，剪藏必须同时带有全部标签；标签按完整名称匹配且不区分大小写。然后点击“下载当前结果代码 Markdown”，网页会从当前筛选结果中导出所有代码片段，并排除其他类型的剪藏；此操作不受手动勾选影响。标题、语言、标签和代码正文都会写入 Markdown。没有符合条件的代码片段时，下载按钮不可用，页面会显示筛选无结果的提示。
 
 命令行也可按精确标签查找剪藏或导出代码片段；标签含空格时请用引号括起。在项目根目录运行以下命令：
 
 ```sh
 python -m clipnest search-tag "代码片段"
 python -m clipnest export-snippets "代码片段" --output "代码片段.md"
+python -m clipnest search-tag "Python" "异步"
+python -m clipnest export-snippets "Python" "异步" --output "异步 Python 代码片段.md"
 ```
 
-`search-tag` 会按完整标签查找所有类型的剪藏，并显示可在网页界面打开的入口；要打开这些入口，需先启动 Web 服务。`export-snippets` 不需要启动 Web 服务，只会导出匹配的代码片段；没有匹配项时仍会写出说明无匹配结果的 Markdown 文件。两条命令都默认读取当前目录下的 `clipnest.sqlite3`；若启动服务时使用了其他数据库，请传入相同路径，例如 `--db-path ./data/clipnest.sqlite3`。也可通过 `CLIPNEST_DB_PATH` 环境变量指定数据库路径。
+`search-tag` 会按完整标签查找所有类型的剪藏，并显示可在网页界面打开的入口；要打开这些入口，需先启动 Web 服务。`export-snippets` 不需要启动 Web 服务，只会导出匹配的代码片段。多标签命令要求剪藏同时带有所有指定标签；没有匹配项时，命令会显示提示并仍写出说明无匹配结果的 Markdown 文件。两条命令都默认读取当前目录下的 `clipnest.sqlite3`；若启动服务时使用了其他数据库，请传入相同路径，例如 `--db-path ./data/clipnest.sqlite3`。也可通过 `CLIPNEST_DB_PATH` 环境变量指定数据库路径。
+
+API 可用重复的 `tags` 查询参数或逗号分隔值筛选剪藏，例如 `GET /api/clips?tags=Python&tags=异步`。多个标签采用 AND 语义，必须同时匹配。`POST /api/bundle-export/preview` 和 `/download` 在未提供剪藏编号时也接受 `tags` 筛选条件，按标签选择符合条件的代码片段；提供了 `clip_ids` 时则按显式编号导出：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8000/api/bundle-export/download \
+  -H 'Content-Type: application/json' \
+  -d '{"tags":["Python","异步"],"format":"markdown"}' \
+  -o "异步 Python 代码片段.md"
+```
+
+无匹配结果时，`GET /api/clips` 返回空列表，导出预览返回零条结果；下载接口返回 HTTP 422 和“没有找到符合所选标签的代码片段”。
+
+可运行精简的真实服务端到端烟测，验证临时数据库中的多标签筛选、网页/API Markdown 下载、CLI 文件导出及无匹配提示：
+
+```sh
+python scripts/smoke_tagged_snippet_bundle_export.py
+```
 
 ### 从 Markdown 文件导入代码片段
 

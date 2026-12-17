@@ -348,6 +348,7 @@ class CollectionStore:
         source: str | None = None,
         query: str | None = None,
         archived: str = "all",
+        tags: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, object]]:
         clauses: list[str] = []
         parameters: list[object] = []
@@ -372,12 +373,15 @@ class CollectionStore:
             )
             parameters.append(collection_id)
 
-        if tag is not None and tag.strip():
+        normalized_tags = self._normalize_tags(tags)
+        if tag is not None:
+            normalized_tags = self._normalize_tags([tag, *normalized_tags])
+        for requested_tag in normalized_tags:
             clauses.append(
                 "EXISTS (SELECT 1 FROM clip_tags ct WHERE ct.clip_id = clips.id "
                 "AND unicode_casefold(ct.tag) = unicode_casefold(?))"
             )
-            parameters.append(tag.strip())
+            parameters.append(requested_tag)
 
         if source is not None and source.strip():
             clauses.append("lower(source_domain) = lower(?)")
