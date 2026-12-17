@@ -44,6 +44,49 @@ python -m clipnest --db-path ./clipnest.sqlite3
 
 停止服务可在终端按 `Ctrl+C`。之后再次启动时，在项目根目录重复运行上面的启动命令即可。
 
+## 备份与恢复本机数据
+
+剪藏、截图及其识别文字、网页正文快照、摘录和填空模板等保存在 SQLite 数据库文件中。备份前先在运行服务的终端按 `Ctrl+C` 停止 ClipNest，再复制数据库文件。使用默认路径时，在项目根目录运行：
+
+```sh
+cp ./clipnest.sqlite3 ./clipnest-backup.sqlite3
+```
+
+如果启动时使用了 `--db-path` 或设置了 `CLIPNEST_DB_PATH`，请复制对应路径的数据库文件。将备份文件保存到其他安全位置；再次备份时可使用新的文件名，避免覆盖之前的副本。
+
+恢复时先停止 ClipNest，并在项目根目录保留当前数据库副本，再将备份复制到启动时使用的数据库路径：
+
+```sh
+cp ./clipnest.sqlite3 ./clipnest-before-restore.sqlite3
+cp /path/to/clipnest-backup.sqlite3 ./clipnest.sqlite3
+```
+
+将 `/path/to/clipnest-backup.sqlite3` 替换为备份文件的实际位置。若数据库使用自定义路径，第二条命令的目标也应替换为该路径。然后按原来的启动命令启动 ClipNest，应用会读取恢复后的数据库。
+
+也可以将网页上批量导出的 ZIP 或 JSON 合集导入 ClipNest。合集适合迁移所选剪藏；完整迁移仍应备份 SQLite 数据库，因为合集仅包含导出条目及其索引和相关截图，不包含整个数据库中的其他内容。
+
+以下示例创建独立的 Python 虚拟环境，并把合集导入到新的 `clipnest-restored.sqlite3` 数据库，避免覆盖已有数据库。在项目根目录运行：
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+restore_venv="$(mktemp -d "$TMPDIR/clipnest-bundle-restore.XXXXXX")"
+python3 -m venv "$restore_venv"
+PIP_CACHE_DIR="$TMPDIR/pip-cache" "$restore_venv/bin/python" -m pip install -r requirements.txt
+export PYTHONPATH=src
+export PATH="$restore_venv/bin:$PATH"
+python -m clipnest --db-path ./clipnest-restored.sqlite3
+```
+
+服务启动后打开 <http://127.0.0.1:8000>，进入“设置”页面的“导入收藏合集”区域，选择 ClipNest 导出的 `.zip` 或 `.json` 文件。点击“预览合集”检查待导入内容，再点击“确认导入”写入当前启动命令指定的数据库。要导入已有数据库，请将 `--db-path` 改为该数据库的实际路径；导入前可先按前面的步骤备份该文件。完成后在列表中搜索或打开导入的剪藏。停止服务可在运行服务的终端按 `Ctrl+C`。
+
+安装应用依赖后，也可在项目根目录运行恢复烟测。脚本会在临时目录创建源库和目标库，启动真实 ClipNest 服务，检查 ZIP 导出、预览和确认导入、字段恢复、搜索，以及重复导入时不新增记录：
+
+```sh
+python scripts/smoke_bundle_restore.py
+```
+
+成功时会输出“ZIP 合集恢复冒烟检查通过”。
+
 ### 安装本地截图识别依赖
 
 截图文字识别使用本机的 Tesseract OCR，不会把图片发送到外部服务。Debian 或 Ubuntu 用户可运行以下命令安装程序、简体中文和英文语言包：

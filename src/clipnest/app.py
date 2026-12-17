@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import os
+import json
+import uuid
+import zipfile
+from io import BytesIO
 from threading import RLock
 from pathlib import Path
 from typing import Literal
@@ -133,6 +137,98 @@ class BookmarkImportInput(BaseModel):
 
 class SnippetMarkdownImportInput(BaseModel):
     markdown: str
+
+
+def parse_bundle_import_records(content: bytes, filename: str) -> list[object]:
+    """Read a JSON bundle index from a standalone file or a ZIP archive."""
+    if not content:
+        raise ValueError("合集文件不能为空")
+    suffix = Path(filename).suffix.casefold()
+    try:
+        if suffix == ".zip":
+            with zipfile.ZipFile(BytesIO(content)) as archive:
+                try:
+                    index_data = archive.read("索引.json")
+                except KeyError as error:
+                    raise ValueError("ZIP 合集中缺少索引.json") from error
+        elif suffix == ".json":
+            index_data = content
+        else:
+            raise ValueError("合集文件必须是 ZIP 或 JSON 格式")
+        index = json.loads(index_data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError, zipfile.BadZipFile) as error:
+        raise ValueError("无法读取合集索引，请检查 ZIP 或 JSON 文件") from error
+    except (OSError, RuntimeError) as error:
+        raise ValueError("无法读取 ZIP 合集索引") from error
+
+    if not isinstance(index, dict) or not isinstance(index.get("收藏内容"), list):
+        raise ValueError("合集索引必须包含收藏内容数组")
+    return index["收藏内容"]
+
+
+def prepare_bundle_import_record(record: object) -> tuple[dict[str, object] | None, str]:
+    """Normalize supported code records and derive IDs for older JSON exports."""
+    if not isinstance(record, dict):
+        return None, "unsupported"
+
+    title = record.get("标题", record.get("title"))
+    display_title = title.strip() if isinstance(title, str) else ""
+    kind = record.get("类型", record.get("kind", record.get("source_type", "")))
+    normalized_kind = str(kind).strip().casefold().replace(" ", "_").replace("-", "_")
+    if normalized_kind not in {"代码片段", "code", "code_snippet"}:
+        return None, "unsupported"
+
+    content = record.get("正文", record.get("content"))
+    language = record.get("language", record.get("语言", ""))
+    tags = record.get("标签", record.get("tags", []))
+    url = record.get("链接", record.get("url", ""))
+    notes = record.get("备注", record.get("notes", ""))
+    if (
+        not display_title
+        or not isinstance(content, str)
+        or not isinstance(language, str)
+        or not isinstance(tags, list)
+        or any(not isinstance(tag, str) for tag in tags)
+        or not isinstance(url, str)
+        or not isinstance(notes, str)
+    ):
+        return None, "unsupported"
+
+    normalized_language = language.strip() or None
+    normalized_tags = [tag.strip() for tag in tags if tag.strip()]
+    bundle_id = record.get("bundle_id")
+    if bundle_id is None or bundle_id == "":
+        identity = {
+            "title": display_title,
+            "url": url.strip(),
+            "content": content,
+            "language": normalized_language,
+            "tags": sorted(normalized_tags, key=str.casefold),
+            "notes": notes.strip(),
+        }
+        identity_json = json.dumps(
+            identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        bundle_id = str(
+            uuid.uuid5(uuid.NAMESPACE_URL, f"clipnest-bundle:{identity_json}")
+        )
+    elif not isinstance(bundle_id, str):
+        return None, "unsupported"
+
+    try:
+        bundle_id = str(uuid.UUID(bundle_id))
+    except (ValueError, AttributeError):
+        return None, "unsupported"
+
+    return {
+        "bundle_id": bundle_id,
+        "title": display_title,
+        "content": content,
+        "language": normalized_language,
+        "tags": normalized_tags,
+        "url": url,
+        "notes": notes,
+    }, "ready"
 
 
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
