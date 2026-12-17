@@ -129,6 +129,9 @@ class BundleExportService:
 
     def _clip_item(self, clip: dict[str, object]) -> dict[str, object]:
         source_type = str(clip["source_type"])
+        normalized_source_type = re.sub(r"[\s-]+", "_", source_type.lower())
+        if normalized_source_type == "code_snippet":
+            source_type = "code"
         kind = {
             "code": "代码片段",
             "image": "图片",
