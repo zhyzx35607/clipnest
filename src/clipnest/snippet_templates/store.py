@@ -104,10 +104,10 @@ class SnippetTemplateStore:
         if not isinstance(name, str) or not isinstance(body, str):
             raise ValueError("模板名称和正文必须是字符串")
         normalized_name = name.strip()
-        normalized_body = body.strip()
+        normalized_body = body
         if not normalized_name:
             raise ValueError("请填写模板名称")
-        if not normalized_body:
+        if not normalized_body.strip():
             raise ValueError("请填写模板正文")
         normalized_id = self._normalize_id(template_id) if template_id is not None else None
         normalized_clip_id = (

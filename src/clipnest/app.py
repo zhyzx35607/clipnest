@@ -857,9 +857,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         clip = store.get_clip(clip_id)
         body = payload.body
         if body is None:
-            body = str(clip.get("content") or "").strip()
+            body = str(clip.get("content") or "")
             if not body:
-                body = str(clip.get("notes") or "").strip()
+                body = str(clip.get("notes") or "")
             if not body:
                 body = str(clip.get("title") or "").strip()
         name = (payload.name or str(clip.get("title") or "")).strip()

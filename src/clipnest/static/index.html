@@ -240,6 +240,8 @@
     .template-preview { margin: 0; min-height: 72px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: #f8faf8; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
     .template-subheading { margin: 0 0 8px; font-size: 14px; }
     .template-help { margin: -8px 0 0; color: var(--muted); font-size: 13px; }
+    .template-field-status { margin: 8px 0 0; color: var(--green); font-size: 13px; }
+    .template-field-status.is-warning { color: #8a5300; }
     .review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr); gap: 18px; align-items: start; }
     .review-source { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
     .review-content { border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; padding: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -783,10 +785,11 @@
       </div>
       <label for="templateName">模板名称<input id="templateName" name="name" maxlength="160" required placeholder="例如：项目进度通知"></label>
       <label for="templateBody">模板正文<textarea id="templateBody" name="body" required placeholder="你好，{{姓名}}，{{项目}}将于{{日期}}发布。"></textarea></label>
-      <p class="template-help">用 {{字段名}} 标记需要填写的内容；同名字段会共用一次输入。</p>
+      <p class="template-help">用 {{字段名}} 标记需要填写的内容；同名字段会共用一次输入。从代码片段创建模板只会建立副本，不会改写原片段或收藏状态。</p>
       <section aria-labelledby="templateFieldsHeading">
         <h3 class="template-subheading" id="templateFieldsHeading">填写字段</h3>
         <div class="template-field-list" id="templateFields"></div>
+        <p class="template-field-status" id="templateFieldStatus" role="status" aria-live="polite"></p>
       </section>
       <section aria-labelledby="templatePreviewHeading">
         <h3 class="template-subheading" id="templatePreviewHeading">生成预览</h3>
@@ -1276,6 +1279,10 @@
       return String(body || "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, rawName) => values[rawName.trim()] || "");
     }
 
+    function missingTemplateFields(values, body = document.querySelector("#templateBody").value) {
+      return templateFields(body).filter(name => !String(values[name] || "").trim());
+    }
+
     function readTemplateValues() {
       for (const input of document.querySelectorAll("#templateFields input[data-template-field]")) {
         activeTemplateValues[input.dataset.templateField] = input.value;
@@ -1311,10 +1318,19 @@
     }
 
     function updateTemplatePreview() {
-      document.querySelector("#templatePreview").textContent = fillTemplate(
-        document.querySelector("#templateBody").value,
-        readTemplateValues()
-      );
+      const body = document.querySelector("#templateBody").value;
+      const values = readTemplateValues();
+      const missing = missingTemplateFields(values, body);
+      const status = document.querySelector("#templateFieldStatus");
+      status.classList.toggle("is-warning", missing.length > 0);
+      status.textContent = missing.length
+        ? `尚未填写：${missing.join("、")}。填写后即可复制生成结果。`
+        : templateFields(body).length
+          ? "所有字段已填写，可以复制生成结果。"
+          : "此模板没有待填写字段，可以直接复制生成内容。";
+      document.querySelector("#copyTemplateResult").disabled = missing.length > 0;
+      document.querySelector("#saveTemplateResult").disabled = missing.length > 0;
+      document.querySelector("#templatePreview").textContent = fillTemplate(body, values);
     }
 
     function resetTemplateFields() {
@@ -1391,29 +1407,21 @@
       return template;
     }
 
-    async function renderedTemplateText() {
-      const values = readTemplateValues();
-      if (activeTemplateId) {
-        const rendered = await request(`/api/templates/${activeTemplateId}/render`, {
-          method: "POST", body: JSON.stringify({ values })
-        });
-        document.querySelector("#templatePreview").textContent = rendered.text;
-        return rendered.text;
-      }
-      return fillTemplate(document.querySelector("#templateBody").value, values);
-    }
-
     async function copyTemplateResult() {
-      await saveTemplateRecord();
-      const text = await renderedTemplateText();
+      const values = readTemplateValues();
+      const missing = missingTemplateFields(values);
+      if (missing.length) throw new Error(`请先填写：${missing.join("、")}。`);
+      const text = fillTemplate(document.querySelector("#templateBody").value, values);
       if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
       await navigator.clipboard.writeText(text);
       showSuccess("生成文字已复制，可以直接粘贴使用。");
     }
 
     async function saveTemplateResult() {
-      await saveTemplateRecord();
       const values = readTemplateValues();
+      const missing = missingTemplateFields(values);
+      if (missing.length) throw new Error(`请先填写：${missing.join("、")}。`);
+      await saveTemplateRecord();
       const collectionValue = document.querySelector("#templateResultCollection").value;
       const clip = await request(`/api/templates/${activeTemplateId}/clips`, {
         method: "POST", body: JSON.stringify({
@@ -1426,13 +1434,12 @@
       await refresh();
     }
 
-    async function convertClipToTemplate() {
-      const clipId = state.activeClipId;
+    async function convertClipToTemplate(clipId = state.activeClipId, control = document.querySelector("#makeTemplateFromClip")) {
       if (!clipId) return;
-      const control = document.querySelector("#makeTemplateFromClip");
-      control.disabled = true;
+      if (control) control.disabled = true;
       try {
         const template = await request(`/api/clips/${clipId}/template`, { method: "POST", body: "{}" });
+        state.activeClipId = Number(clipId);
         state.isInbox = false;
         state.isQuickCapture = false;
         state.isSettings = false;
@@ -1440,10 +1447,10 @@
         history.pushState({}, "", "/?templates=1");
         renderPageMode();
         await loadTemplateList();
-        detailDialog.close();
+        if (detailDialog.open) detailDialog.close();
         showTemplateEditor(template);
       } finally {
-        control.disabled = false;
+        if (control) control.disabled = false;
       }
     }
 
@@ -2814,6 +2821,7 @@
         tools.className = "clip-tools";
         if (codeClip) {
           tools.append(button("复制代码", "quiet-button", "copy-code-snippet", { "data-id": clip.id }));
+          tools.append(button("转为填空模板", "quiet-button", "create-template-from-clip", { "data-id": clip.id }));
           const favorited = clip.favorited === true;
           tools.append(button(favorited ? "★ 已收藏" : "☆ 收藏", "quiet-button favorite-toggle", "toggle-favorite", {
             "data-id": clip.id,
@@ -3605,6 +3613,8 @@
             control.disabled = false;
           }
           return;
+        } else if (control.dataset.action === "create-template-from-clip") {
+          await convertClipToTemplate(id, control);
         } else if (control.dataset.action === "toggle-favorite") {
           const favorited = control.getAttribute("aria-pressed") === "true";
           control.disabled = true;
