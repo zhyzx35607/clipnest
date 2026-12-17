@@ -1080,6 +1080,33 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/api/collections/{collection_id}/markdown")
+    def export_collection_markdown(
+        collection_id: int, store: CollectionStore = Depends(get_store)
+    ) -> Response:
+        collection = store.get_collection(collection_id)
+        clips = collection["clips"]
+        if not clips:
+            raise HTTPException(
+                status_code=422,
+                detail="该收藏集没有可导出的内容",
+            )
+
+        exported = BundleExportService(store).export(
+            [int(clip["id"]) for clip in clips], "markdown"
+        )
+        filename = f"{collection['name']}.md"
+        return Response(
+            content=exported.content,
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    f"{quote(filename, safe='')}"
+                )
+            },
+        )
+
     @app.get("/api/bookmarks.html")
     def export_selected_bookmarks(
         clip_ids: list[int] = Query(),

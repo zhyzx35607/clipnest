@@ -73,5 +73,7 @@ jobs:
         run: python scripts/smoke_snippet_library_transfer.py
       - name: 验证代码片段收藏集管理
         run: python scripts/smoke_snippet_collections.py
+      - name: 验证收藏集 Markdown 导出
+        run: python scripts/smoke_collection_markdown_export.py
       - name: 报告通过的提交 SHA
         run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"
