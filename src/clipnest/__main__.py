@@ -106,6 +106,38 @@ def main() -> None:
         help="SQLite 数据库文件路径；也可使用 CLIPNEST_DB_PATH",
     )
 
+    html_export_parser = commands.add_parser(
+        "export-snippets-html",
+        help="按一个或多个精确标签导出可离线浏览的 HTML 代码合集",
+        description=(
+            "筛选带指定标签的代码片段，并生成可离线打开的单文件 HTML 合集。"
+            "多个标签采用 AND，代码片段需同时包含全部标签。"
+        ),
+        add_help=False,
+        formatter_class=ChineseHelpFormatter,
+    )
+    html_export_options = html_export_parser.add_argument_group("选项")
+    html_export_arguments = html_export_parser.add_argument_group("参数")
+    html_export_options.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    html_export_arguments.add_argument(
+        "标签",
+        nargs="+",
+        metavar="标签",
+        help="一个或多个要精确匹配的标签；多个标签需同时匹配（AND）",
+    )
+    html_export_options.add_argument(
+        "--output",
+        metavar="文件路径",
+        required=True,
+        help="HTML 导出文件路径",
+    )
+    html_export_options.add_argument(
+        "--db-path",
+        metavar="数据库文件路径",
+        default=argparse.SUPPRESS,
+        help="SQLite 数据库文件路径；也可使用 CLIPNEST_DB_PATH",
+    )
+
     import_parser = commands.add_parser(
         "import-markdown",
         help="从 Markdown 文件导入代码片段",
@@ -218,6 +250,44 @@ def main() -> None:
             return
 
         tag_filter = _format_tag_filter(tags)
+        print(f"已将 {len(snippets)} 条{tag_filter}的代码片段导出到：{output_path}")
+        return
+
+    if args.command == "export-snippets-html":
+        tags = [tag.strip() for tag in args.标签]
+        if any(not tag for tag in tags):
+            html_export_parser.error("标签不能为空")
+        from clipnest.collections import CollectionStore
+        from clipnest.snippet_gallery import render_snippet_gallery
+
+        database_path = args.db_path or os.environ.get(
+            "CLIPNEST_DB_PATH", "clipnest.sqlite3"
+        )
+        store = CollectionStore(database_path)
+        try:
+            clips = store.list_clips(tags=tags)
+            snippets = [
+                clip
+                for clip in clips
+                if str(clip.get("source_type", ""))
+                .lower()
+                .replace("-", "_")
+                .replace(" ", "_")
+                in {"code", "code_snippet"}
+            ]
+            gallery = render_snippet_gallery(snippets)
+        finally:
+            store.close()
+
+        output_path = Path(args.output)
+        output_path.write_text(gallery, encoding="utf-8")
+        tag_filter = _format_tag_filter(tags)
+        if not snippets:
+            print(
+                f"未找到{tag_filter}的代码片段；"
+                f"已写入含空结果提示的 HTML：{output_path}"
+            )
+            return
         print(f"已将 {len(snippets)} 条{tag_filter}的代码片段导出到：{output_path}")
         return
 

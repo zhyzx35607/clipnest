@@ -29,6 +29,7 @@ from clipnest.quick_capture import create_router
 from clipnest.shared_collections.router import (
     create_router as create_shared_collections_router,
 )
+from clipnest.snippet_gallery import render_snippet_gallery
 from clipnest.snippet_markdown_import import import_markdown_snippets
 from clipnest.snippet_templates import (
     SnippetTemplateStore,
@@ -127,6 +128,10 @@ class BundleExportInput(BaseModel):
     tags: list[str] = Field(default_factory=list)
     template_ids: list[int] = Field(default_factory=list)
     format: str = "markdown"
+
+
+class SnippetGalleryInput(BaseModel):
+    clip_ids: list[int] = Field(default_factory=list)
 
 
 class BookmarkImportInput(BaseModel):
@@ -316,6 +321,35 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                     "attachment; filename*=UTF-8''"
                     f"{quote(export_file.filename)}"
                 )
+            },
+        )
+
+    @app.post("/api/snippet-gallery/download")
+    def download_snippet_gallery(
+        payload: SnippetGalleryInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> Response:
+        snippets = []
+        seen_ids: set[int] = set()
+        for clip_id in payload.clip_ids:
+            if clip_id in seen_ids:
+                continue
+            seen_ids.add(clip_id)
+            clip = store.get_clip(clip_id)
+            source_type = (
+                str(clip.get("source_type", ""))
+                .strip()
+                .casefold()
+                .replace("-", "_")
+                .replace(" ", "_")
+            )
+            if source_type in {"code", "code_snippet"}:
+                snippets.append(clip)
+        return Response(
+            content=render_snippet_gallery(snippets),
+            media_type="text/html",
+            headers={
+                "Content-Disposition": "attachment; filename=snippet-gallery.html"
             },
         )
 
