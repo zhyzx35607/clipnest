@@ -488,6 +488,7 @@ class CollectionStore:
         tags: list[str] | tuple[str, ...] | None = None,
         snippet_query: str | None = None,
         favorited_only: bool = False,
+        language: str | None = None,
     ) -> list[dict[str, object]]:
         clauses: list[str] = []
         parameters: list[object] = []
@@ -530,6 +531,14 @@ class CollectionStore:
         if source is not None and source.strip():
             clauses.append("lower(source_domain) = lower(?)")
             parameters.append(self._normalize_source_filter(source))
+
+        if language is not None and language.strip():
+            clauses.append(
+                "lower(replace(replace(trim(clips.source_type), '-', '_'), ' ', '_')) "
+                "IN ('code', 'code_snippet') AND "
+                "unicode_casefold(clips.language) = unicode_casefold(?)"
+            )
+            parameters.append(language.strip())
 
         search_term, _ = self._search_term(query)
         snippet_search_term, _ = self._search_term(snippet_query)
