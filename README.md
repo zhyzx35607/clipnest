@@ -14,6 +14,7 @@ ClipNest 是一款在本机运行的网页剪藏与整理工具。你可以保�
 - 按标题、链接、内容、标签或来源域名查找剪藏。
 - 按 URL 查找并分组显示重复收藏，逐条查看详情后手动整理；应用不会自动删除或合并收藏。
 - 在收藏列表中跨标签或搜索结果批量选择内容，预览数量和文件名后导出 Markdown、JSON 或含原图与索引的 ZIP 压缩包。
+- 按标签导出自包含的离线 HTML 代码片段合集，可查看标题、语言和代码并一键复制。
 - 从收藏列表或剪藏详情将文字、链接和图片加入收藏集，调整条目顺序、移出条目，并编排成主题阅读页或独立 HTML 文件。
 - 从多个收藏集选择摘录，调整导出顺序，预览后下载为 Markdown。
 - 将截图收藏到本机数据库，用 Tesseract 在本地识别简体中文和英文；可修订识别结果、复制文字，并通过截图文字搜索原图。
@@ -230,6 +231,20 @@ python -m clipnest export-snippets "Python" "异步" --output "异步 Python 代
 ```
 
 `search-tag` 会按完整标签查找所有类型的剪藏，并显示可在网页界面打开的入口；要打开这些入口，需先启动 Web 服务。`export-snippets` 不需要启动 Web 服务，只会导出匹配的代码片段。多标签命令要求剪藏同时带有所有指定标签；没有匹配项时，命令会显示提示并仍写出说明无匹配结果的 Markdown 文件。两条命令都默认读取当前目录下的 `clipnest.sqlite3`；若启动服务时使用了其他数据库，请传入相同路径，例如 `--db-path ./data/clipnest.sqlite3`。也可通过 `CLIPNEST_DB_PATH` 环境变量指定数据库路径。
+
+### 导出离线 HTML 代码片段合集
+
+在项目根目录运行以下命令，按一个或多个精确标签导出代码片段；多个标签按 AND 筛选，剪藏必须同时带有全部标签：
+
+```sh
+python -m clipnest export-snippets-html "Python" "异步" --output "异步 Python 代码片段.html"
+```
+
+导出的 HTML 文件自包含，无需启动 Web 服务或联网即可打开，页面显示代码片段的标题、语言和代码，并支持复制代码。没有匹配结果时，页面会显示提示。命令默认读取当前目录下的 `clipnest.sqlite3`；如需指定数据库，可添加 `--db-path`：
+
+```sh
+python -m clipnest export-snippets-html "Python" --output "Python 代码片段.html" --db-path ./data/clipnest.sqlite3
+```
 
 API 可用重复的 `tags` 查询参数或逗号分隔值筛选剪藏，例如 `GET /api/clips?tags=Python&tags=异步`。多个标签采用 AND 语义，必须同时匹配。`POST /api/bundle-export/preview` 和 `/download` 在未提供剪藏编号时也接受 `tags` 筛选条件，按标签选择符合条件的代码片段；提供了 `clip_ids` 时则按显式编号导出：
 
