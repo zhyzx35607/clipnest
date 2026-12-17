@@ -150,6 +150,7 @@ class BundleExportService:
             "source_type": source_type,
             "title": str(clip["title"]),
             "tags": list(clip["tags"]),
+            "favorited": bool(clip["favorited"]),
             "language": str(clip["language"] or ""),
             "created_at": str(clip["created_at"]),
             "source": str(clip["url"] or clip["source_domain"] or "未记录来源"),
@@ -178,6 +179,7 @@ class BundleExportService:
             "source_type": "template",
             "title": str(template["name"]),
             "tags": [],
+            "favorited": False,
             "language": "",
             "created_at": str(template["created_at"]),
             "source": source,
@@ -221,6 +223,7 @@ class BundleExportService:
                     "链接": item["url"],
                     "正文": item["content"],
                     "备注": item["notes"],
+                    "favorited": item["favorited"],
                     "图片文字": item["corrected_ocr_text"] or item["raw_ocr_text"],
                     "原图文件": (
                         filenames.get(item["key"]) if image is not None else None

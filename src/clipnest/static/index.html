@@ -673,13 +673,19 @@
         </section>
         <section class="section" aria-labelledby="bundleImportHeading">
           <h2 id="bundleImportHeading">导入收藏合集</h2>
-          <p class="bookmark-import-help" id="bundleImportHelp">选择 ClipNest 导出的 ZIP 或 JSON 文件。预览只检查文件内容，点击确认后才会导入代码片段；合集中的其他类型会跳过并标记为不支持。</p>
+          <p class="bookmark-import-help">导出会包含全部代码片段及其收藏状态。JSON 适合备份和迁移；ZIP 还会附带可直接使用的代码文件。</p>
+          <div class="bookmark-import-actions" aria-label="导出代码片段库">
+            <button class="quiet-button" id="downloadSnippetLibraryJson" type="button" disabled>导出全部代码片段（JSON）</button>
+            <button class="quiet-button" id="downloadSnippetLibraryZip" type="button" disabled>导出全部代码片段（ZIP）</button>
+          </div>
+          <p class="bookmark-import-status" id="snippetLibraryExportStatus" role="status" aria-live="polite">正在载入代码片段库…</p>
+          <p class="bookmark-import-help" id="bundleImportHelp">选择 ClipNest 导出的 ZIP 或 JSON 代码片段库文件。预览会显示新增、重复、冲突和不支持的内容；确认前不会写入数据。收藏合集中的非代码内容会跳过。</p>
           <form class="bookmark-import-form" id="bundleImportForm">
-            <label for="bundleImportFile">合集文件
+            <label for="bundleImportFile">代码片段库文件
               <input id="bundleImportFile" type="file" accept=".zip,.json,application/zip,application/json" aria-describedby="bundleImportHelp" required>
             </label>
             <div class="bookmark-import-actions">
-              <button class="quiet-button" id="previewBundleImport" type="submit" disabled>预览合集</button>
+              <button class="quiet-button" id="previewBundleImport" type="submit" disabled>预览导入内容</button>
               <button class="primary-button" id="confirmBundleImport" type="button" disabled>确认导入</button>
             </div>
             <p class="bookmark-import-status" id="bundleImportStatus" role="status" aria-live="polite"></p>
@@ -873,6 +879,10 @@
     let selectedCodeZipDownloadBusy = false;
     let filteredCodeMarkdownDownloadBusy = false;
     let filteredCodeHtmlDownloadBusy = false;
+    let snippetLibraryExportBusy = false;
+    let snippetLibraryExportFormat = "";
+    let allClipsLoaded = false;
+    let allClipsLoadFailed = false;
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -1629,10 +1639,16 @@
 
     function bundleImportStatusLabel(status, phase, canOpen = false) {
       const category = bundleImportStatusCategory(status);
+      if (phase === "preview") {
+        if (category === "unsupported") return "不支持的内容";
+        if (category === "conflict") return "存在冲突，将跳过";
+        if (category === "skipped") return "重复，将跳过";
+        if (category === "imported") return "可新增";
+        return "待确认";
+      }
       if (category === "unsupported") return "不支持的内容";
       if (category === "conflict") return "存在冲突，已跳过";
       if (category === "skipped") return "已跳过";
-      if (phase === "preview") return category === "other" ? "待确认" : "可导入";
       if (category === "imported" || canOpen) return "导入成功";
       return "已处理";
     }
@@ -1641,11 +1657,20 @@
       const items = Array.isArray(preview.items) ? preview.items : [];
       const reportedCount = Number(preview.count);
       const count = Number.isFinite(reportedCount) && reportedCount >= 0 ? reportedCount : items.length;
+      const statusCounts = items.reduce((counts, item) => {
+        const category = bundleImportStatusCategory(item.status);
+        if (category in counts) counts[category] += 1;
+        else counts.other += 1;
+        return counts;
+      }, { imported: 0, skipped: 0, conflict: 0, unsupported: 0, other: 0 });
       const reportedUnsupported = Number(preview.unsupported_count);
       const unsupportedCount = Number.isFinite(reportedUnsupported) && reportedUnsupported >= 0
-        ? reportedUnsupported
-        : items.filter(item => bundleImportStatusCategory(item.status) === "unsupported").length;
-      document.querySelector("#bundleImportSummary").textContent = `共 ${count} 项 · 不支持 ${unsupportedCount} 项。请检查状态后再确认导入。`;
+        ? Math.max(statusCounts.unsupported, reportedUnsupported)
+        : statusCounts.unsupported;
+      const pendingCount = Math.max(0, count - statusCounts.imported - statusCounts.skipped - statusCounts.conflict - unsupportedCount);
+      const pendingSummary = pendingCount ? ` · 待确认 ${pendingCount} 项` : "";
+      document.querySelector("#bundleImportSummary").textContent =
+        `共 ${count} 项 · 可新增 ${statusCounts.imported} 项 · 重复（将跳过） ${statusCounts.skipped} 项 · 冲突 ${statusCounts.conflict} 项 · 不支持 ${unsupportedCount} 项${pendingSummary}。请检查状态后再确认导入。`;
 
       const list = document.querySelector("#bundleImportList");
       list.replaceChildren();
@@ -1914,6 +1939,7 @@
       selectAll.disabled = visibleIds.length === 0;
       document.querySelector("#archiveSelected").disabled = archiveActionBusy;
       document.querySelector("#unarchiveSelected").disabled = archiveActionBusy;
+      updateSnippetLibraryExportControls();
     }
 
     function moveSelectedClip(id, direction) {
@@ -1964,6 +1990,30 @@
     function bundleExportFilename(format) {
       const extension = format === "markdown" ? "md" : format;
       return `收藏导出.${extension}`;
+    }
+
+    function updateSnippetLibraryExportControls() {
+      const clips = Array.isArray(state.allClips) ? state.allClips : [];
+      const codeClipCount = clips.filter(isCodeClip).length;
+      const buttons = [
+        document.querySelector("#downloadSnippetLibraryJson"),
+        document.querySelector("#downloadSnippetLibraryZip")
+      ];
+      for (const button of buttons) {
+        button.disabled = !allClipsLoaded || allClipsLoadFailed || codeClipCount === 0 || snippetLibraryExportBusy;
+      }
+      const status = document.querySelector("#snippetLibraryExportStatus");
+      if (snippetLibraryExportBusy) {
+        status.textContent = `正在生成全部代码片段的 ${snippetLibraryExportFormat.toUpperCase()} 文件…`;
+      } else if (allClipsLoadFailed) {
+        status.textContent = "代码片段库载入失败，请重新载入页面后再导出。";
+      } else if (!allClipsLoaded) {
+        status.textContent = "正在载入代码片段库…";
+      } else if (codeClipCount === 0) {
+        status.textContent = "当前没有代码片段可导出。";
+      } else {
+        status.textContent = `当前共 ${codeClipCount} 个代码片段；导出文件将包含整个代码片段库及收藏状态。`;
+      }
     }
 
     async function renderBundleExportPreview(selection) {
@@ -2077,7 +2127,7 @@
       document.querySelector("#bundleExportFilename").textContent = bundleExportFilename(format);
     }
 
-    async function downloadBundleExportFile(selection, format) {
+    async function downloadBundleExportFile(selection, format, fallbackFilename = bundleExportFilename(format)) {
       const response = await fetch("/api/bundle-export/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2095,7 +2145,7 @@
       const disposition = response.headers.get("Content-Disposition") || "";
       const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i);
       const plainName = disposition.match(/filename="?([^";]+)"?/i);
-      let filename = bundleExportFilename(format);
+      let filename = fallbackFilename;
       try {
         if (encodedName) filename = decodeURIComponent(encodedName[1]);
         else if (plainName) filename = plainName[1];
@@ -2107,6 +2157,30 @@
       link.click();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       return filename;
+    }
+
+    async function downloadSnippetLibrary(format) {
+      const codeClipCount = (state.allClips || []).filter(isCodeClip).length;
+      if (!allClipsLoaded || allClipsLoadFailed || !codeClipCount || snippetLibraryExportBusy) return;
+      snippetLibraryExportBusy = true;
+      snippetLibraryExportFormat = format;
+      updateSnippetLibraryExportControls();
+      let statusMessage = "";
+      try {
+        const filename = await downloadBundleExportFile(
+          { all_snippets: true },
+          format,
+          `代码片段库.${format}`
+        );
+        statusMessage = `已导出全部 ${codeClipCount} 个代码片段：${filename}`;
+      } catch (error) {
+        statusMessage = `导出失败：${error.message}`;
+      } finally {
+        snippetLibraryExportBusy = false;
+        snippetLibraryExportFormat = "";
+        updateSnippetLibraryExportControls();
+      }
+      document.querySelector("#snippetLibraryExportStatus").textContent = statusMessage;
     }
 
     async function downloadBundleExport() {
@@ -2776,6 +2850,8 @@
     async function refresh() {
       const requestId = ++refreshRequestId;
       clearError();
+      allClipsLoaded = false;
+      allClipsLoadFailed = false;
       state.clips = [];
       state.duplicateGroups = [];
       state.duplicateCount = 0;
@@ -2806,6 +2882,7 @@
         if (requestId !== refreshRequestId) return;
         state.collections = collections;
         state.allClips = allClips;
+        allClipsLoaded = true;
         const existingClipIds = new Set(allClips.map(clip => clip.id));
         for (const id of state.selectedClipIds) {
           if (!existingClipIds.has(id)) state.selectedClipIds.delete(id);
@@ -2847,6 +2924,8 @@
         }
       } catch (error) {
         if (requestId !== refreshRequestId) return;
+        allClipsLoadFailed = true;
+        updateSnippetLibraryExportControls();
         clipList.replaceChildren();
         clipList.setAttribute("aria-busy", "false");
         document.querySelector("#resultCount").textContent = "剪藏载入失败";
@@ -3491,6 +3570,8 @@
     document.querySelector("#downloadSelectedCodeZip").addEventListener("click", () => downloadSelectedCodeZip());
     document.querySelector("#downloadFilteredCodeMarkdown").addEventListener("click", () => downloadFilteredCodeMarkdown());
     document.querySelector("#downloadFilteredCodeHtml").addEventListener("click", () => downloadFilteredCodeHtml());
+    document.querySelector("#downloadSnippetLibraryJson").addEventListener("click", () => downloadSnippetLibrary("json"));
+    document.querySelector("#downloadSnippetLibraryZip").addEventListener("click", () => downloadSnippetLibrary("zip"));
     bundleExportDialog.addEventListener("close", () => {
       bundlePreviewPayload = null;
       bundlePreviewRequestId += 1;

@@ -13,6 +13,7 @@ ClipNest 是一款在本机运行的网页剪藏与整理工具。你可以保�
 - 在收件箱连续整理内容，完成一条后自动进入下一条。
 - 按标题、链接、剪藏正文、标签或来源域名查找剪藏；代码片段也可直接按代码正文搜索。
 - 在首页代码片段列表收藏常用代码，并筛选已收藏的代码片段。
+- 在“设置”页将全部代码片段导出为 JSON 或 ZIP，导入另一份 ClipNest 时保留代码内容和收藏状态。
 - 按 URL 查找并分组显示重复收藏，逐条查看详情后手动整理；应用不会自动删除或合并收藏。
 - 在收藏列表中跨标签或搜索结果批量选择内容，预览数量和文件名后导出 Markdown、JSON 或含原图与索引的 ZIP 压缩包。
 - 按标签导出自包含的离线 HTML 代码片段合集，可查看标题、语言和代码并一键复制。
@@ -65,9 +66,9 @@ cp /path/to/clipnest-backup.sqlite3 ./clipnest.sqlite3
 
 将 `/path/to/clipnest-backup.sqlite3` 替换为备份文件的实际位置。若数据库使用自定义路径，第二条命令的目标也应替换为该路径。然后按原来的启动命令启动 ClipNest，应用会读取恢复后的数据库。
 
-也可以将网页上批量导出的 ZIP 或 JSON 合集导入 ClipNest。合集适合迁移所选剪藏；完整迁移仍应备份 SQLite 数据库，因为合集仅包含导出条目及其索引和相关截图，不包含整个数据库中的其他内容。
+跨设备迁移代码片段库时，可在“设置”页导出 JSON 或 ZIP 并导入另一份 ClipNest，保留全部代码片段及其收藏状态。网页、图片、文字剪藏、快照和模板等其他数据需按前述步骤备份并恢复整个 SQLite 数据库。
 
-以下示例创建独立的 Python 虚拟环境，并把合集导入到新的 `clipnest-restored.sqlite3` 数据库，避免覆盖已有数据库。在项目根目录运行：
+以下示例创建独立的 Python 虚拟环境，并把代码片段库文件导入到新的 `clipnest-restored.sqlite3` 数据库，避免覆盖已有数据库。在项目根目录运行：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -79,7 +80,7 @@ export PATH="$restore_venv/bin:$PATH"
 python -m clipnest --db-path ./clipnest-restored.sqlite3
 ```
 
-服务启动后打开 <http://127.0.0.1:8000>，进入“设置”页面的“导入收藏合集”区域，选择 ClipNest 导出的 `.zip` 或 `.json` 文件。点击“预览合集”检查待导入内容，再点击“确认导入”写入当前启动命令指定的数据库。要导入已有数据库，请将 `--db-path` 改为该数据库的实际路径；导入前可先按前面的步骤备份该文件。完成后在列表中搜索或打开导入的剪藏。停止服务可在运行服务的终端按 `Ctrl+C`。
+服务启动后打开 <http://127.0.0.1:8000>，进入“设置”页的“导入收藏合集”区域，选择代码片段库 `.zip` 或 `.json` 文件。点击“预览导入内容”查看新增、重复、冲突和不支持项目的数量及条目状态，再点击“确认导入”写入当前启动命令指定的数据库。要导入已有数据库，请将 `--db-path` 改为该数据库的实际路径；导入前可先按前面的步骤备份该文件。完成后在列表中搜索或打开导入的剪藏。停止服务可在运行服务的终端按 `Ctrl+C`。
 
 安装应用依赖后，也可在项目根目录运行恢复烟测。脚本会在临时目录创建源库和目标库，启动真实 ClipNest 服务，检查 ZIP 导出、预览和确认导入、字段恢复、搜索，以及重复导入时不新增记录：
 
@@ -286,12 +287,12 @@ python -m clipnest export-snippets-html "Python" --output "Python 代码片段.h
 
 如果没有选择代码片段（包括只选择了其他类型的剪藏），不会生成 ZIP；页面会提示先选择代码片段再导出。
 
-可在“设置”页的“导入收藏合集”区域选择 ClipNest 导出的 ZIP 或 JSON 文件。先点击“预览合集”检查条目状态，再点击“确认导入”；导入仅处理代码片段，标题、语言、标签、链接、备注和正文会保留，不支持的条目会标明并跳过。重复导入时，标识和内容均相同的片段会显示“已跳过”；标识相同但内容或元数据不同的条目会显示“存在冲突，已跳过”，不会覆盖本地片段。导入结果会分别显示新增、跳过、冲突和不支持的数量。
+在“设置”页的“导入收藏合集”区域，可以将库中的全部代码片段导出为 JSON 或 ZIP。导出文件包含每条代码片段的稳定标识和收藏状态；ZIP 还附带可直接使用的源码文件。把文件复制到目标设备，在目标 ClipNest 的同一区域选择文件、预览后确认导入。预览会统计新增、重复、冲突和不支持的项目，并显示每条内容的状态。导入会保留标题、语言、标签、链接、备注、正文和收藏状态；相同标识与内容的重复条目会跳过，标识相同但内容或元数据不同的条目会标记为冲突并跳过，不会覆盖目标库中的已有内容。导入只处理代码片段，收藏合集中的其他类型内容会标明并跳过。导入会把代码片段加入目标服务当前使用的数据库，不会替换其中的其他数据；要迁移网页、图片、文字剪藏、快照、模板等其他资料，请按“备份与恢复本机数据”中的步骤迁移 SQLite 数据库。
 
-可运行精简的真实 HTTP 端到端烟测，在 `$TMPDIR` 下创建隔离数据库，验证多选 ZIP 导出、元数据与正文导入、重复跳过及冲突保护：
+可运行真实 HTTP 端到端烟测，在 `$TMPDIR` 下创建隔离数据库，验证全库 JSON 和 ZIP 导出、迁移预览与确认导入、收藏状态保留、重复跳过及冲突保护：
 
 ```sh
-python scripts/smoke_snippet_bundle_export.py
+python scripts/smoke_snippet_library_transfer.py
 ```
 
 API 可用重复的 `tags` 查询参数或逗号分隔值筛选剪藏，例如 `GET /api/clips?tags=Python&tags=异步`。多个标签采用 AND 语义，必须同时匹配。`POST /api/bundle-export/preview` 和 `/download` 在未提供剪藏编号时也接受 `tags` 筛选条件，按标签选择符合条件的代码片段；提供了 `clip_ids` 时则按显式编号导出：
@@ -526,6 +527,7 @@ npx playwright install --with-deps chromium
 "$CLIPNEST_CI_DIR/venv/bin/ruff" check .
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_ci_recovery.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bookmark_html_import.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_library_transfer.py
 PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py
 PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_image_text.py

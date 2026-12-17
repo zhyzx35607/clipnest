@@ -63,5 +63,7 @@ jobs:
         run: python scripts/smoke_snippet_tag_search.py
       - name: 验证代码片段正文 API 与界面检索
         run: python scripts/smoke_snippet_content_search.py
+      - name: 验证代码片段库 JSON/ZIP 导出与导入迁移
+        run: python scripts/smoke_snippet_library_transfer.py
       - name: 报告通过的提交 SHA
         run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"

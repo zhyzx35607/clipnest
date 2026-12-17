@@ -193,6 +193,7 @@ class CollectionStore:
         tags: list[str] | tuple[str, ...] | None = None,
         url: str = "",
         notes: str = "",
+        favorited: bool | None = None,
     ) -> tuple[str, dict[str, object]]:
         """Import a code clip by stable bundle identity, without overwriting local data."""
         normalized_bundle_id = self._normalize_bundle_id(bundle_id)
@@ -206,6 +207,8 @@ class CollectionStore:
             raise ValueError("链接必须是字符串")
         if not isinstance(notes, str):
             raise ValueError("备注必须是字符串")
+        if favorited is not None and not isinstance(favorited, bool):
+            raise ValueError("收藏状态必须是布尔值")
         normalized_title = title.strip()
         normalized_language = (language.strip() or None) if language is not None else None
         normalized_tags = sorted(
@@ -233,14 +236,18 @@ class CollectionStore:
                     == normalized_tags
                     and clip["url"] == normalized_url
                     and clip["notes"] == normalized_notes
+                    and (
+                        favorited is None
+                        or clip["favorited"] is favorited
+                    )
                 )
                 return ("skipped" if same_content else "conflict", clip)
 
             created_at = self._now()
             cursor = self._connection.execute(
                 "INSERT INTO clips (url, title, source_domain, created_at, content, language, "
-                "source_type, notes, updated_at, in_inbox, bundle_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'code', ?, ?, 0, ?)",
+                "source_type, notes, updated_at, in_inbox, favorite, bundle_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'code', ?, ?, 0, ?, ?)",
                 (
                     normalized_url,
                     normalized_title,
@@ -250,6 +257,7 @@ class CollectionStore:
                     normalized_language,
                     normalized_notes,
                     created_at,
+                    int(favorited is True),
                     normalized_bundle_id,
                 ),
             )
@@ -269,6 +277,7 @@ class CollectionStore:
         tags: list[str] | tuple[str, ...] | None = None,
         url: str = "",
         notes: str = "",
+        favorited: bool | None = None,
     ) -> tuple[str, dict[str, object] | None]:
         """Classify a code clip import without changing the database."""
         normalized_bundle_id = self._normalize_bundle_id(bundle_id)
@@ -283,6 +292,8 @@ class CollectionStore:
             else ("", "")
         )
         normalized_notes = notes.strip() if isinstance(notes, str) else ""
+        if favorited is not None and not isinstance(favorited, bool):
+            raise ValueError("收藏状态必须是布尔值")
         with self._lock:
             existing = self._connection.execute(
                 "SELECT * FROM clips WHERE bundle_id = ?", (normalized_bundle_id,)
@@ -301,6 +312,10 @@ class CollectionStore:
                 == normalized_tags
                 and clip["url"] == normalized_url
                 and clip["notes"] == normalized_notes
+                and (
+                    favorited is None
+                    or clip["favorited"] is favorited
+                )
             )
             return ("skipped" if same_content else "conflict"), clip
 
