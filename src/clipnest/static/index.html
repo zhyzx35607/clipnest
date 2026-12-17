@@ -113,6 +113,20 @@
     .selected-clip-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
     .selected-clip-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .selected-clip-actions button { padding: 6px 9px; font-size: 12px; }
+    .code-merge-section { display: grid; gap: 12px; }
+    .code-merge-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .code-merge-heading h2 { margin: 0; font-size: 16px; }
+    .code-merge-help, .code-merge-empty { margin: 0; color: var(--muted); font-size: 13px; }
+    .code-merge-order { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; margin: 0; padding-left: 30px; }
+    .code-merge-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .code-merge-item-title { display: block; overflow-wrap: anywhere; font-weight: 650; }
+    .code-merge-item-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .code-merge-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .code-merge-actions button { padding: 6px 9px; font-size: 12px; }
+    .code-merge-preview-label { display: grid; gap: 7px; font-size: 13px; font-weight: 650; }
+    .code-merge-preview { width: 100%; min-height: 160px; font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
+    .code-merge-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .code-merge-status { color: var(--muted); font-size: 13px; }
     .clip-select { align-self: start; padding-top: 3px; }
     .template-select { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); }
     .template-select input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
@@ -503,6 +517,22 @@
           <span class="bulk-export-status archive-action-status" id="archiveActionStatus" role="status" aria-live="polite" aria-atomic="true"></span>
         </div>
       </section>
+      <section class="section code-merge-section" id="codeSnippetMerge" aria-labelledby="codeSnippetMergeHeading">
+        <div class="code-merge-heading">
+          <h2 id="codeSnippetMergeHeading">合并复制代码片段</h2>
+          <span class="result-count" id="codeSnippetMergeCount" aria-live="polite" aria-atomic="true">已选 0 段代码</span>
+        </div>
+        <p class="code-merge-help">仅合并列表中勾选的代码片段；其他类型剪藏不会加入。可调整下方顺序，片段之间以空行分隔。</p>
+        <p class="code-merge-empty" id="codeSnippetMergeEmpty" role="status" aria-live="polite">请在剪藏列表中勾选代码片段，开始合并复制。</p>
+        <ol class="code-merge-order" id="codeSnippetMergeOrder"></ol>
+        <label class="code-merge-preview-label" for="codeSnippetMergePreview">合并预览
+          <textarea class="code-merge-preview" id="codeSnippetMergePreview" rows="8" readonly placeholder="勾选代码片段后，这里会显示合并结果。"></textarea>
+        </label>
+        <div class="code-merge-footer">
+          <button class="primary-button" id="copyCodeSnippetMerge" type="button" disabled>复制合并代码</button>
+          <span class="code-merge-status" id="codeSnippetMergeStatus" role="status" aria-live="polite" aria-atomic="true"></span>
+        </div>
+      </section>
       <section class="section selected-clip-review" id="selectedClipReview" aria-labelledby="selectedClipReviewHeading" hidden>
         <div class="selected-review-heading">
           <h2 id="selectedClipReviewHeading">已选剪藏与导出顺序</h2>
@@ -835,6 +865,7 @@
       collections: [], selectedCollection: null, tags: [], tag: "", source: "", query: "", snippetQuery: "", language: "", archivedFilter: "all", favoritedOnly: false,
       clips: [], duplicateGroups: [], duplicateCount: 0, duplicateLoadError: "", inboxClips: [], inboxCount: 0, templates: [],
       selectedClipIds: new Set(),
+      selectedCodeSnippetOrder: [],
       selectedTemplateIds: new Set(),
       activeClipId: null,
       isInbox: window.location.pathname === "/inbox",
@@ -878,6 +909,7 @@
     let refreshRequestId = 0;
     let filterTimeout = null;
     let archiveActionBusy = false;
+    let codeSnippetMergeCopyBusy = false;
     let selectedMarkdownDownloadBusy = false;
     let selectedCodeZipDownloadBusy = false;
     let filteredCodeMarkdownDownloadBusy = false;
@@ -1863,6 +1895,17 @@
       return selectedClips().filter(isCodeClip);
     }
 
+    function orderedSelectedCodeClips() {
+      const clips = selectedCodeClips();
+      const clipsById = new Map(clips.map(clip => [clip.id, clip]));
+      const orderedIds = state.selectedCodeSnippetOrder.filter(id => clipsById.has(id));
+      for (const clip of clips) {
+        if (!orderedIds.includes(clip.id)) orderedIds.push(clip.id);
+      }
+      state.selectedCodeSnippetOrder = orderedIds;
+      return orderedIds.map(id => clipsById.get(id));
+    }
+
     function isCodeClip(clip) {
       const sourceType = String(clip.source_type || "").toLowerCase().replace(/[\s_-]+/g, "_");
       return sourceType === "code" || sourceType === "code_snippet";
@@ -1917,10 +1960,102 @@
       });
     }
 
+    function renderCodeSnippetMerge() {
+      const clips = orderedSelectedCodeClips();
+      const empty = document.querySelector("#codeSnippetMergeEmpty");
+      const list = document.querySelector("#codeSnippetMergeOrder");
+      const preview = document.querySelector("#codeSnippetMergePreview");
+      const copyButton = document.querySelector("#copyCodeSnippetMerge");
+      document.querySelector("#codeSnippetMergeCount").textContent = `已选 ${clips.length} 段代码`;
+      empty.hidden = clips.length > 0;
+      empty.textContent = state.selectedClipIds.size > 0 && clips.length === 0
+        ? "当前已选剪藏中没有代码片段；请勾选代码片段后再合并复制。"
+        : "请在剪藏列表中勾选代码片段，开始合并复制。";
+      list.replaceChildren();
+
+      clips.forEach((clip, index) => {
+        const entry = document.createElement("li");
+        entry.className = "code-merge-item";
+        const summary = document.createElement("div");
+        const title = document.createElement("span");
+        title.className = "code-merge-item-title";
+        title.textContent = clip.title || clip.url || "未命名代码片段";
+        const meta = document.createElement("span");
+        meta.className = "code-merge-item-meta";
+        meta.textContent = `${clip.language || "未标注语言"} · ${clip.source_domain || (clip.url ? "有原始链接" : "未记录来源")}`;
+        summary.append(title, meta);
+
+        const actions = document.createElement("div");
+        actions.className = "code-merge-actions";
+        const moveUp = button("上移", "quiet-button", "move-code-snippet", {
+          "aria-label": `将“${clip.title || clip.url || "未命名代码片段"}”上移`,
+          "data-id": clip.id,
+          "data-direction": "up"
+        });
+        moveUp.disabled = index === 0;
+        const moveDown = button("下移", "quiet-button", "move-code-snippet", {
+          "aria-label": `将“${clip.title || clip.url || "未命名代码片段"}”下移`,
+          "data-id": clip.id,
+          "data-direction": "down"
+        });
+        moveDown.disabled = index === clips.length - 1;
+        actions.append(moveUp, moveDown);
+        entry.append(summary, actions);
+        list.append(entry);
+      });
+
+      preview.value = clips.map(clip => String(clip.content || "")).join("\n\n");
+      copyButton.disabled = clips.length === 0 || codeSnippetMergeCopyBusy;
+      document.querySelector("#codeSnippetMergeStatus").textContent = "";
+    }
+
+    function moveSelectedCodeSnippet(id, direction) {
+      const orderedClips = orderedSelectedCodeClips();
+      const orderedIds = orderedClips.map(clip => clip.id);
+      const currentIndex = orderedIds.indexOf(id);
+      const nextIndex = currentIndex + (direction === "up" ? -1 : 1);
+      if (currentIndex < 0 || nextIndex < 0 || nextIndex >= orderedIds.length) return;
+      [orderedIds[currentIndex], orderedIds[nextIndex]] = [orderedIds[nextIndex], orderedIds[currentIndex]];
+      state.selectedCodeSnippetOrder = orderedIds;
+      updateBulkExportControls();
+      document.querySelector(`#codeSnippetMergeOrder button[data-id="${id}"][data-direction="${direction}"]`)?.focus();
+    }
+
+    async function copySelectedCodeSnippetMerge() {
+      const clips = orderedSelectedCodeClips();
+      const status = document.querySelector("#codeSnippetMergeStatus");
+      if (!clips.length || codeSnippetMergeCopyBusy) {
+        status.textContent = "请先选择要合并复制的代码片段。";
+        return;
+      }
+
+      const content = clips.map(clip => String(clip.content || "")).join("\n\n");
+      const copyButton = document.querySelector("#copyCodeSnippetMerge");
+      codeSnippetMergeCopyBusy = true;
+      copyButton.disabled = true;
+      copyButton.textContent = "正在复制…";
+      status.textContent = "正在复制合并后的代码…";
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入。");
+        await navigator.clipboard.writeText(content);
+        status.textContent = `已复制 ${clips.length} 段代码片段。`;
+        showSuccess("合并后的代码已复制到剪贴板。");
+      } catch (error) {
+        const message = error.message || "请检查剪贴板权限后重试。";
+        status.textContent = `复制失败：${message}`;
+        showError(new Error(`复制合并代码失败：${message}`));
+      } finally {
+        codeSnippetMergeCopyBusy = false;
+        copyButton.textContent = "复制合并代码";
+        copyButton.disabled = orderedSelectedCodeClips().length === 0;
+      }
+    }
+
     function updateBulkExportControls() {
       const selectedCount = state.selectedClipIds.size;
       const selectedCodeCount = selectedCodeClips().length;
       renderSelectedClipReview();
+      renderCodeSnippetMerge();
       document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
       document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
@@ -1963,10 +2098,21 @@
 
     function setVisibleClipsSelected(checked) {
       for (const clip of state.clips) {
-        if (checked) state.selectedClipIds.add(clip.id);
-        else state.selectedClipIds.delete(clip.id);
+        setClipSelected(clip, checked);
       }
       renderClips();
+    }
+
+    function setClipSelected(clip, checked) {
+      if (checked) {
+        state.selectedClipIds.add(clip.id);
+        if (isCodeClip(clip) && !state.selectedCodeSnippetOrder.includes(clip.id)) {
+          state.selectedCodeSnippetOrder.push(clip.id);
+        }
+      } else {
+        state.selectedClipIds.delete(clip.id);
+        state.selectedCodeSnippetOrder = state.selectedCodeSnippetOrder.filter(id => id !== clip.id);
+      }
     }
 
     function updateTemplateExportControls() {
@@ -3494,6 +3640,7 @@
     });
     document.querySelector("#clearExportSelection").addEventListener("click", () => {
       state.selectedClipIds.clear();
+      state.selectedCodeSnippetOrder = [];
       renderClips();
     });
     async function setSelectedClipsArchived(archived) {
@@ -3564,6 +3711,12 @@
       if (!control) return;
       moveSelectedClip(Number(control.dataset.id), control.dataset.direction);
     });
+    document.querySelector("#codeSnippetMergeOrder").addEventListener("click", event => {
+      const control = event.target.closest('button[data-action="move-code-snippet"]');
+      if (!control) return;
+      moveSelectedCodeSnippet(Number(control.dataset.id), control.dataset.direction);
+    });
+    document.querySelector("#copyCodeSnippetMerge").addEventListener("click", () => copySelectedCodeSnippetMerge());
     document.querySelector("#bundleExportFormat").addEventListener("change", async () => {
       updateBundleExportFilename();
       if (!bundlePreviewPayload) return;
@@ -3589,8 +3742,8 @@
       const control = event.target.closest("input[data-clip-id]");
       if (!control) return;
       const id = Number(control.dataset.clipId);
-      if (control.checked) state.selectedClipIds.add(id);
-      else state.selectedClipIds.delete(id);
+      const clip = state.clips.find(item => Number(item.id) === id);
+      if (clip) setClipSelected(clip, control.checked);
       updateBulkExportControls();
     });
 
