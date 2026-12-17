@@ -489,7 +489,7 @@
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
-          <button class="quiet-button" id="downloadSelectedCodeZip" type="button">下载已选代码 ZIP</button>
+          <button class="quiet-button" id="downloadSelectedCodeZip" type="button" disabled>下载已选代码 ZIP</button>
           <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
           <button class="quiet-button" id="downloadFilteredCodeHtml" type="button" disabled>下载当前结果代码离线 HTML</button>
           <span class="bulk-export-status" id="filteredCodeExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -669,7 +669,7 @@
         </section>
         <section class="section" aria-labelledby="bundleImportHeading">
           <h2 id="bundleImportHeading">导入收藏合集</h2>
-          <p class="bookmark-import-help" id="bundleImportHelp">选择 ClipNest 导出的 ZIP 或 JSON 文件。预览只检查文件内容，点击确认后才会导入。</p>
+          <p class="bookmark-import-help" id="bundleImportHelp">选择 ClipNest 导出的 ZIP 或 JSON 文件。预览只检查文件内容，点击确认后才会导入代码片段；合集中的其他类型会跳过并标记为不支持。</p>
           <form class="bookmark-import-form" id="bundleImportForm">
             <label for="bundleImportFile">合集文件
               <input id="bundleImportFile" type="file" accept=".zip,.json,application/zip,application/json" aria-describedby="bundleImportHelp" required>
@@ -1877,11 +1877,12 @@
 
     function updateBulkExportControls() {
       const selectedCount = state.selectedClipIds.size;
+      const selectedCodeCount = selectedCodeClips().length;
       renderSelectedClipReview();
-      document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
+      document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
       document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
-      document.querySelector("#downloadSelectedCodeZip").disabled = selectedCodeZipDownloadBusy;
+      document.querySelector("#downloadSelectedCodeZip").disabled = selectedCodeCount === 0 || selectedCodeZipDownloadBusy;
 
       const collectionBookmarkButton = document.querySelector("#exportSelectedBookmarks");
       const selectedBookmarkCount = selectedClips().length;
