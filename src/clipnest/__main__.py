@@ -73,6 +73,28 @@ def main() -> None:
         help="SQLite 数据库文件路径；也可使用 CLIPNEST_DB_PATH",
     )
 
+    import_parser = commands.add_parser(
+        "import-markdown",
+        help="从 Markdown 文件导入代码片段",
+        description="从 Markdown 文件导入代码片段，并保存到 ClipNest 数据库。",
+        add_help=False,
+        formatter_class=ChineseHelpFormatter,
+    )
+    import_options = import_parser.add_argument_group("选项")
+    import_arguments = import_parser.add_argument_group("参数")
+    import_options.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    import_arguments.add_argument(
+        "markdown_file",
+        metavar="Markdown文件",
+        help="要导入的 Markdown 文件路径",
+    )
+    import_options.add_argument(
+        "--db-path",
+        metavar="数据库文件路径",
+        default=argparse.SUPPRESS,
+        help="SQLite 数据库文件路径；也可使用 CLIPNEST_DB_PATH",
+    )
+
     args = parser.parse_args()
 
     if args.command == "search-tag":
@@ -143,6 +165,37 @@ def main() -> None:
             return
 
         print(f"已将 {len(snippets)} 条带有标签「{args.标签}」的代码片段导出到：{output_path}")
+        return
+
+    if args.command == "import-markdown":
+        markdown_path = Path(args.markdown_file)
+        try:
+            markdown = markdown_path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            import_parser.error(f"无法读取 Markdown 文件「{markdown_path}」：{exc}")
+
+        from clipnest.collections import CollectionStore
+        from clipnest.snippet_markdown_import import import_markdown_snippets
+
+        database_path = args.db_path or os.environ.get(
+            "CLIPNEST_DB_PATH", "clipnest.sqlite3"
+        )
+        store = CollectionStore(database_path)
+        try:
+            result = import_markdown_snippets(markdown, store)
+        finally:
+            store.close()
+
+        imported_count = result["imported_count"]
+        unrecognized = result["unrecognized"]
+        if imported_count:
+            print(f"已导入 {imported_count} 条代码片段。")
+        else:
+            print("未识别到可导入的 Markdown 代码片段。")
+        if unrecognized:
+            print(f"无法识别或已跳过 {len(unrecognized)} 项：")
+            for diagnostic in unrecognized:
+                print(f"- {diagnostic}")
         return
 
     if args.db_path:

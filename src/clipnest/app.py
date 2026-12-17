@@ -25,6 +25,7 @@ from clipnest.quick_capture import create_router
 from clipnest.shared_collections.router import (
     create_router as create_shared_collections_router,
 )
+from clipnest.snippet_markdown_import import import_markdown_snippets
 from clipnest.snippet_templates import (
     SnippetTemplateStore,
     extract_fields,
@@ -129,6 +130,10 @@ class BookmarkImportInput(BaseModel):
     duplicate_mode: Literal["skip", "update"] = "skip"
 
 
+class SnippetMarkdownImportInput(BaseModel):
+    markdown: str
+
+
 def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     """Build an app without opening the SQLite database until its first request."""
     app = FastAPI(title="ClipNest", description="本地剪藏与收藏集管理")
@@ -193,6 +198,13 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                 )
             },
         )
+
+    @app.post("/api/snippets/import-markdown")
+    def import_markdown_snippets_route(
+        payload: SnippetMarkdownImportInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        return import_markdown_snippets(payload.markdown, store)
 
     @app.post("/api/bookmark-import/preview")
     def preview_bookmark_import(

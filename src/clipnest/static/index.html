@@ -262,6 +262,7 @@
     .bookmark-import-form label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
     .bookmark-import-form input, .bookmark-import-form select { width: 100%; color: var(--ink); font-size: 15px; }
     .bookmark-import-help, .bookmark-import-status, .bookmark-import-limit { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .snippet-markdown-import-status { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
     .bookmark-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .bookmark-import-summary { margin: 0 0 10px; font-weight: 650; }
     .bookmark-import-list { display: grid; gap: 8px; max-height: 430px; overflow: auto; margin: 0; padding: 0; list-style: none; }
@@ -405,6 +406,21 @@
           <ol class="bulk-capture-result-list" id="bulkCaptureResultList"></ol>
         </div>
       </details>
+
+      <section class="section" aria-labelledby="snippetMarkdownImportHeading">
+        <h2 id="snippetMarkdownImportHeading">导入 Markdown 代码片段</h2>
+        <form class="bookmark-import-form" id="snippetMarkdownImportForm">
+          <p class="bookmark-import-help" id="snippetMarkdownImportHelp">选择包含 Markdown 代码围栏（如 <code>```python</code>）的文件，识别到的代码片段会保存到剪藏。</p>
+          <label for="snippetMarkdownImportFile">Markdown 文件
+            <input id="snippetMarkdownImportFile" type="file" accept=".md,.markdown,text/markdown,text/plain" aria-describedby="snippetMarkdownImportHelp" required>
+          </label>
+          <div class="bookmark-import-actions">
+            <button class="primary-button" id="submitSnippetMarkdownImport" type="submit">导入代码片段</button>
+          </div>
+          <p class="snippet-markdown-import-status" id="snippetMarkdownImportStatus" role="status" aria-live="polite"></p>
+          <ul class="bookmark-import-list" id="snippetMarkdownImportUnrecognized" aria-label="未识别或跳过的内容" hidden></ul>
+        </form>
+      </section>
 
       <section class="section" aria-labelledby="imageUploadHeading">
         <h2 id="imageUploadHeading">收藏截图</h2>
@@ -803,6 +819,7 @@
     let bookmarkImportReadId = 0;
     let bookmarkImportBusy = false;
     let bookmarkImportReading = false;
+    let snippetMarkdownImportBusy = false;
     let refreshRequestId = 0;
     let filterTimeout = null;
     let archiveActionBusy = false;
@@ -3397,6 +3414,67 @@
           bookmarkImportReading = false;
           updateBookmarkImportControls();
         }
+      }
+    });
+
+    document.querySelector("#snippetMarkdownImportForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (snippetMarkdownImportBusy) return;
+      const fileInput = document.querySelector("#snippetMarkdownImportFile");
+      const file = fileInput.files[0];
+      const status = document.querySelector("#snippetMarkdownImportStatus");
+      const unrecognizedList = document.querySelector("#snippetMarkdownImportUnrecognized");
+      const button = document.querySelector("#submitSnippetMarkdownImport");
+      unrecognizedList.replaceChildren();
+      unrecognizedList.hidden = true;
+      if (!file) {
+        status.textContent = "请选择一个 Markdown 文件。";
+        return;
+      }
+
+      snippetMarkdownImportBusy = true;
+      fileInput.disabled = true;
+      button.disabled = true;
+      status.textContent = `正在读取并导入“${file.name}”…`;
+      try {
+        const markdown = await file.text();
+        if (!markdown.trim()) {
+          status.textContent = "所选 Markdown 文件为空，没有可导入的代码片段。请选择包含代码围栏的文件。";
+          return;
+        }
+
+        const result = await request("/api/snippets/import-markdown", {
+          method: "POST",
+          body: JSON.stringify({ markdown })
+        });
+        const importedCount = Number(result.imported_count) || 0;
+        const unrecognizedCount = Number(result.unrecognized_count) || 0;
+        const reasons = Array.isArray(result.unrecognized)
+          ? result.unrecognized.filter(reason => typeof reason === "string")
+          : [];
+        const hasNoFenceMessage = reasons.some(reason => reason.includes("未找到代码围栏"));
+        if (hasNoFenceMessage && importedCount === 0) {
+          status.textContent = `未导入任何代码片段：文件中没有 Markdown 代码围栏（三个反引号）。未识别 ${unrecognizedCount} 项。`;
+        } else if (importedCount === 0) {
+          status.textContent = `未导入任何代码片段：跳过或未识别 ${unrecognizedCount} 项。`;
+        } else {
+          status.textContent = `导入完成：成功导入 ${importedCount} 条代码片段，跳过或未识别 ${unrecognizedCount} 项。`;
+        }
+        for (const reason of reasons) {
+          const item = document.createElement("li");
+          item.className = "bookmark-import-item";
+          item.textContent = reason;
+          unrecognizedList.append(item);
+        }
+        unrecognizedList.hidden = reasons.length === 0;
+        fileInput.value = "";
+        await refresh();
+      } catch (error) {
+        status.textContent = `导入失败：${error.message}`;
+      } finally {
+        snippetMarkdownImportBusy = false;
+        fileInput.disabled = false;
+        button.disabled = false;
       }
     });
 

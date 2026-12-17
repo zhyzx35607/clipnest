@@ -186,6 +186,17 @@ python -m clipnest export-snippets "代码片段" --output "代码片段.md"
 
 `search-tag` 会按完整标签查找所有类型的剪藏，并显示可在网页界面打开的入口；要打开这些入口，需先启动 Web 服务。`export-snippets` 不需要启动 Web 服务，只会导出匹配的代码片段；没有匹配项时仍会写出说明无匹配结果的 Markdown 文件。两条命令都默认读取当前目录下的 `clipnest.sqlite3`；若启动服务时使用了其他数据库，请传入相同路径，例如 `--db-path ./data/clipnest.sqlite3`。也可通过 `CLIPNEST_DB_PATH` 环境变量指定数据库路径。
 
+### 从 Markdown 文件导入代码片段
+
+在 Web 界面使用“导入 Markdown 代码片段”文件选择入口，或在项目根目录运行以下命令导入含多个代码围栏的 Markdown 文件：
+
+```sh
+python -m clipnest import-markdown "代码片段.md"
+python -m clipnest import-markdown "代码片段.md" --db-path ./data/clipnest.sqlite3
+```
+
+可识别的代码围栏会作为代码片段导入，Markdown 标题和代码围栏上的语言标记会保留。导入结果会显示导入数量；文件为空或没有可识别代码围栏时，会提示未识别到可导入的代码片段。命令默认使用当前目录下的 `clipnest.sqlite3`，也可用 `--db-path` 指定数据库文件。
+
 在搜索框中用直引号（`"离线阅读"`）或弯引号（`“离线阅读”`）括住文字，即可搜索完整短语。结果会标出匹配来源，并在摘要中高亮短语。命中剪藏内容或已保存网页正文快照时，点击“打开并定位”会打开剪藏并滚动到正文中的匹配处。只命中标题、标签等收藏信息，或没有已保存正文时，可点击“打开剪藏”。详情会说明无法定位原文。
 
 ### 复制即跑：搜索、域名筛选与收藏集导出烟测
