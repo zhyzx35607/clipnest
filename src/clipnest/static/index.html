@@ -92,6 +92,8 @@
     .filter-row { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
     .filter-row input, .filter-row select { width: min(220px, 100%); }
     .filter-row .search-field { width: min(280px, 100%); }
+    .favorite-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); white-space: nowrap; }
+    .filter-row .favorite-filter input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
     .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
     .results-heading h2 { margin: 0; font-size: 18px; }
     .results-actions { display: flex; align-items: center; gap: 10px; }
@@ -153,6 +155,7 @@
     .clip-tools { display: flex; justify-content: flex-end; gap: 7px; align-items: center; }
     .clip-tools select { max-width: 160px; padding: 8px; font-size: 13px; }
     .clip-tools button { white-space: nowrap; }
+    .favorite-toggle[aria-pressed="true"] { border-color: #b9dcc5; background: #edf8f0; color: #245f3d; }
     .empty, .loading { padding: 34px 18px; border: 1px dashed #c8d5cd; border-radius: 12px; color: var(--muted); text-align: center; }
     .notice { position: sticky; top: 12px; z-index: 5; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #ecc7c3; border-radius: 9px; background: #fff4f2; color: #80352f; }
     .success-notice { margin-bottom: 14px; padding: 11px 14px; border: 1px solid #b9dcc5; border-radius: 9px; background: #edf8f0; color: #245f3d; }
@@ -450,6 +453,7 @@
             <option value="unarchived">未归档</option>
             <option value="archived">已归档</option>
           </select>
+          <label class="favorite-filter" for="favoritedOnlyFilter"><input id="favoritedOnlyFilter" name="favorited_only" type="checkbox">只看已收藏代码片段</label>
           <label class="sr-only" for="queryFilter">搜索标题、网址、备注等内容</label>
           <input class="search-field" id="queryFilter" name="q" placeholder="搜索标题、网址、备注、正文、标签、来源域名、网页快照或修订截图文字">
           <label class="sr-only" for="snippetQueryFilter">仅搜索代码片段正文</label>
@@ -814,7 +818,7 @@
   <script id="quickCaptureData" type="application/json">{}</script>
   <script>
     const state = {
-      collections: [], selectedCollection: null, tags: [], tag: "", source: "", query: "", snippetQuery: "", archivedFilter: "all",
+      collections: [], selectedCollection: null, tags: [], tag: "", source: "", query: "", snippetQuery: "", archivedFilter: "all", favoritedOnly: false,
       clips: [], duplicateGroups: [], duplicateCount: 0, duplicateLoadError: "", inboxClips: [], inboxCount: 0, templates: [],
       selectedClipIds: new Set(),
       selectedTemplateIds: new Set(),
@@ -2591,12 +2595,14 @@
       clipList.replaceChildren();
       const archivedLabels = { all: "全部剪藏", unarchived: "未归档", archived: "已归档" };
       document.querySelector("#resultCount").textContent = `找到 ${state.clips.length} 条剪藏`;
-      document.querySelector("#archiveFilterStatus").textContent = `当前显示：${archivedLabels[state.archivedFilter] || archivedLabels.all}`;
-      renderDuplicateGroups();
+      document.querySelector("#archiveFilterStatus").textContent = `当前显示：${archivedLabels[state.archivedFilter] || archivedLabels.all}${state.favoritedOnly ? " · 仅收藏代码片段" : ""}`;
+      if (!state.favoritedOnly) renderDuplicateGroups();
       if (!state.clips.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = state.snippetQuery
+        empty.textContent = state.favoritedOnly
+          ? "没有已收藏的代码片段符合筛选条件。请调整或清除筛选条件。"
+          : state.snippetQuery
           ? "没有找到匹配的代码片段正文。请调整或清除筛选条件。"
           : state.selectedCollection !== null || state.query || state.tags.length || state.source || state.archivedFilter !== "all"
             ? "没有符合筛选条件的剪藏。请调整或清除筛选条件。"
@@ -2690,6 +2696,14 @@
 
         const tools = document.createElement("div");
         tools.className = "clip-tools";
+        if (codeClip) {
+          const favorited = clip.favorited === true;
+          tools.append(button(favorited ? "★ 已收藏" : "☆ 收藏", "quiet-button favorite-toggle", "toggle-favorite", {
+            "data-id": clip.id,
+            "aria-pressed": String(favorited),
+            "aria-label": favorited ? "已收藏代码片段，点击取消收藏" : "未收藏代码片段，点击收藏"
+          }));
+        }
         if (clip.source_type !== "image" && String(clip.content || "").trim()) {
           tools.append(button("加入对比", "quiet-button", "compare-clip", { "data-id": clip.id }));
         }
@@ -2735,6 +2749,7 @@
         if (state.query) params.set("q", state.query);
         if (state.snippetQuery) params.set("snippet_q", state.snippetQuery);
         if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
+        if (state.favoritedOnly) params.set("favorited_only", "true");
         const duplicateGroupsPromise = request("/api/clips/duplicates")
           .then(data => ({ data }))
           .catch(error => ({ error }));
@@ -3248,6 +3263,7 @@
       state.tag = state.tags.join(", ");
       state.source = document.querySelector("#sourceFilter").value.trim();
       state.archivedFilter = document.querySelector("#archivedFilter").value;
+      state.favoritedOnly = document.querySelector("#favoritedOnlyFilter").checked;
       renderPageMode();
       return refresh();
     }
@@ -3264,6 +3280,7 @@
     });
     document.querySelector("#collectionFilter").addEventListener("change", applyFilters);
     document.querySelector("#archivedFilter").addEventListener("change", applyFilters);
+    document.querySelector("#favoritedOnlyFilter").addEventListener("change", applyFilters);
     document.querySelectorAll("#queryFilter, #snippetQueryFilter, #tagFilter, #sourceFilter").forEach(input => {
       input.addEventListener("input", event => {
         if (event.isComposing) return;
@@ -3444,7 +3461,19 @@
       if (!control) return;
       const id = Number(control.dataset.id);
       try {
-        if (control.dataset.action === "compare-clip") {
+        if (control.dataset.action === "toggle-favorite") {
+          const favorited = control.getAttribute("aria-pressed") === "true";
+          control.disabled = true;
+          try {
+            await request(`/api/clips/${id}/favorite`, {
+              method: "PATCH",
+              body: JSON.stringify({ favorited: !favorited })
+            });
+            await refresh();
+          } finally {
+            control.disabled = false;
+          }
+        } else if (control.dataset.action === "compare-clip") {
           window.location.assign(`/compare?left=${id}`);
         } else if (control.dataset.action === "add-clip") {
           const select = clipList.querySelector(`select[data-clip="${id}"]`);

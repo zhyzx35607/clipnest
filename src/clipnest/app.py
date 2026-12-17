@@ -83,6 +83,10 @@ class ArchiveClipsInput(BaseModel):
     archived: bool
 
 
+class ClipFavoriteInput(BaseModel):
+    favorited: bool
+
+
 class HighlightInput(BaseModel):
     text: str
     annotation: str = ""
@@ -540,6 +544,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         q: str | None = None,
         snippet_q: str | None = None,
         archived: str = "all",
+        favorited_only: bool = False,
     ) -> list[dict]:
         parsed_tags = [
             value.strip()
@@ -555,6 +560,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             query=q,
             snippet_query=snippet_q,
             archived=archived,
+            favorited_only=favorited_only,
         )
 
     @app.get("/api/clips/duplicates")
@@ -828,6 +834,24 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         clip_id: int, store: CollectionStore = Depends(get_store)
     ) -> dict:
         return store.get_clip(clip_id)
+
+    @app.patch("/api/clips/{clip_id}/favorite")
+    def set_clip_favorite(
+        clip_id: int,
+        payload: ClipFavoriteInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        clip = store.get_clip(clip_id)
+        source_type = (
+            str(clip.get("source_type", ""))
+            .strip()
+            .casefold()
+            .replace("-", "_")
+            .replace(" ", "_")
+        )
+        if source_type not in {"code", "code_snippet"}:
+            raise HTTPException(status_code=400, detail="只有代码片段可以收藏")
+        return store.set_clip_favorite(clip_id, payload.favorited)
 
     @app.get("/api/clips/{clip_id}/snapshot")
     def get_clip_snapshot(
