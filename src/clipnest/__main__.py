@@ -176,7 +176,15 @@ def main() -> None:
         store = CollectionStore(database_path)
         try:
             clips = store.list_clips(tags=tags)
-            snippets = [clip for clip in clips if clip["source_type"] == "code"]
+            snippets = [
+                clip
+                for clip in clips
+                if str(clip.get("source_type", ""))
+                .lower()
+                .replace("-", "_")
+                .replace(" ", "_")
+                in {"code", "code_snippet"}
+            ]
             if snippets:
                 export_file = BundleExportService(store).export(
                     [clip["id"] for clip in snippets], "markdown"

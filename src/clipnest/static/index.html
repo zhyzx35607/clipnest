@@ -479,6 +479,7 @@
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
           <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
+          <span class="bulk-export-status" id="filteredCodeExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
           <span class="bulk-export-status archive-action-status" id="archiveActionStatus" role="status" aria-live="polite" aria-atomic="true"></span>
         </div>
@@ -1656,7 +1657,8 @@
     }
 
     function clipKindLabel(sourceType) {
-      return ({ code: "代码", image: "图片", text: "文字", web: "网页", link: "链接" })[sourceType] || "收藏";
+      const normalizedSourceType = String(sourceType || "").toLowerCase().replace(/[\s-]+/g, "_");
+      return ({ code: "代码", code_snippet: "代码", image: "图片", text: "文字", web: "网页", link: "链接" })[normalizedSourceType] || "收藏";
     }
 
     function renderSelectedClipReview() {
@@ -1711,7 +1713,11 @@
       collectionBookmarkButton.hidden = selectedBookmarkCount === 0;
       collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
       document.querySelector("#downloadSelectedMarkdown").disabled = selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
-      document.querySelector("#downloadFilteredCodeMarkdown").disabled = filteredCodeClips().length === 0 || filteredCodeMarkdownDownloadBusy;
+      const filteredCodeClipCount = filteredCodeClips().length;
+      document.querySelector("#downloadFilteredCodeMarkdown").disabled = filteredCodeClipCount === 0 || filteredCodeMarkdownDownloadBusy;
+      document.querySelector("#filteredCodeExportStatus").textContent = state.clips.length > 0 && filteredCodeClipCount === 0
+        ? "当前结果中没有代码片段可导出。"
+        : "";
 
       const visibleIds = state.clips.map(clip => clip.id);
       const visibleSelected = visibleIds.filter(id => state.selectedClipIds.has(id)).length;

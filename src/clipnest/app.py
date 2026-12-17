@@ -181,7 +181,8 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         return [
             int(clip["id"])
             for clip in store.list_clips(tags=requested_tags)
-            if clip.get("source_type") == "code"
+            if str(clip.get("source_type", "")).lower().replace("-", "_").replace(" ", "_")
+            in {"code", "code_snippet"}
         ]
 
     @app.post("/api/bundle-export/preview")

@@ -249,6 +249,56 @@ class TaggedSnippetBundleExportTests(unittest.TestCase):
             self.assertIn("没有找到", empty_markdown)
             self.assertNotIn("TAG_EXISTING", empty_markdown)
 
+    def test_legacy_code_snippet_type_is_included_in_tagged_bundle_export(self) -> None:
+        with _client() as (client, database_path):
+            snippet = _create_clip(
+                client,
+                title="Legacy helper",
+                source_type="code",
+                tags=["legacy"],
+                language="python",
+                content='print("TAG_LEGACY_CODE")\n',
+            )
+            store = client.app.state.collection_store
+            with store._connection:
+                store._connection.execute(
+                    "UPDATE clips SET source_type = 'code_snippet' WHERE id = ?",
+                    (snippet["id"],),
+                )
+
+            preview = client.post(
+                "/api/bundle-export/preview",
+                json={"tags": ["legacy"], "format": "markdown"},
+            )
+            self.assertEqual(preview.status_code, 200, preview.text)
+            self.assertEqual(preview.json()["count"], 1)
+            self.assertEqual(preview.json()["items"][0]["kind"], "代码片段")
+
+            download = client.post(
+                "/api/bundle-export/download",
+                json={"tags": ["legacy"], "format": "markdown"},
+            )
+            self.assertEqual(download.status_code, 200, download.text)
+            markdown = download.content.decode("utf-8")
+            self.assertIn("- 类型：代码片段", markdown)
+            self.assertIn("- 语言：python", markdown)
+            self.assertIn('```python\nprint("TAG_LEGACY_CODE")\n```', markdown)
+
+            output_path = database_path.with_name("legacy-export.md")
+            cli_result = _run_cli(
+                "export-snippets",
+                "legacy",
+                "--output",
+                str(output_path),
+                "--db-path",
+                str(database_path),
+            )
+            self.assertEqual(cli_result.returncode, 0, cli_result.stderr)
+            self.assertIn("已将 1 条", cli_result.stdout)
+            cli_markdown = output_path.read_text(encoding="utf-8")
+            self.assertIn("Legacy helper", cli_markdown)
+            self.assertIn("TAG_LEGACY_CODE", cli_markdown)
+
 
 if __name__ == "__main__":
     unittest.main()
