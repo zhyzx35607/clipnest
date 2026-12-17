@@ -658,6 +658,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         source: str | None = None,
         q: str | None = None,
         snippet_q: str | None = None,
+        language: str | None = None,
         archived: str = "all",
         favorited_only: bool = False,
     ) -> list[dict]:
@@ -674,6 +675,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             source=source,
             query=q,
             snippet_query=snippet_q,
+            language=language,
             archived=archived,
             favorited_only=favorited_only,
         )
