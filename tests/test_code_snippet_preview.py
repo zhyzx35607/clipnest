@@ -159,6 +159,39 @@ class CodeSnippetPreviewTests(unittest.TestCase):
                 )
                 self.assertEqual(legacy_clip["source_type"], "text")
                 self.assertIsNone(legacy_clip.get("language"))
+                self.assertFalse(legacy_clip["favorited"])
+
+                created = client.post(
+                    "/api/clips",
+                    json={
+                        "title": "Code created after migration",
+                        "source_type": "code",
+                        "content": "print('new schema')",
+                    },
+                )
+                self.assertEqual(created.status_code, 201, created.text)
+                new_clip = created.json()
+                self.assertFalse(new_clip["favorited"])
+
+                favorite_response = client.patch(
+                    f"/api/clips/{new_clip['id']}/favorite",
+                    json={"favorited": True},
+                )
+                self.assertEqual(
+                    favorite_response.status_code, 200, favorite_response.text
+                )
+                self.assertTrue(favorite_response.json()["favorited"])
+
+                favorites_response = client.get(
+                    "/api/clips", params={"favorited_only": "true"}
+                )
+                self.assertEqual(
+                    favorites_response.status_code, 200, favorites_response.text
+                )
+                self.assertEqual(
+                    [clip["id"] for clip in favorites_response.json()],
+                    [new_clip["id"]],
+                )
 
 
 if __name__ == "__main__":

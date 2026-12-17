@@ -406,6 +406,20 @@ class CollectionStore:
             )
             return self._get_clip(normalized_id)
 
+    def set_clip_favorite(
+        self, clip_id: int | str, favorited: bool
+    ) -> dict[str, object]:
+        normalized_id = self._normalize_id(clip_id)
+        if not isinstance(favorited, bool):
+            raise ValueError("收藏状态必须是布尔值")
+        with self._lock, self._connection:
+            self._require_clip(normalized_id)
+            self._connection.execute(
+                "UPDATE clips SET favorite = ?, updated_at = ? WHERE id = ?",
+                (int(favorited), self._now(), normalized_id),
+            )
+            return self._get_clip(normalized_id)
+
     def get_image_text(self, clip_id: int | str) -> dict[str, str]:
         normalized_id = self._normalize_id(clip_id)
         with self._lock:
@@ -463,9 +477,15 @@ class CollectionStore:
         archived: str = "all",
         tags: list[str] | tuple[str, ...] | None = None,
         snippet_query: str | None = None,
+        favorited_only: bool = False,
     ) -> list[dict[str, object]]:
         clauses: list[str] = []
         parameters: list[object] = []
+
+        if not isinstance(favorited_only, bool):
+            raise ValueError("收藏筛选必须是布尔值")
+        if favorited_only:
+            clauses.append("clips.favorite = 1")
 
         archived_filter = {"true": "archived", "false": "unarchived"}.get(
             archived, archived
@@ -1160,6 +1180,7 @@ class CollectionStore:
                     in_inbox INTEGER NOT NULL DEFAULT 0,
                     completed_at TEXT,
                     archived INTEGER NOT NULL DEFAULT 0,
+                    favorite INTEGER NOT NULL DEFAULT 0,
                     bundle_id TEXT
                 );
                 CREATE INDEX IF NOT EXISTS clips_created_at_idx ON clips(created_at DESC);
@@ -1247,6 +1268,7 @@ class CollectionStore:
                 "in_inbox": "INTEGER NOT NULL DEFAULT 0",
                 "completed_at": "TEXT",
                 "archived": "INTEGER NOT NULL DEFAULT 0",
+                "favorite": "INTEGER NOT NULL DEFAULT 0",
                 "bundle_id": "TEXT",
             }
             for name, definition in migrations.items():
@@ -1357,6 +1379,7 @@ class CollectionStore:
             "inbox": bool(row["in_inbox"]),
             "completed_at": row["completed_at"],
             "archived": bool(row["archived"]),
+            "favorited": bool(row["favorite"]),
             "collection_id": collection_ids[0] if collection_ids else None,
             "collection_ids": collection_ids,
             "tags": [tag_row["tag"] for tag_row in tags],
