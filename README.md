@@ -617,13 +617,13 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 应用需要 Python 3.11 或更高版本。CI 使用 Python 3.12，并在 Ubuntu 中安装 Tesseract、简体中文和英文语言包、Noto CJK 字体及虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx、pytest 和 ruff。
 
-### CI 状态与历史导入诊断
+### CI 状态与失败诊断
 
 仓库采用 `src` 布局。CI 从仓库根目录执行 `python -m pytest -q`，由 `pytest.ini` 中的 `pythonpath = src` 提供 `clipnest` 的导入路径。排查失败时，先确认运行对应的提交 SHA，再查看该运行的完整日志；不要将其他提交上的失败归因到当前代码。登录 GitHub CLI 后，可用 `gh run view <运行编号> --log` 查看日志，并从 Ruff 输出记录文件名、行号和规则，再按 `ruff.toml` 修复代码。工作流在全部检查通过后打印 `CI_GREEN head_sha=<完整提交 SHA>`。
 
 ### 冷启动并复跑 CI
 
-以下命令对应 `.github/workflows/ci.yml`，适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录；Playwright 使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的浏览器缓存。工作流在 GitHub Actions 中执行浏览器安装步骤；本机已有可用 Chromium 时直接复用，不必重复下载。
+以下命令对应 `.github/workflows/ci.yml`，适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录；Playwright 使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的浏览器缓存。工作流在 GitHub Actions 中执行浏览器安装步骤；本机已有 Playwright Chromium 缓存时可直接复用，不必重复下载。烟测脚本也支持通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。
 
 ```sh
 sudo apt-get update
@@ -651,7 +651,7 @@ python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_variables.py
 ```
 
-CI 使用的系统依赖为 `tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-eng`、`fonts-noto-cjk` 和 `xvfb`。若本机 Playwright 浏览器缓存为空，才需要执行工作流中的浏览器安装命令；已有 Chromium 时请设置 `PLAYWRIGHT_BROWSERS_PATH` 并复用该缓存。
+CI 使用的系统依赖为 `tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-eng`、`fonts-noto-cjk` 和 `xvfb`。本机已有 Chromium 时，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向 Playwright 浏览器缓存目录；也可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。只有没有可用浏览器时，才执行工作流中的浏览器安装命令。
 
 单独验证相似片段查找时，可在安装应用依赖和 Playwright 浏览器后运行：
 
