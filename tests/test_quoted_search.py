@@ -221,6 +221,54 @@ class QuotedSearchTests(unittest.TestCase):
             match["match_hits"][0]["excerpt"], match["match_hits"][1]["excerpt"]
         )
 
+    def test_chinese_multiple_hits_preserve_html_like_text_and_no_match_is_empty(
+        self,
+    ) -> None:
+        phrase = "敏感词定位"
+        html_like = '<img src=x onerror="window.__clipnestHitXss=1">'
+        content = f"前缀 {html_like} {phrase} 中间 {phrase} 后缀"
+        expected_offsets = [
+            content.index(phrase),
+            content.index(phrase, content.index(phrase) + 1),
+        ]
+
+        with _client() as client:
+            clip_response = client.post(
+                "/api/clips",
+                json={
+                    "title": "中文安全搜索",
+                    "content": content,
+                    "source_type": "text",
+                },
+            )
+            self.assertEqual(clip_response.status_code, 201, clip_response.text)
+            clip = clip_response.json()
+
+            response = client.get("/api/clips", params={"q": f'“{phrase}”'})
+            no_match_response = client.get(
+                "/api/clips", params={"q": "“不存在的中文命中”"}
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        results = response.json()
+        self.assertEqual([item["id"] for item in results], [clip["id"]])
+        match = results[0]
+        self.assertEqual(match["content"], content)
+        self.assertEqual(match["match_target"], "content")
+        self.assertEqual(match["match_phrase"], phrase)
+        self.assertEqual(match["match_offset"], expected_offsets[0])
+        self.assertEqual(
+            [hit["offset"] for hit in match["match_hits"]], expected_offsets
+        )
+        self.assertEqual(match["match_excerpt"], content)
+        self.assertEqual(
+            [hit["excerpt"] for hit in match["match_hits"]], [content, content]
+        )
+        self.assertIn(html_like, match["match_excerpt"])
+
+        self.assertEqual(no_match_response.status_code, 200, no_match_response.text)
+        self.assertEqual(no_match_response.json(), [])
+
     def test_match_hits_use_only_the_selected_body_source(self) -> None:
         content_text = "Content has selected phrase twice: phrase, phrase."
         snapshot_text = "Snapshot also has selected phrase twice: phrase, phrase."

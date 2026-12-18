@@ -20,6 +20,12 @@ UNMATCHED_QUERY = "search-hit-navigation-no-such-result"
 HTML_LIKE = '<img src=x onerror="window.__clipnestHitXss=1">'
 
 
+def use_short_temp_directory() -> None:
+    """Keep Chromium's profile/socket paths short in deep CI workspaces."""
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 def fixture_content() -> str:
     return (
         "🧭 搜索命中导航烟测。\n"
@@ -251,6 +257,7 @@ def run_browser_smoke(
 
 
 def main() -> None:
+    use_short_temp_directory()
     evidence_dir = Path(
         tempfile.mkdtemp(
             prefix="clipnest-search-hit-navigation-evidence-",

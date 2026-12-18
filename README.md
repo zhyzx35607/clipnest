@@ -364,6 +364,8 @@ python -m clipnest import-markdown "代码片段.md" --db-path ./data/clipnest.s
 python scripts/smoke_search_hit_navigation.py
 ```
 
+脚本会在启动 Chromium 前自动将临时目录切换到 `/tmp`，因此工作区使用较深的 `TMPDIR` 路径时也能避免 Chromium 的 `SingletonSocket` 路径超长。运行结束时会打印截图证据目录；截图保存在该目录中，临时数据库和服务会在烟测结束后清理。
+
 ### 复制即跑：搜索、域名筛选与收藏集导出烟测
 
 如果只需快速确认真实收藏列表的搜索、筛选和既有导出能力，可运行精简的端到端烟测：
