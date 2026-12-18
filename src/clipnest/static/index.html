@@ -4541,6 +4541,7 @@
     });
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
+    detailDialog.addEventListener("close", resetCodeDetailFill);
     document.querySelector("#findSimilarClipsButton").addEventListener("click", () => {
       if (state.activeClipId) loadSimilarClips(state.activeClipId);
     });

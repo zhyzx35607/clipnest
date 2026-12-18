@@ -79,5 +79,14 @@ jobs:
         run: python scripts/smoke_snippet_version_history.py
       - name: 验证相似与重复片段查找
         run: python scripts/smoke_similar_snippets.py
+      - name: 验证代码片段变量填写、复制、历史与清理
+        run: python scripts/smoke_snippet_variables.py
+      - name: 上传代码片段变量烟测截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snippet-variables-screenshots
+          path: .smoke-temp/snippet-variables
+          if-no-files-found: warn
       - name: 报告通过的提交 SHA
         run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"
