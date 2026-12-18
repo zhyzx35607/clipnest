@@ -617,6 +617,16 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 应用需要 Python 3.11 或更高版本。CI 使用 Python 3.12，并在 Ubuntu 中安装 Tesseract、简体中文和英文语言包、Noto CJK 字体及虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx、pytest 和 ruff。
 
+### Ruff 静态检查
+
+在已安装开发依赖的虚拟环境中，从仓库根目录运行与 CI 等价的检查命令：
+
+```sh
+python -m ruff check .
+```
+
+仓库根目录的 `ruff.toml` 当前启用 E4、E7、E9 和 F 规则。若只需复查改动文件，可以把 `.` 换成文件或目录路径。若出现 `No module named ruff`，请在运行检查的同一 Python 环境中执行 `python -m pip install ruff`。检查结果与 CI 不一致时，确认命令是在仓库根目录运行，并核对输出中的文件、行号和规则编号。
+
 ### CI 状态与失败诊断
 
 仓库采用 `src` 布局。CI 从仓库根目录执行 `python -m pytest -q`，由 `pytest.ini` 中的 `pythonpath = src` 提供 `clipnest` 的导入路径。排查失败时，先确认运行对应的提交 SHA，再查看该运行的完整日志；不要将其他提交上的失败归因到当前代码。登录 GitHub CLI 后，可用 `gh run view <运行编号> --log` 查看日志，并从 Ruff 输出记录文件名、行号和规则，再按 `ruff.toml` 修复代码。工作流在全部检查通过后打印 `CI_GREEN head_sha=<完整提交 SHA>`。
@@ -653,13 +663,17 @@ python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 
 CI 使用的系统依赖为 `tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-eng`、`fonts-noto-cjk` 和 `xvfb`。本机已有 Chromium 时，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向 Playwright 浏览器缓存目录；也可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。只有没有可用浏览器时，才执行工作流中的浏览器安装命令。
 
-单独验证相似片段查找时，可在安装应用依赖和 Playwright 浏览器后运行：
+### 相似片段查找烟测
+
+在安装应用依赖和 Playwright Chromium 的虚拟环境中，从仓库根目录运行：
 
 ```sh
 python scripts/smoke_similar_snippets.py
 ```
 
-该脚本启动真实 ClipNest 服务并使用临时 SQLite 数据库，验证片段写入和读取、完全重复与近似匹配、打开匹配结果详情，以及无匹配提示；同时检查浏览器错误和 HTTP 5xx。测试数据与数据库会在运行结束后清理。
+该脚本启动真实 ClipNest 服务并使用临时 SQLite 数据库，验证片段写入和读取、完全重复与近似匹配、打开匹配结果详情，以及无匹配提示，同时检查浏览器错误和 HTTP 5xx。测试数据与数据库会在运行结束后清理，不会改动默认数据库。脚本默认使用 Playwright 浏览器缓存，也可以设置 `PLAYWRIGHT_BROWSERS_PATH` 指向缓存目录，或设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指向 Chromium 可执行文件。
+
+遇到 `Python Playwright is required` 时，请确认当前 `python` 已安装 `requirements.txt` 中的依赖。遇到 `No cached Chromium executable found` 时，运行 `python -m playwright install chromium`，或检查上述两个浏览器路径变量。若服务无法启动，确认命令在仓库根目录执行，并检查错误输出中是否提示缺少 `uvicorn`、应用依赖或 `src` 导入路径。若烟测报告浏览器错误、HTTP 5xx 或断言失败，请保留首次失败信息，在同一虚拟环境中重新运行以确认问题可复现。
 
 ### 中文剪藏与 Markdown 下载冒烟测试
 
@@ -693,7 +707,8 @@ PASS: temporary SQLite created and loaded 3 clips after restart; tag=recovery pl
 
 - pytest 报 `No module named 'clipnest'` 时，确认根目录 `pytest.ini` 中保留 `pythonpath = src`，并使用 `python -m pytest -q`；不要删除配置来规避导入失败。
 - `TestClient` 相关测试导入失败时，按工作流安装 `httpx` 测试依赖；它不是应用运行依赖。
-- Playwright 提示找不到 Chromium 时，确认已安装 Node 依赖并将 `PLAYWRIGHT_BROWSERS_PATH` 指向包含 Chromium 的缓存目录；GitHub Actions 按工作流安装浏览器，本机优先复用已有缓存。
+- Playwright 提示找不到 Chromium 时，确认当前 Python 环境已安装 `playwright`，运行 `python -m playwright install chromium`，或将 `PLAYWRIGHT_BROWSERS_PATH` 指向包含 Chromium 的缓存目录。也可以设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器文件。GitHub Actions 按工作流安装浏览器，本机优先复用已有缓存。
+- Ruff 报 `No module named ruff` 时，在运行检查的同一 Python 环境中安装 Ruff。若出现规则错误，请从仓库根目录运行 `python -m ruff check .`，并按 `ruff.toml` 中启用的规则处理输出的文件、行号和规则编号。
 - OCR 冒烟测试失败时，运行 `tesseract --list-langs` 确认包含 `chi_sim`、`eng`；中文截图测试还需要 Noto CJK 字体，浏览器测试需要图形环境或 `xvfb-run`。
 - 导出相关测试可单独复跑：`PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py`、`"$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py`，以及下文的批量导出与重启复验命令。
 
