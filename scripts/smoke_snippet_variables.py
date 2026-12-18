@@ -218,7 +218,11 @@ def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: i
             open_clip(page, text_id)
             page.locator('textarea[data-code-detail-field="姓名"]').fill("林青")
             assert page.locator("#codeDetailFilledResult").input_value() == FILLED_TEXT
-            assert request_json(base_url, f"/api/clips/{text_id}").get("content") == TEXT_CONTENT
+            assert (
+                request_json(base_url, f"/api/clips/{text_id}").get("content")
+                == before_text.get("content")
+                == TEXT_CONTENT
+            )
             assert request_json(base_url, f"/api/clips/{text_id}/versions") == before_text_versions
             screenshot(page, "07-plain-text.png")
             log("纯文本片段也支持变量替换，服务端正文和历史不变")
@@ -228,6 +232,12 @@ def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: i
             page.locator("#detailDialog").wait_for(state="hidden")
             open_clip(page, text_id)
             assert page.locator('textarea[data-code-detail-field="姓名"]').input_value() == ""
+            assert (
+                request_json(base_url, f"/api/clips/{text_id}").get("content")
+                == before_text.get("content")
+                == TEXT_CONTENT
+            )
+            assert request_json(base_url, f"/api/clips/{text_id}/versions") == before_text_versions
             log("离开详情页后变量值已清空")
 
             page.locator("#closeDialog").click()
