@@ -36,6 +36,7 @@ from clipnest.snippet_templates import (
     SnippetTemplateStore,
     extract_fields,
     fill_template,
+    missing_fields,
 )
 from clipnest.text_compare import compare_text
 
@@ -826,9 +827,11 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         templates: SnippetTemplateStore = Depends(get_template_store),
     ) -> dict:
         template = templates.get_template(template_id)
+        fields = extract_fields(template["body"])
         return {
             "text": fill_template(template["body"], payload.values),
-            "fields": extract_fields(template["body"]),
+            "fields": fields,
+            "missing": missing_fields(template["body"], payload.values),
         }
 
     @app.post("/api/templates/{template_id}/clips", status_code=201)
@@ -839,6 +842,9 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         store: CollectionStore = Depends(get_store),
     ) -> dict:
         template = templates.get_template(template_id)
+        missing = missing_fields(template["body"], payload.values)
+        if missing:
+            raise ValueError(f"请先填写：{'、'.join(missing)}。")
         text = fill_template(template["body"], payload.values)
         if not text.strip():
             raise ValueError("生成内容不能为空")

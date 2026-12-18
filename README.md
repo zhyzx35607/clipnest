@@ -529,13 +529,65 @@ python scripts/smoke_duplicate_bookmarks.py
 
 ## 保存和使用填空模板
 
-在剪藏详情中点击“转为填空模板”，或从“填空模板”页面新建模板。编辑模板名称和正文时，用 `{{字段名}}` 标记需要填写的内容；同名变量可在正文中重复使用，例如：
+填空模板适合保存需要反复发送、但其中部分内容会变化的文字，例如版本发布通知、客户回复、值班交接或会议纪要。模板正文使用 `{{字段名}}` 标记待填写内容：字段名可以包含空格，前后空白会被忽略；同名字段在正文中出现多次时只会生成一个输入框，填写一次即可全部替换。
+
+### 完整示例：版本发布通知
+
+在“填空模板”中创建一个名为“版本发布通知”的模板，正文可以直接复制下面的内容：
 
 ```text
-{{姓名}}，您好！项目 {{项目}} 将于 {{日期}} 发布，请提前做好准备。{{姓名}}，谢谢配合。
+主题：{{项目名}} {{版本号}} 发布通知
+
+大家好：
+
+{{项目名}} {{版本号}} 已于 {{发布日期}} 发布。
+本次重点更新：
+- {{更新一}}
+- {{更新二}}
+
+如有问题，请在 {{反馈渠道}} 联系 {{负责人}}。
+感谢大家配合。
 ```
 
-打开模板后，ClipNest 会为每个不同变量生成一个输入框；同名变量（如示例中的“姓名”）只需填写一次。未填写的变量会提示补填；输入时，“生成预览”会同步显示替换结果。点击“复制生成文字”可复制预览内容；点击“保存生成结果”则会将成文另存为普通文字剪藏，之后可通过搜索和收藏功能查找、整理。从剪藏转换只会新建模板，不会改写或删除原剪藏；生成结果也不会覆盖模板正文。模板保存在本机数据库中，重启应用后仍可在“填空模板”页面搜索、打开、编辑并继续使用。
+打开模板后，为各字段填写例如下面的内容：
+
+| 字段 | 示例值 |
+| --- | --- |
+| 项目名 | ClipNest |
+| 版本号 | v1.2.0 |
+| 发布日期 | 2026 年 12 月 18 日 |
+| 更新一 | 增加填空模板，可快速生成重复通知 |
+| 更新二 | 支持将生成文字另存为普通剪藏 |
+| 反馈渠道 | #clipnest-support |
+| 负责人 | 林宁 |
+
+填写完成后，预览结果会变成：
+
+```text
+主题：ClipNest v1.2.0 发布通知
+
+大家好：
+
+ClipNest v1.2.0 已于 2026 年 12 月 18 日发布。
+本次重点更新：
+- 增加填空模板，可快速生成重复通知
+- 支持将生成文字另存为普通剪藏
+
+如有问题，请在 #clipnest-support 联系 林宁。
+感谢大家配合。
+```
+
+### 操作步骤
+
+1. 按上面的“安装与运行”示例启动 ClipNest，并在浏览器打开 <http://127.0.0.1:8000>。
+2. 在左侧导航点击“填空模板”，再点击“新建模板”。如果已有文字或代码片段剪藏，也可以在剪藏详情点击“转为填空模板”，这会创建一份模板副本。
+3. 填写“模板名称”和“模板正文”，在需要变化的位置写入 `{{字段名}}`，然后点击“保存模板”。
+4. 在模板列表中点击“打开并填写”，为每个不同字段填写值。同名字段只需填写一次；例如正文中出现两次 `{{项目名}}`，只会有一个“项目名”输入框。
+5. 输入字段时，下方“生成预览”区域会实时替换并显示完整文字。尚未填写的字段会在状态提示中列出，预览中的对应位置暂为空；全部字段填写完成后，复制和保存按钮才会启用。
+6. 确认预览无误后点击“复制生成文字”，即可粘贴到邮件、工单或聊天工具中。
+7. 如需在 ClipNest 中留档，可选择“保存生成结果到收藏集（可选）”，再点击“保存生成结果”。生成内容会另存为普通文字剪藏，之后可以搜索、加标签、收藏或加入收藏集。
+
+保存生成结果不会覆盖模板正文；从剪藏转换也不会改写或删除原剪藏。模板、填写后的普通文字剪藏和其他数据都保存在本机 SQLite 数据库中，重启应用后仍可在“填空模板”页面搜索、打开和继续使用。模板正文没有字段时也可以直接预览、复制或保存为普通文字剪藏。
 
 ## 整理主题合集并导出 HTML
 
@@ -563,7 +615,7 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 ## 开发检查
 
-应用需要 Python 3.11 或更高版本。若要在 Ubuntu 中从全新环境复跑 CI，请使用工作流配置的 Python 3.12、Node.js 22，并安装 Tesseract、测试字体和虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx2、pytest 和 ruff。
+应用需要 Python 3.11 或更高版本。若要在 Ubuntu 中从全新环境复跑 CI，请使用工作流配置的 Python 3.12、Node.js 22，并安装 Tesseract、测试字体和虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx、pytest 和 ruff。
 
 ### CI 状态与历史导入诊断
 
@@ -588,7 +640,7 @@ export PIP_CACHE_DIR="$CLIPNEST_CI_DIR/pip-cache"
 export npm_config_cache="$CLIPNEST_CI_DIR/npm-cache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
-"$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx2 pytest ruff
+"$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx pytest ruff
 npm ci --cache "$npm_config_cache"
 npx playwright install --with-deps chromium
 "$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
@@ -650,7 +702,7 @@ PASS: temporary SQLite created and loaded 3 clips after restart; tag=recovery pl
 ### 排查
 
 - pytest 报 `No module named 'clipnest'` 时，确认根目录 `pytest.ini` 中保留 `pythonpath = src`，并使用 `python -m pytest -q`；不要删除配置来规避导入失败。
-- `TestClient` 相关测试导入失败时，按工作流安装 `httpx2` 测试依赖；它不是应用运行依赖。
+- `TestClient` 相关测试导入失败时，按工作流安装 `httpx` 测试依赖；它不是应用运行依赖。
 - Playwright 提示找不到 Chromium 时，确认已安装 Node 依赖并将 `PLAYWRIGHT_BROWSERS_PATH` 指向包含 Chromium 的缓存目录；GitHub Actions 按工作流安装浏览器，本机优先复用已有缓存。
 - OCR 冒烟测试失败时，运行 `tesseract --list-langs` 确认包含 `chi_sim`、`eng`；中文截图测试还需要 Noto CJK 字体，浏览器测试需要图形环境或 `xvfb-run`。
 - 导出相关测试可单独复跑：`PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py`、`"$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py`，以及下文的批量导出与重启复验命令。

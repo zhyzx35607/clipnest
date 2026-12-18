@@ -13,6 +13,7 @@ from clipnest.snippet_templates import (
     SnippetTemplateStore,
     extract_fields,
     fill_template,
+    missing_fields,
 )
 
 
@@ -25,6 +26,103 @@ class SnippetTemplateTests(unittest.TestCase):
             fill_template(body, {"姓名": "林晓", "项目": "ClipNest", "日期": "12月11日"}),
             "林晓，ClipNest已于12月11日发布。林晓，欢迎体验ClipNest。",
         )
+
+    def test_missing_fields_preserve_order_and_treat_blank_values_as_missing(self) -> None:
+        body = "{{项目}} / {{姓名}} / {{项目}} / {{日期}}"
+
+        self.assertEqual(
+            missing_fields(
+                body,
+                {"项目": "ClipNest", "姓名": "  ", "日期": ""},
+            ),
+            ["姓名", "日期"],
+        )
+        self.assertEqual(missing_fields(body, {"项目": 123}), ["项目", "姓名", "日期"])
+
+    def test_render_and_save_template_validate_fields_and_preserve_source_clip(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "clipnest.sqlite3")
+            try:
+                with TestClient(app) as client:
+                    content = 'print("{{姓名}} / {{项目}}")\n'
+                    created = client.post(
+                        "/api/clips",
+                        json={
+                            "title": "Template source",
+                            "source_type": "code",
+                            "content": content,
+                            "language": "python",
+                        },
+                    )
+                    self.assertEqual(created.status_code, 201, created.text)
+                    source_id = created.json()["id"]
+
+                    favorited = client.patch(
+                        f"/api/clips/{source_id}/favorite",
+                        json={"favorited": True},
+                    )
+                    self.assertEqual(favorited.status_code, 200, favorited.text)
+
+                    converted = client.post(f"/api/clips/{source_id}/template", json={})
+                    self.assertEqual(converted.status_code, 201, converted.text)
+                    template_id = converted.json()["id"]
+
+                    updated = client.patch(
+                        f"/api/clips/{source_id}",
+                        json={"content": 'print("changed")\n'},
+                    )
+                    self.assertEqual(updated.status_code, 200, updated.text)
+                    source_before_save = client.get(f"/api/clips/{source_id}").json()
+                    versions_before_save = client.get(
+                        f"/api/clips/{source_id}/versions"
+                    ).json()
+
+                    rendered = client.post(
+                        f"/api/templates/{template_id}/render",
+                        json={"values": {"姓名": "林晓", "项目": "  "}},
+                    )
+                    self.assertEqual(rendered.status_code, 200, rendered.text)
+                    self.assertEqual(rendered.json()["fields"], ["姓名", "项目"])
+                    self.assertEqual(rendered.json()["missing"], ["项目"])
+                    self.assertEqual(rendered.json()["text"], 'print("林晓 /   ")\n')
+
+                    incomplete = client.post(
+                        f"/api/templates/{template_id}/clips",
+                        json={"values": {"姓名": "林晓", "项目": ""}},
+                    )
+                    self.assertEqual(incomplete.status_code, 422, incomplete.text)
+                    self.assertIn("项目", incomplete.json()["detail"])
+
+                    saved = client.post(
+                        f"/api/templates/{template_id}/clips",
+                        json={
+                            "values": {"姓名": "林晓", "项目": "ClipNest"},
+                            "title": "Filled template",
+                        },
+                    )
+                    self.assertEqual(saved.status_code, 201, saved.text)
+                    self.assertEqual(saved.json()["source_type"], "text")
+                    self.assertEqual(saved.json()["content"], 'print("林晓 / ClipNest")')
+
+                    self.assertEqual(
+                        client.get(f"/api/clips/{source_id}").json(), source_before_save
+                    )
+                    self.assertEqual(
+                        client.get(f"/api/clips/{source_id}/versions").json(),
+                        versions_before_save,
+                    )
+
+                    missing_template = client.post(
+                        "/api/templates/999/render", json={"values": {}}
+                    )
+                    self.assertEqual(missing_template.status_code, 404)
+                    missing_clip = client.get("/api/clips/999")
+                    self.assertEqual(missing_clip.status_code, 404)
+            finally:
+                for store_name in ("snippet_template_store", "collection_store"):
+                    store = getattr(app.state, store_name, None)
+                    if store is not None:
+                        store.close()
 
     def test_template_can_be_edited_searched_and_reopened(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

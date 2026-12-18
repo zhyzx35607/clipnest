@@ -19,6 +19,18 @@ def extract_fields(body: str) -> list[str]:
     return list(dict.fromkeys(match.group(1).strip() for match in _FIELD.finditer(body)))
 
 
+def missing_fields(body: str, values: dict[str, object]) -> list[str]:
+    """Return fields without a non-whitespace string value in stable order."""
+    fields = extract_fields(body)
+    if not isinstance(values, dict):
+        raise ValueError("模板字段必须是对象")
+    return [
+        field
+        for field in fields
+        if not isinstance(values.get(field), str) or not values[field].strip()
+    ]
+
+
 def fill_template(body: str, values: dict[str, object]) -> str:
     """Replace named fields with supplied text; missing values become empty."""
     if not isinstance(body, str):

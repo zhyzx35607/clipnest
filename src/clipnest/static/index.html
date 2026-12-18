@@ -211,6 +211,17 @@
     .code-preview code { color: var(--ink); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
     .code-content-empty, .code-history-status { margin: 0; color: var(--muted); font-size: 13px; }
     .code-content-empty[hidden], .code-history-selection[hidden], .code-history-comparison[hidden] { display: none; }
+    .code-detail-fill { display: grid; gap: 10px; margin-top: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfb; }
+    .code-detail-fill h3 { margin: 0; font-size: 16px; }
+    .code-detail-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .code-detail-fields label, .code-detail-filled-result-label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .code-detail-fields textarea, .code-detail-filled-result-label textarea { width: 100%; }
+    .code-detail-fields textarea { min-height: 72px; }
+    .code-detail-field-note { margin: 0; color: var(--muted); font-size: 13px; }
+    .code-detail-field-status, .code-detail-filled-copy-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    .code-detail-field-status.is-warning, .code-detail-filled-copy-status.is-warning { color: #8a5300; }
+    .code-detail-filled-result-label textarea { min-height: 150px; color: var(--ink); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
+    .code-detail-filled-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .code-history { display: grid; gap: 12px; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
     .code-history h3 { margin: 0; font-size: 16px; }
     .code-history-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -811,6 +822,18 @@
           </section>
         </section>
       </section>
+      <section class="code-detail-fill" id="codeDetailFillSection" aria-labelledby="codeDetailFillHeading" hidden>
+        <h3 id="codeDetailFillHeading">填写变量</h3>
+        <div class="code-detail-fields" id="codeDetailFields"></div>
+        <p class="code-detail-field-status" id="codeDetailFieldStatus" role="status" aria-live="polite"></p>
+        <label class="code-detail-filled-result-label" for="codeDetailFilledResult">填充结果（可手动选择复制）
+          <textarea id="codeDetailFilledResult" rows="8" readonly aria-readonly="true"></textarea>
+        </label>
+        <div class="code-detail-filled-actions">
+          <button class="quiet-button" id="copyCodeFilledButton" type="button" data-clip-id="" disabled>复制填充结果</button>
+          <p class="code-detail-filled-copy-status" id="codeDetailFilledCopyStatus" role="status" aria-live="polite"></p>
+        </div>
+      </section>
       <section class="similar-clips-section" id="similarClipsSection" hidden aria-labelledby="similarClipsHeading">
         <h3 id="similarClipsHeading">相似片段</h3>
         <p class="similar-clips-notice" id="similarClipsNotice">匹配结果仅供人工核查建议；不会自动合并或删除剪藏。</p>
@@ -956,6 +979,9 @@
     let compareChoicesInitialized = false;
     let activeTemplateId = null;
     let activeTemplateValues = {};
+    let activeCodeDetailValues = {};
+    let activeCodeDetailFieldNames = [];
+    let activeCodeDetailSource = null;
     let bookmarkImportHtml = "";
     let bookmarkImportPreview = null;
     let bookmarkImportReadId = 0;
@@ -1325,6 +1351,7 @@
 
     async function openClip(id, match = null) {
       state.activeClipId = id;
+      resetCodeDetailFill();
       resetSimilarClips();
       document.querySelector("#findSimilarClipsButton").hidden = true;
       resetCodeHistory();
@@ -1363,6 +1390,9 @@
       const normalizedSourceType = String(clip.source_type || "").toLowerCase().replace(/[\s_-]+/g, "_");
       const isCode = normalizedSourceType === "code" || normalizedSourceType === "code_snippet";
       const isText = normalizedSourceType === "text";
+      const hasContent = Boolean(String(clip.content ?? "").trim());
+      const isFillableText = normalizedSourceType !== "image" && hasContent;
+      activeCodeDetailSource = isCode ? "code" : (isFillableText ? "text" : null);
       document.querySelector("#findSimilarClipsButton").hidden =
         !(String(clip.content || "").trim() && (isText || isCode));
       const isImage = clip.source_type === "image";
@@ -1374,12 +1404,16 @@
       const codePreview = document.querySelector("#codePreview code");
       const codeCopyButton = document.querySelector("#copyCodeButton");
       const codeCopyStatus = document.querySelector("#codeCopyStatus");
+      const codeFilledCopyButton = document.querySelector("#copyCodeFilledButton");
       codeDetailSection.hidden = !isCode;
+      document.querySelector("#codeDetailFillSection").hidden = !activeCodeDetailSource;
       codePreview.textContent = isCode ? String(clip.content ?? "") : "";
       document.querySelector("#codeContentEmpty").hidden = !isCode || Boolean(String(clip.content ?? "").trim());
       document.querySelector("#codeLanguageBadge").textContent = String(clip.language || "").trim() || "未指定语言";
       codeCopyButton.dataset.clipId = String(id);
+      codeFilledCopyButton.dataset.clipId = String(id);
       codeCopyStatus.textContent = "";
+      if (activeCodeDetailSource) renderCodeDetailFields(String(clip.content ?? ""));
       if (clip.source_domain) addRow("来源", clip.source_domain);
       const tagsRow = document.createElement("div");
       tagsRow.className = "detail-row";
@@ -1480,10 +1514,32 @@
     function updateDetailContentDisplay(content) {
       const detailBody = document.querySelector("#detailBody");
       const existingContent = detailBody.querySelector("[data-detail-content]");
-      const value = String(content || "");
-      const codeDetailSection = document.querySelector("#codeDetailSection");
-      if (!codeDetailSection.hidden) {
+      const value = String(content ?? "");
+      if (activeCodeDetailSource === "code") {
         document.querySelector("#codePreview code").textContent = value;
+        renderCodeDetailFields(value);
+        return;
+      }
+      if (activeCodeDetailSource === "text") {
+        if (!value) {
+          existingContent?.closest(".detail-row").remove();
+        } else if (existingContent) {
+          existingContent.textContent = value;
+        } else {
+          const row = document.createElement("div");
+          row.className = "detail-row";
+          const heading = document.createElement("div");
+          heading.className = "detail-label";
+          heading.textContent = "内容";
+          const body = document.createElement("div");
+          body.dataset.detailContent = "true";
+          body.textContent = value;
+          row.append(heading, body);
+          const linkRow = detailBody.querySelector(".detail-url")?.closest(".detail-row");
+          if (linkRow) linkRow.after(row);
+          else detailBody.prepend(row);
+        }
+        renderCodeDetailFields(value);
         return;
       }
       if (!value) {
@@ -1577,10 +1633,97 @@
     }
 
     function readTemplateValues() {
-      for (const input of document.querySelectorAll("#templateFields input[data-template-field]")) {
-        activeTemplateValues[input.dataset.templateField] = input.value;
+      for (const field of document.querySelectorAll("#templateFields textarea[data-template-field]")) {
+        activeTemplateValues[field.dataset.templateField] = field.value;
       }
       return { ...activeTemplateValues };
+    }
+
+    function readCodeDetailValues() {
+      for (const field of document.querySelectorAll("#codeDetailFields textarea[data-code-detail-field]")) {
+        activeCodeDetailValues[field.dataset.codeDetailField] = field.value;
+      }
+      return { ...activeCodeDetailValues };
+    }
+
+    function readActiveCodeDetailBody() {
+      if (activeCodeDetailSource === "code") {
+        return document.querySelector("#codePreview code")?.textContent || "";
+      }
+      if (activeCodeDetailSource === "text") {
+        return document.querySelector("#detailBody [data-detail-content]")?.textContent || "";
+      }
+      return "";
+    }
+
+    function resetCodeDetailFill() {
+      activeCodeDetailSource = null;
+      activeCodeDetailValues = {};
+      activeCodeDetailFieldNames = [];
+      document.querySelector("#codeDetailFillSection").hidden = true;
+      document.querySelector("#codeDetailFields").replaceChildren();
+      const fieldStatus = document.querySelector("#codeDetailFieldStatus");
+      fieldStatus.classList.remove("is-warning");
+      fieldStatus.textContent = "";
+      document.querySelector("#codeDetailFilledResult").value = "";
+      const copyButton = document.querySelector("#copyCodeFilledButton");
+      copyButton.dataset.clipId = "";
+      copyButton.disabled = true;
+      const copyStatus = document.querySelector("#codeDetailFilledCopyStatus");
+      copyStatus.classList.remove("is-warning");
+      copyStatus.textContent = "";
+    }
+
+    function renderCodeDetailFields(body) {
+      const container = document.querySelector("#codeDetailFields");
+      const names = templateFields(body);
+      activeCodeDetailFieldNames = names;
+      container.replaceChildren();
+      if (!names.length) {
+        const note = document.createElement("p");
+        note.className = "code-detail-field-note";
+        note.textContent = "此内容中没有可填写的变量。";
+        container.append(note);
+        updateCodeDetailFilledResult(body);
+        return;
+      }
+      for (const name of names) {
+        const label = document.createElement("label");
+        label.textContent = name;
+        const field = document.createElement("textarea");
+        field.rows = 3;
+        field.dataset.codeDetailField = name;
+        field.value = activeCodeDetailValues[name] ?? "";
+        field.addEventListener("input", () => {
+          activeCodeDetailValues[name] = field.value;
+          updateCodeDetailFilledResult(body);
+        });
+        label.append(field);
+        container.append(label);
+      }
+      updateCodeDetailFilledResult(body);
+    }
+
+    function updateCodeDetailFilledResult(body = readActiveCodeDetailBody()) {
+      const text = String(body || "");
+      const values = readCodeDetailValues();
+      const fields = templateFields(text);
+      activeCodeDetailFieldNames = fields;
+      const missing = missingTemplateFields(values, text);
+      const fieldStatus = document.querySelector("#codeDetailFieldStatus");
+      const filledResult = document.querySelector("#codeDetailFilledResult");
+      const copyButton = document.querySelector("#copyCodeFilledButton");
+      const copyStatus = document.querySelector("#codeDetailFilledCopyStatus");
+      filledResult.value = fillTemplate(text, values);
+      fieldStatus.classList.toggle("is-warning", missing.length > 0);
+      fieldStatus.textContent = missing.length
+        ? `尚未填写：${missing.join("、")}。填写后即可复制填充结果。`
+        : fields.length
+          ? "所有字段已填写，可以复制填充结果。"
+          : "此内容没有待填写字段，可以直接复制填充结果。";
+      copyButton.disabled = missing.length > 0;
+      copyStatus.classList.remove("is-warning");
+      copyStatus.textContent = "";
     }
 
     function renderTemplateFields() {
@@ -1597,15 +1740,15 @@
       for (const name of names) {
         const label = document.createElement("label");
         label.textContent = name;
-        const input = document.createElement("input");
-        input.type = "text";
-        input.dataset.templateField = name;
-        input.value = activeTemplateValues[name] || "";
-        input.addEventListener("input", () => {
-          activeTemplateValues[name] = input.value;
+        const field = document.createElement("textarea");
+        field.rows = 3;
+        field.dataset.templateField = name;
+        field.value = activeTemplateValues[name] || "";
+        field.addEventListener("input", () => {
+          activeTemplateValues[name] = field.value;
           updateTemplatePreview();
         });
-        label.append(input);
+        label.append(field);
         container.append(label);
       }
     }
@@ -3547,6 +3690,48 @@
       }
     });
 
+    document.querySelector("#copyCodeFilledButton").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      const clipId = Number(button.dataset.clipId);
+      const status = document.querySelector("#codeDetailFilledCopyStatus");
+      const fieldStatus = document.querySelector("#codeDetailFieldStatus");
+      const result = document.querySelector("#codeDetailFilledResult");
+      if (!clipId || state.activeClipId !== clipId) return;
+      const body = readActiveCodeDetailBody();
+      const values = readCodeDetailValues();
+      const missing = missingTemplateFields(values, body);
+      const text = fillTemplate(body, values);
+      result.value = text;
+      if (missing.length) {
+        button.disabled = true;
+        fieldStatus.classList.add("is-warning");
+        fieldStatus.textContent = `尚未填写：${missing.join("、")}。填写后即可复制填充结果。`;
+        status.classList.add("is-warning");
+        status.textContent = `请先填写：${missing.join("、")}。`;
+        return;
+      }
+      button.disabled = true;
+      status.classList.remove("is-warning");
+      status.textContent = "正在复制填充结果…";
+      try {
+        if (typeof navigator.clipboard?.writeText !== "function") throw new Error("clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        if (state.activeClipId === clipId) status.textContent = "填充结果已复制。";
+      } catch (error) {
+        if (state.activeClipId === clipId) {
+          result.focus();
+          result.select();
+          status.classList.add("is-warning");
+          status.textContent = "无法自动复制，已选中填充结果，请按 Ctrl/Cmd+C 手动复制。";
+        }
+      } finally {
+        if (state.activeClipId === clipId) {
+          const latestBody = readActiveCodeDetailBody();
+          button.disabled = missingTemplateFields(readCodeDetailValues(), latestBody).length > 0;
+        }
+      }
+    });
+
     document.querySelector("#codeHistoryList").addEventListener("click", event => {
       const button = event.target.closest(".code-history-item");
       if (!button) return;
@@ -3604,7 +3789,8 @@
         if (state.activeClipId !== clipId) return;
         const content = String(clip?.content ?? "");
         document.querySelector("#detailTitle").textContent = clip.title || clip.url || "剪藏详情";
-        document.querySelector("#codePreview code").textContent = content;
+        activeCodeDetailSource = "code";
+        updateDetailContentDisplay(content);
         document.querySelector("#codeContentEmpty").hidden = Boolean(content.trim());
         document.querySelector("#codeLanguageBadge").textContent = String(clip.language || "").trim() || "未指定语言";
         document.querySelector("#detailContentEditor").value = content;
@@ -3809,7 +3995,7 @@
       const editor = document.querySelector("#detailContentEditor");
       const status = document.querySelector("#detailContentStatus");
       const content = editor.value;
-      const isCode = !document.querySelector("#codeDetailSection").hidden;
+      const isCode = activeCodeDetailSource === "code";
       button.disabled = true;
       editor.disabled = true;
       status.textContent = "正在保存正文…";
