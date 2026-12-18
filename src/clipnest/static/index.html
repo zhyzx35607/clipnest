@@ -544,7 +544,7 @@
       <section class="section bulk-export-bar" aria-label="批量操作与导出">
         <div class="bulk-export-options">
           <label for="selectAllVisible"><input id="selectAllVisible" type="checkbox">全选当前结果</label>
-          <span class="bulk-export-status" id="bulkExportStatus" aria-live="polite">已选 0 条。更换筛选后已选内容会保留，可跨标签与搜索结果累积。</span>
+          <span class="bulk-export-status" id="bulkExportStatus" aria-live="polite">已选 0 条，请先勾选要导出的剪藏。更换筛选后已选内容会保留，可跨标签与搜索结果累积。</span>
         </div>
         <div class="bulk-export-options">
           <button class="primary-button" id="archiveSelected" type="button">批量归档</button>
@@ -2461,7 +2461,9 @@
       const selectedCodeCount = selectedCodeClips().length;
       renderSelectedClipReview();
       renderCodeSnippetMerge();
-      document.querySelector("#bulkExportStatus").textContent = `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
+      document.querySelector("#bulkExportStatus").textContent = selectedCount === 0
+        ? "已选 0 条，请先勾选要导出的剪藏。更换筛选后已选内容会保留，可跨标签与搜索结果累积。"
+        : `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
       document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
       document.querySelector("#downloadSelectedCodeZip").disabled = selectedCodeCount === 0 || selectedCodeZipDownloadBusy;
@@ -2608,7 +2610,11 @@
 
         const meta = document.createElement("p");
         meta.className = "export-preview-meta";
-        meta.textContent = `${item.kind || "收藏"} · 来源：${item.source || "未记录来源"}`;
+        const kind = String(item.kind || "").trim() || "收藏";
+        const source = [item.source, item.url]
+          .map(value => String(value || "").trim())
+          .find(Boolean) || "未记录来源";
+        meta.textContent = `${kind} · 来源：${source}`;
         entry.append(meta);
 
         if (markdownPreview && item.url) {
@@ -2672,7 +2678,8 @@
         }
         if (savedNotes) addPreviewContent("备注", item.notes);
         if (imageText) {
-          addPreviewContent(item.image_text_label, imageText);
+          const imageTextLabel = String(item.image_text_label || "").trim() || "图片文字";
+          addPreviewContent(imageTextLabel, imageText);
         }
         list.append(entry);
       }
@@ -2768,7 +2775,10 @@
 
     async function downloadSelectedMarkdown() {
       const clipIds = selectedClips().map(clip => clip.id);
-      if (!clipIds.length) return;
+      if (!clipIds.length) {
+        showError(new Error("请先勾选要导出的剪藏，再下载 Markdown。"));
+        return;
+      }
       const downloadButton = document.querySelector("#downloadSelectedMarkdown");
       selectedMarkdownDownloadBusy = true;
       downloadButton.disabled = true;
