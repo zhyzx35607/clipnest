@@ -229,6 +229,11 @@ def chromium_executable(chromium: Any) -> Path:
     )
 
 
+def use_short_temp_directory() -> None:
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 def run_browser_smoke(base_url: str) -> int:
     try:
         from playwright.sync_api import sync_playwright
@@ -330,6 +335,7 @@ def run_browser_smoke(base_url: str) -> int:
 
 
 def main() -> None:
+    use_short_temp_directory()
     with tempfile.TemporaryDirectory(
         prefix="clipnest-snippet-tag-search-"
     ) as directory:

@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import tempfile
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from smoke_bulk_url_capture import request_json, start_server, stop_server
 from smoke_snippet_tag_search import chromium_executable
@@ -18,6 +19,76 @@ PHRASE = "多命中定位标记"
 TITLE = "搜索命中定位烟测样例"
 UNMATCHED_QUERY = "search-hit-navigation-no-such-result"
 HTML_LIKE = '<img src=x onerror="window.__clipnestHitXss=1">'
+COLLECTION_NAME = "搜索命中定位烟测收藏集"
+ALLOWED_ADDRESS_PARAMETERS = {
+    "collection",
+    "q",
+    "clip",
+    "match",
+    "match_offset",
+    "tags",
+    "source",
+    "snippet_q",
+    "language",
+    "archived",
+    "favorited_only",
+}
+
+
+def use_short_temp_directory() -> None:
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
+def assert_safe_address(page: Any, content: str) -> None:
+    address = urlparse(page.url)
+    assert address.username is None and address.password is None, page.url
+    assert not address.fragment, page.url
+    assert content not in page.url, "Clip body leaked into the browser address"
+    assert set(parse_qs(address.query, keep_blank_values=True)) <= ALLOWED_ADDRESS_PARAMETERS
+    assert not any(
+        re.search(r"token|password|secret|credential|authorization|api[_-]?key", key, re.I)
+        for key in parse_qs(address.query, keep_blank_values=True)
+    ), page.url
+
+
+def assert_restored_match(
+    page: Any,
+    *,
+    query: str,
+    collection_id: int,
+    clip_id: int,
+    content: str,
+    offset: int,
+) -> None:
+    page.locator("#detailDialog").wait_for(state="visible")
+    assert page.locator("#detailTitle").inner_text() == TITLE
+    assert page.locator("#queryFilter").input_value() == query
+    assert page.locator("#collectionFilter").input_value() == str(collection_id)
+    assert page.locator("#detailBody [data-detail-content]").text_content() == content
+    mark = page.locator("#detailBody [data-detail-content] mark")
+    mark.wait_for(state="visible")
+    assert mark.count() == 1
+    assert mark.inner_text() == PHRASE
+    marked_prefix = page.locator("#detailBody [data-detail-content]").evaluate(
+        "element => {"
+        " const mark = element.querySelector('mark');"
+        " const range = document.createRange();"
+        " range.selectNodeContents(element);"
+        " range.setEndBefore(mark);"
+        " return range.toString();"
+        "}"
+    )
+    assert marked_prefix == content[:offset]
+    assert page.locator("#matchLocationStatus").is_visible()
+    address = urlparse(page.url)
+    params = parse_qs(address.query)
+    assert params.get("q") == [query], page.url
+    assert params.get("collection") == [str(collection_id)], page.url
+    assert params.get("clip") == [str(clip_id)], page.url
+    assert params.get("match") == ["1"], page.url
+    assert params.get("match_offset") == [str(offset)], page.url
+    assert_safe_address(page, content)
 
 
 def fixture_content() -> str:
@@ -88,6 +159,7 @@ def run_browser_smoke(
     base_url: str,
     clip_id: int,
     code_clip_id: int,
+    collection_id: int,
     content: str,
     hits: list[dict[str, Any]],
     evidence_dir: Path,
@@ -109,7 +181,8 @@ def run_browser_smoke(
             args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         try:
-            page = browser.new_page()
+            context = browser.new_context()
+            page = context.new_page()
             page.on(
                 "console",
                 lambda message: browser_errors.append(f"console.error: {message.text}")
@@ -129,6 +202,11 @@ def run_browser_smoke(
             page.locator("#queryFilter").wait_for(state="visible")
             query = f'"{PHRASE}"'
             page.locator("#queryFilter").fill(query)
+            collection_filter = page.locator("#collectionFilter")
+            collection_filter.locator(f'option[value="{collection_id}"]').wait_for(
+                state="attached"
+            )
+            collection_filter.select_option(str(collection_id))
 
             card = page.locator("#clipList .clip-card").filter(
                 has=page.locator(f'.clip-title[data-id="{clip_id}"]')
@@ -144,16 +222,20 @@ def run_browser_smoke(
             )
             assert actions.count() == len(hits), actions.count()
             assert page.evaluate(
-                "({query, clipId}) => {"
+                "({query, clipId, collectionId}) => {"
                 " const params = new URLSearchParams(window.location.search);"
-                " return params.get('q') === query && !params.has('clip') &&"
+                " return params.get('q') === query &&"
+                " params.get('collection') === String(collectionId) && !params.has('clip') &&"
                 " document.querySelector(`#clipList .clip-title[data-id=\"${clipId}\"]`) !== null;"
                 "}",
-                {"query": query, "clipId": clip_id},
+                {"query": query, "clipId": clip_id, "collectionId": collection_id},
             )
+            assert page.locator("#collectionFilter").input_value() == str(collection_id)
+            assert_safe_address(page, content)
             page.reload(wait_until="domcontentloaded")
             page.locator("#queryFilter").wait_for(state="visible")
             assert page.locator("#queryFilter").input_value() == query
+            assert page.locator("#collectionFilter").input_value() == str(collection_id)
             page.wait_for_function(
                 "({clipId, count}) => {"
                 " const card = [...document.querySelectorAll('#clipList .clip-card')].find(item =>"
@@ -162,8 +244,39 @@ def run_browser_smoke(
                 "}",
                 arg={"clipId": clip_id, "count": len(hits)},
             )
-            actions.first.click()
+            actions.nth(1).click()
             page.locator("#detailDialog").wait_for(state="visible")
+            chosen_hit = hits[1]
+            assert_restored_match(
+                page,
+                query=query,
+                collection_id=collection_id,
+                clip_id=clip_id,
+                content=content,
+                offset=chosen_hit["offset"],
+            )
+            detail_url = page.url
+            direct_page = page.context.new_page()
+            direct_page.on(
+                "console",
+                lambda message: browser_errors.append(f"console.error: {message.text}")
+                if message.type == "error"
+                else None,
+            )
+            direct_page.on(
+                "pageerror", lambda error: browser_errors.append(f"pageerror: {error}")
+            )
+            direct_page.goto(detail_url, wait_until="domcontentloaded")
+            assert_restored_match(
+                direct_page,
+                query=query,
+                collection_id=collection_id,
+                clip_id=clip_id,
+                content=content,
+                offset=chosen_hit["offset"],
+            )
+            direct_page.close()
+
             assert page.evaluate(
                 "({query, clipId}) => {"
                 " const params = new URLSearchParams(window.location.search);"
@@ -172,15 +285,28 @@ def run_browser_smoke(
                 {"query": query, "clipId": clip_id},
             )
             page.reload(wait_until="domcontentloaded")
-            page.locator("#detailDialog").wait_for(state="visible")
-            assert page.locator("#queryFilter").input_value() == query
-            assert page.locator("#detailTitle").inner_text() == TITLE
+            assert_restored_match(
+                page,
+                query=query,
+                collection_id=collection_id,
+                clip_id=clip_id,
+                content=content,
+                offset=chosen_hit["offset"],
+            )
             page.go_back(wait_until="domcontentloaded")
             page.locator("#detailDialog").wait_for(state="hidden")
             assert page.locator("#queryFilter").input_value() == query
+            assert page.locator("#collectionFilter").input_value() == str(collection_id)
+            assert_safe_address(page, content)
             page.go_forward(wait_until="domcontentloaded")
-            page.locator("#detailDialog").wait_for(state="visible")
-            assert page.locator("#detailTitle").inner_text() == TITLE
+            assert_restored_match(
+                page,
+                query=query,
+                collection_id=collection_id,
+                clip_id=clip_id,
+                content=content,
+                offset=chosen_hit["offset"],
+            )
             page.locator("#closeDialog").click()
             page.locator("#detailDialog").wait_for(state="hidden")
 
@@ -292,6 +418,7 @@ def run_browser_smoke(
 
 
 def main() -> None:
+    use_short_temp_directory()
     evidence_dir = Path(
         tempfile.mkdtemp(
             prefix="clipnest-search-hit-navigation-evidence-",
@@ -333,10 +460,33 @@ def main() -> None:
                     code_created.get("id"), int
                 ), code_created
                 code_clip_id = code_created["id"]
+                collection = request_json(
+                    base_url,
+                    "/api/collections",
+                    method="POST",
+                    payload={"name": COLLECTION_NAME},
+                )
+                assert isinstance(collection, dict) and isinstance(
+                    collection.get("id"), int
+                ), collection
+                collection_id = collection["id"]
+                for member_clip_id in (clip_id, code_clip_id):
+                    membership = request_json(
+                        base_url,
+                        f"/api/collections/{collection_id}/clips/{member_clip_id}",
+                        method="PUT",
+                    )
+                    assert isinstance(membership, dict), membership
                 hits = assert_search_response(base_url, clip_id, content)
                 assert_search_response(base_url, code_clip_id, content)
                 run_browser_smoke(
-                    base_url, clip_id, code_clip_id, content, hits, evidence_dir
+                    base_url,
+                    clip_id,
+                    code_clip_id,
+                    collection_id,
+                    content,
+                    hits,
+                    evidence_dir,
                 )
 
                 with sqlite3.connect(database_path) as connection:
