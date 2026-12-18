@@ -182,7 +182,14 @@ def create_snippet(
     assert created.get("source_type") == "text", created
     assert created.get("content") == content, created
     assert created.get("tags") == (tags or []), created
-    return created["id"]
+    snippet_id = created["id"]
+    saved = request_json(base_url, f"/api/clips/{snippet_id}")
+    assert isinstance(saved, dict), saved
+    assert saved.get("title") == title, saved
+    assert saved.get("content") == content, saved
+    assert saved.get("source_type") == "text", saved
+    assert saved.get("tags") == (tags or []), saved
+    return snippet_id
 
 
 def similarity_matches(response: Any) -> list[dict[str, Any]]:
