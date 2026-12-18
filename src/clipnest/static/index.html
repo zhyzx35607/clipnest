@@ -2610,7 +2610,11 @@
 
         const meta = document.createElement("p");
         meta.className = "export-preview-meta";
-        meta.textContent = `${item.kind || "收藏"} · 来源：${item.source || "未记录来源"}`;
+        const kind = String(item.kind || "").trim() || "收藏";
+        const source = [item.source, item.url]
+          .map(value => String(value || "").trim())
+          .find(Boolean) || "未记录来源";
+        meta.textContent = `${kind} · 来源：${source}`;
         entry.append(meta);
 
         if (markdownPreview && item.url) {
@@ -2674,7 +2678,8 @@
         }
         if (savedNotes) addPreviewContent("备注", item.notes);
         if (imageText) {
-          addPreviewContent(item.image_text_label, imageText);
+          const imageTextLabel = String(item.image_text_label || "").trim() || "图片文字";
+          addPreviewContent(imageTextLabel, imageText);
         }
         list.append(entry);
       }
@@ -2770,7 +2775,10 @@
 
     async function downloadSelectedMarkdown() {
       const clipIds = selectedClips().map(clip => clip.id);
-      if (!clipIds.length) return;
+      if (!clipIds.length) {
+        showError(new Error("请先勾选要导出的剪藏，再下载 Markdown。"));
+        return;
+      }
       const downloadButton = document.querySelector("#downloadSelectedMarkdown");
       selectedMarkdownDownloadBusy = true;
       downloadButton.disabled = true;

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any
 
 from smoke_code_snippet_preview import (
     chromium_executable,
+    request_json,
     start_server,
     stop_server,
 )
@@ -34,14 +34,6 @@ CLIPS = (
     },
 )
 EMPTY_SELECTION_HINT = "请先勾选要导出的剪藏"
-
-
-def clip_rows(database_path: Path) -> tuple[tuple[Any, ...], ...]:
-    with sqlite3.connect(database_path) as connection:
-        return tuple(
-            tuple(row)
-            for row in connection.execute("SELECT * FROM clips ORDER BY id")
-        )
 
 
 def save_clip_in_ui(page: Any, clip: dict[str, str]) -> int:
@@ -74,21 +66,34 @@ def save_clip_in_ui(page: Any, clip: dict[str, str]) -> int:
 
 
 def assert_markdown(markdown: str) -> None:
+    assert markdown.startswith("# 收藏内容导出\n\n共 2 条内容\n"), markdown
     assert "共 2 条内容" in markdown, markdown
-    assert "Selected \\[one\\] \\*draft\\*" in markdown, markdown
-    assert "Selected note two" in markdown, markdown
+    first_title = "## 1. Selected \\[one\\] \\*draft\\*"
+    second_title = "## 2. Selected note two"
+    assert sum(line.startswith("## ") for line in markdown.splitlines()) == 2, markdown
+    assert first_title in markdown, markdown
+    assert second_title in markdown, markdown
     assert (
         "[https://docs\\.example\\.test/clip\\-one\\_\\(draft\\)?ref=smoke&v=1]"
         "(<https://docs.example.test/clip-one_(draft)?ref=smoke&v=1>)"
     ) in markdown, markdown
-    assert CLIPS[0]["content"] in markdown, markdown
-    assert CLIPS[1]["content"] in markdown, markdown
+    assert (
+        "[https://docs\\.example\\.test/clip\\-two?ref=smoke]"
+        "(<https://docs.example.test/clip-two?ref=smoke>)"
+    ) in markdown, markdown
+    assert markdown.count("### 已保存正文") == 2, markdown
+    first_body = "### 已保存正文\n\n" + CLIPS[0]["content"]
+    second_body = "### 已保存正文\n\n" + CLIPS[1]["content"]
+    assert first_body in markdown, markdown
+    assert second_body in markdown, markdown
     assert "**body Markdown**" in markdown, markdown
+    assert markdown.index(first_title) < markdown.index(second_title), markdown
+    assert markdown.index(first_body) < markdown.index(second_body), markdown
     for key in ("title", "url", "content"):
         assert CLIPS[2][key] not in markdown, markdown
 
 
-def run_browser_smoke(base_url: str, database_path: Path, download_path: Path) -> int:
+def run_browser_smoke(base_url: str, download_path: Path) -> int:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as error:
@@ -158,7 +163,8 @@ def run_browser_smoke(base_url: str, database_path: Path, download_path: Path) -
             download_button = page.locator("#downloadSelectedMarkdown")
             assert download_button.is_enabled(), "Selected Markdown download is disabled."
 
-            clips_before_export = clip_rows(database_path)
+            clips_before_export = request_json(base_url, "/api/clips")
+            assert isinstance(clips_before_export, list), clips_before_export
             with page.expect_response(
                 lambda response: response.url.endswith(
                     "/api/bundle-export/download"
@@ -187,7 +193,8 @@ def run_browser_smoke(base_url: str, database_path: Path, download_path: Path) -
             download.save_as(download_path)
             assert download_path.is_file(), download_path
             assert download_path.read_bytes() == response_bytes
-            assert clip_rows(database_path) == clips_before_export, (
+            clips_after_export = request_json(base_url, "/api/clips")
+            assert clips_after_export == clips_before_export, (
                 "Markdown export mutated the clips table."
             )
 
@@ -200,7 +207,6 @@ def run_browser_smoke(base_url: str, database_path: Path, download_path: Path) -
             assert download_button.is_disabled(), (
                 "Markdown download should be disabled with an empty selection."
             )
-            download_button.dispatch_event("click")
             assert len(export_requests) == 1, (
                 "An empty selection unexpectedly requested another export: "
                 f"{export_requests}"
@@ -220,7 +226,7 @@ def main() -> None:
         download_path = workspace / "收藏导出.md"
         server, base_url = start_server(database_path)
         try:
-            clip_count = run_browser_smoke(base_url, database_path, download_path)
+            clip_count = run_browser_smoke(base_url, download_path)
         finally:
             details = stop_server(server)
             if details.strip():

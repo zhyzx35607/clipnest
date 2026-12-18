@@ -1131,10 +1131,18 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
 
     @app.get("/api/collections/{collection_id}/markdown")
     def export_collection_markdown(
-        collection_id: int, store: CollectionStore = Depends(get_store)
+        collection_id: int,
+        store: CollectionStore = Depends(get_store),
+        clip_ids: list[int] | None = Query(default=None),
     ) -> Response:
         collection = store.get_collection(collection_id)
         clips = collection["clips"]
+        if clip_ids is not None:
+            selected_ids = set(clip_ids)
+            collection_clip_ids = {int(clip["id"]) for clip in clips}
+            if not selected_ids.issubset(collection_clip_ids):
+                raise ValueError("所选剪藏不属于该收藏集")
+            clips = [clip for clip in clips if int(clip["id"]) in selected_ids]
         if not clips:
             raise HTTPException(
                 status_code=422,
