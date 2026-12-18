@@ -1018,6 +1018,7 @@
     let snippetLibraryExportFormat = "";
     let allClipsLoaded = false;
     let allClipsLoadFailed = false;
+    const filterUrlKeys = ["collection", "tags", "source", "q", "snippet_q", "language", "archived", "favorited_only"];
 
     async function request(path, options = {}) {
       const response = await fetch(path, {
@@ -1362,6 +1363,7 @@
           ? activeElement
           : null;
       }
+      pushClipUrl(id);
       document.querySelector("#returnToSearchResults").hidden = !match;
       state.activeClipId = id;
       resetCodeDetailFill();
@@ -3507,6 +3509,7 @@
         renderCollections();
         renderCaptureFields();
         renderFacets();
+        syncFilterControlsFromState();
         renderClips();
         void duplicateGroupsPromise.then(result => {
           if (requestId !== refreshRequestId) return;
@@ -4111,6 +4114,74 @@
       } catch (error) { showError(error); }
     });
 
+    function syncFilterControlsFromState() {
+      document.querySelector("#collectionFilter").value = state.selectedCollection === null ? "" : String(state.selectedCollection);
+      document.querySelector("#archivedFilter").value = state.archivedFilter;
+      document.querySelector("#favoritedOnlyFilter").checked = state.favoritedOnly;
+      document.querySelector("#queryFilter").value = state.query;
+      document.querySelector("#snippetQueryFilter").value = state.snippetQuery;
+      document.querySelector("#languageFilter").value = state.language;
+      document.querySelector("#tagFilter").value = state.tags.join(", ");
+      document.querySelector("#sourceFilter").value = state.source;
+    }
+
+    function restoreFiltersFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const collection = params.get("collection") || "";
+      const collectionId = Number(collection);
+      state.selectedCollection = /^[1-9]\d*$/.test(collection) && Number.isSafeInteger(collectionId)
+        ? collectionId
+        : null;
+      state.tags = normalizedFilterTags(params.getAll("tags").join(","));
+      state.tag = state.tags.join(", ");
+      state.source = (params.get("source") || "").trim();
+      state.query = (params.get("q") || "").trim();
+      state.snippetQuery = (params.get("snippet_q") || "").trim();
+      state.language = (params.get("language") || "").trim();
+      const archived = params.get("archived");
+      state.archivedFilter = archived === "archived" || archived === "unarchived" ? archived : "all";
+      state.favoritedOnly = params.get("favorited_only") === "true";
+      syncFilterControlsFromState();
+    }
+
+    function updateFilterUrl() {
+      const url = new URL(window.location.href);
+      for (const key of filterUrlKeys) url.searchParams.delete(key);
+      if (state.selectedCollection !== null) url.searchParams.set("collection", state.selectedCollection);
+      for (const tag of state.tags) url.searchParams.append("tags", tag);
+      if (state.source) url.searchParams.set("source", state.source);
+      if (state.query) url.searchParams.set("q", state.query);
+      if (state.snippetQuery) url.searchParams.set("snippet_q", state.snippetQuery);
+      if (state.language) url.searchParams.set("language", state.language);
+      if (state.archivedFilter !== "all") url.searchParams.set("archived", state.archivedFilter);
+      if (state.favoritedOnly) url.searchParams.set("favorited_only", "true");
+      history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    function currentHistoryStateWithDetailMarker(marked) {
+      const current = history.state && typeof history.state === "object" && !Array.isArray(history.state)
+        ? history.state
+        : {};
+      const next = { ...current };
+      if (marked) next.clipnestDetail = true;
+      else delete next.clipnestDetail;
+      return next;
+    }
+
+    function pushClipUrl(id) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("clip") === String(id)) return;
+      url.searchParams.set("clip", id);
+      history.pushState(currentHistoryStateWithDetailMarker(true), "", `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    function removeClipFromUrl() {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has("clip")) return;
+      url.searchParams.delete("clip");
+      history.replaceState(currentHistoryStateWithDetailMarker(false), "", `${url.pathname}${url.search}${url.hash}`);
+    }
+
     function applyFilters() {
       clearTimeout(filterTimeout);
       const collection = document.querySelector("#collectionFilter").value;
@@ -4123,9 +4194,24 @@
       state.source = document.querySelector("#sourceFilter").value.trim();
       state.archivedFilter = document.querySelector("#archivedFilter").value;
       state.favoritedOnly = document.querySelector("#favoritedOnlyFilter").checked;
+      updateFilterUrl();
       renderPageMode();
       return refresh();
     }
+
+    function handlePopState() {
+      restoreFiltersFromUrl();
+      void refresh();
+      const clip = new URLSearchParams(window.location.search).get("clip") || "";
+      if (/^[1-9]\d*$/.test(clip)) {
+        const clipId = Number(clip);
+        if (!detailDialog.open || state.activeClipId !== clipId) openClip(clipId).catch(showError);
+      } else if (detailDialog.open) {
+        detailDialog.close();
+      }
+    }
+
+    window.addEventListener("popstate", handlePopState);
 
     function scheduleFilterRefresh() {
       clearTimeout(filterTimeout);
@@ -4599,6 +4685,10 @@
       resetCodeDetailFill();
       window.scrollTo(0, detailReturnScrollY);
       if (detailReturnFocusTarget?.isConnected) detailReturnFocusTarget.focus({ preventScroll: true });
+      if (new URLSearchParams(window.location.search).has("clip")) {
+        if (history.state?.clipnestDetail === true) history.back();
+        else removeClipFromUrl();
+      }
     });
     document.querySelector("#findSimilarClipsButton").addEventListener("click", () => {
       if (state.activeClipId) loadSimilarClips(state.activeClipId);
@@ -4904,6 +4994,7 @@
     updateBundleImportControls();
     renderBookmarklet();
     renderCaptureFields();
+    restoreFiltersFromUrl();
     refresh();
     const directClipId = new URLSearchParams(window.location.search).get("clip");
     if (/^[1-9]\d*$/.test(directClipId || "")) openClip(Number(directClipId)).catch(showError);
