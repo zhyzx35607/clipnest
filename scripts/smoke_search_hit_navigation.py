@@ -143,6 +143,47 @@ def run_browser_smoke(
                 arg={"clipId": clip_id, "count": len(hits)},
             )
             assert actions.count() == len(hits), actions.count()
+            assert page.evaluate(
+                "({query, clipId}) => {"
+                " const params = new URLSearchParams(window.location.search);"
+                " return params.get('q') === query && !params.has('clip') &&"
+                " document.querySelector(`#clipList .clip-title[data-id=\"${clipId}\"]`) !== null;"
+                "}",
+                {"query": query, "clipId": clip_id},
+            )
+            page.reload(wait_until="domcontentloaded")
+            page.locator("#queryFilter").wait_for(state="visible")
+            assert page.locator("#queryFilter").input_value() == query
+            page.wait_for_function(
+                "({clipId, count}) => {"
+                " const card = [...document.querySelectorAll('#clipList .clip-card')].find(item =>"
+                " item.querySelector(`.clip-title[data-id=\"${clipId}\"]`));"
+                " return Boolean(card) && card.querySelectorAll('button[data-action=\"open-match\"]').length === count;"
+                "}",
+                arg={"clipId": clip_id, "count": len(hits)},
+            )
+            actions.first.click()
+            page.locator("#detailDialog").wait_for(state="visible")
+            assert page.evaluate(
+                "({query, clipId}) => {"
+                " const params = new URLSearchParams(window.location.search);"
+                " return params.get('q') === query && params.get('clip') === String(clipId);"
+                "}",
+                {"query": query, "clipId": clip_id},
+            )
+            page.reload(wait_until="domcontentloaded")
+            page.locator("#detailDialog").wait_for(state="visible")
+            assert page.locator("#queryFilter").input_value() == query
+            assert page.locator("#detailTitle").inner_text() == TITLE
+            page.go_back(wait_until="domcontentloaded")
+            page.locator("#detailDialog").wait_for(state="hidden")
+            assert page.locator("#queryFilter").input_value() == query
+            page.go_forward(wait_until="domcontentloaded")
+            page.locator("#detailDialog").wait_for(state="visible")
+            assert page.locator("#detailTitle").inner_text() == TITLE
+            page.locator("#closeDialog").click()
+            page.locator("#detailDialog").wait_for(state="hidden")
+
             for index, hit in enumerate(hits):
                 action = actions.nth(index)
                 assert action.get_attribute("data-match-target") == "content"

@@ -1363,7 +1363,7 @@
           ? activeElement
           : null;
       }
-      pushClipUrl(id);
+      pushClipUrl(id, match);
       document.querySelector("#returnToSearchResults").hidden = !match;
       state.activeClipId = id;
       resetCodeDetailFill();
@@ -3576,7 +3576,10 @@
           const collection = state.collections.find(item => item.id === id);
           if (!window.confirm(`删除收藏集“${collection?.name || ""}”？其中的剪藏会保留。`)) return;
           await request(`/api/collections/${id}`, { method: "DELETE" });
-          if (state.selectedCollection === id) state.selectedCollection = null;
+          if (state.selectedCollection === id) {
+            state.selectedCollection = null;
+            updateFilterUrl();
+          }
         }
         await refresh();
       } catch (error) { showError(error); }
@@ -3592,6 +3595,7 @@
         state.selectedCollection = collection.id;
         state.isTemplates = false;
         input.value = "";
+        updateFilterUrl();
         await refresh();
       } catch (error) { showError(error); }
     });
@@ -3678,6 +3682,7 @@
         document.querySelector("#languageFilter").value = "";
         document.querySelector("#tagFilter").value = "";
         document.querySelector("#sourceFilter").value = "";
+        updateFilterUrl();
         await refresh();
         status.textContent = "已刷新全部剪藏列表，可直接打开新收藏。";
         showSuccess(`批量收藏完成：新增 ${totals.created}，重复 ${totals.duplicate}，无效 ${totals.invalid}。`);
@@ -4168,18 +4173,61 @@
       return next;
     }
 
-    function pushClipUrl(id) {
+    function pushClipUrl(id, match = null) {
       const url = new URL(window.location.href);
-      if (url.searchParams.get("clip") === String(id)) return;
+      const sameClip = url.searchParams.get("clip") === String(id);
       url.searchParams.set("clip", id);
-      history.pushState(currentHistoryStateWithDetailMarker(true), "", `${url.pathname}${url.search}${url.hash}`);
+      url.searchParams.delete("match");
+      url.searchParams.delete("match_offset");
+      const matchOffset = match?.match_offset;
+      if (match) url.searchParams.set("match", "1");
+      if (Number.isSafeInteger(matchOffset) && matchOffset >= 0) {
+        url.searchParams.set("match_offset", String(matchOffset));
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      if (sameClip) {
+        history.replaceState(history.state, "", nextUrl);
+        return;
+      }
+      history.pushState(currentHistoryStateWithDetailMarker(true), "", nextUrl);
     }
 
     function removeClipFromUrl() {
       const url = new URL(window.location.href);
-      if (!url.searchParams.has("clip")) return;
+      if (!url.searchParams.has("clip") && !url.searchParams.has("match")) return;
       url.searchParams.delete("clip");
+      url.searchParams.delete("match");
+      url.searchParams.delete("match_offset");
       history.replaceState(currentHistoryStateWithDetailMarker(false), "", `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    function matchForClipFromCurrentResults(clipId, params = new URLSearchParams(window.location.search)) {
+      if (params.get("match") !== "1") return null;
+      const clip = state.clips.find(item => item.id === clipId);
+      if (!clip || !clip.match_target) return null;
+      const requestedOffset = params.get("match_offset");
+      const parsedOffset = /^\d+$/.test(requestedOffset || "") ? Number(requestedOffset) : null;
+      const matchingHit = Number.isSafeInteger(parsedOffset)
+        ? (clip.match_hits || []).find(hit => hit.offset === parsedOffset)
+        : null;
+      return {
+        match_target: clip.match_target,
+        match_phrase: clip.match_phrase || "",
+        match_offset: matchingHit?.offset ?? clip.match_offset ?? null,
+        match_body_available: clip.match_body_available ?? null
+      };
+    }
+
+    async function restoreClipFromUrl(url = new URL(window.location.href)) {
+      const clip = url.searchParams.get("clip") || "";
+      if (!/^[1-9]\d*$/.test(clip)) {
+        if (detailDialog.open) detailDialog.close();
+        return;
+      }
+      await refresh();
+      if (window.location.href !== url.href) return;
+      const clipId = Number(clip);
+      await openClip(clipId, matchForClipFromCurrentResults(clipId, url.searchParams));
     }
 
     function applyFilters() {
@@ -4199,19 +4247,12 @@
       return refresh();
     }
 
-    function handlePopState() {
+    async function handlePopState() {
       restoreFiltersFromUrl();
-      void refresh();
-      const clip = new URLSearchParams(window.location.search).get("clip") || "";
-      if (/^[1-9]\d*$/.test(clip)) {
-        const clipId = Number(clip);
-        if (!detailDialog.open || state.activeClipId !== clipId) openClip(clipId).catch(showError);
-      } else if (detailDialog.open) {
-        detailDialog.close();
-      }
+      await restoreClipFromUrl(new URL(window.location.href));
     }
 
-    window.addEventListener("popstate", handlePopState);
+    window.addEventListener("popstate", () => handlePopState().catch(showError));
 
     function scheduleFilterRefresh() {
       clearTimeout(filterTimeout);
@@ -4995,9 +5036,15 @@
     renderBookmarklet();
     renderCaptureFields();
     restoreFiltersFromUrl();
-    refresh();
-    const directClipId = new URLSearchParams(window.location.search).get("clip");
-    if (/^[1-9]\d*$/.test(directClipId || "")) openClip(Number(directClipId)).catch(showError);
+    refresh().then(() => {
+      const url = new URL(window.location.href);
+      const clipId = url.searchParams.get("clip") || "";
+      if (/^[1-9]\d*$/.test(clipId)) {
+        const id = Number(clipId);
+        return openClip(id, matchForClipFromCurrentResults(id, url.searchParams));
+      }
+      return undefined;
+    }).catch(showError);
   </script>
 </body>
 </html>
