@@ -164,6 +164,8 @@
     .clip-match-sources { margin: 0; color: var(--muted); font-size: 12px; }
     .clip-match-excerpt { display: -webkit-box; margin: 5px 0 0; overflow: hidden; color: var(--ink); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     .clip-match-excerpt mark, .match-location-mark { border-radius: 2px; background: #fff0a9; color: var(--ink); }
+    .clip-match-hits { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+    .clip-match-hit { display: grid; gap: 5px; padding: 9px; border-radius: 6px; background: #fff; }
     .clip-match-action { margin-top: 8px; padding: 6px 9px; font-size: 12px; }
     .clip-source-link { display: inline-block; max-width: 100%; margin-top: 7px; overflow: hidden; color: var(--green-dark); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
     .clip-tools { display: flex; justify-content: flex-end; gap: 7px; align-items: center; }
@@ -781,6 +783,7 @@
       <div class="dialog-head">
         <h2 id="detailTitle">剪藏详情</h2>
         <div class="results-actions">
+          <button class="quiet-button" id="returnToSearchResults" type="button">返回搜索结果</button>
           <a class="quiet-button download-link" id="exportClipEpub" download>下载 EPUB</a>
           <button class="quiet-button" id="findSimilarClipsButton" type="button" hidden>查找相似片段</button>
           <button class="quiet-button" id="compareClipFromDetail" type="button" hidden>与另一段文字对比</button>
@@ -961,6 +964,8 @@
       isSettings: new URLSearchParams(window.location.search).get("settings") === "1",
       isTemplates: new URLSearchParams(window.location.search).get("templates") === "1"
     };
+    let detailReturnScrollY = 0;
+    let detailReturnFocusTarget = null;
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
@@ -1350,6 +1355,14 @@
     }
 
     async function openClip(id, match = null) {
+      if (!detailDialog.open) {
+        detailReturnScrollY = window.scrollY;
+        const activeElement = document.activeElement;
+        detailReturnFocusTarget = activeElement instanceof HTMLElement && activeElement !== document.body
+          ? activeElement
+          : null;
+      }
+      document.querySelector("#returnToSearchResults").hidden = !match;
       state.activeClipId = id;
       resetCodeDetailFill();
       resetSimilarClips();
@@ -1505,9 +1518,9 @@
         } catch (error) {
           if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
         }
-        if (match && state.activeClipId === id) locateClipMatch(match, contentBody, snapshot);
+        if (match && state.activeClipId === id) locateClipMatch(match, isCode ? codePreview : contentBody, snapshot);
       } else if (match && state.activeClipId === id) {
-        locateClipMatch(match, contentBody, null);
+        locateClipMatch(match, isCode ? codePreview : contentBody, null);
       }
     }
 
@@ -3148,7 +3161,10 @@
       const excerpt = String(clip.match_excerpt || "");
       const phrase = String(clip.match_phrase || "");
       const targetBody = clip.match_target === "content" || clip.match_target === "snapshot";
-      if (!sources.length && !excerpt.trim() && !phrase.trim() && !targetBody) return;
+      const hits = Array.isArray(clip.match_hits)
+        ? clip.match_hits.filter(hit => hit && Number.isSafeInteger(hit.offset) && hit.offset >= 0)
+        : [];
+      if (!sources.length && !excerpt.trim() && !phrase.trim() && !targetBody && !hits.length) return;
 
       const match = document.createElement("div");
       match.className = "clip-match";
@@ -3158,7 +3174,32 @@
         sourceLabels.textContent = `匹配来源：${[...new Set(sources.map(matchSourceLabel))].join("、")}`;
         match.append(sourceLabels);
       }
-      if (excerpt) {
+      if (hits.length) {
+        const hitList = document.createElement("ol");
+        hitList.className = "clip-match-hits";
+        hits.forEach((hit, index) => {
+          const item = document.createElement("li");
+          item.className = "clip-match-hit";
+          const context = document.createElement("p");
+          context.className = "clip-match-excerpt";
+          const hitExcerpt = String(hit.excerpt || "");
+          if (hitExcerpt) renderMatchedText(context, hitExcerpt, phrase);
+          else context.textContent = "已找到正文命中，可打开并定位。";
+          const action = button(
+            targetBody ? `打开并定位第 ${index + 1} 处` : `打开剪藏（命中 ${index + 1}）`,
+            "quiet-button clip-match-action",
+            "open-match",
+            { "data-id": clip.id }
+          );
+          action.dataset.matchTarget = clip.match_target || "";
+          action.dataset.matchPhrase = phrase;
+          action.dataset.matchOffset = String(hit.offset);
+          action.dataset.matchBodyAvailable = typeof clip.match_body_available === "boolean" ? clip.match_body_available : "";
+          item.append(context, action);
+          hitList.append(item);
+        });
+        match.append(hitList);
+      } else if (excerpt) {
         const context = document.createElement("p");
         context.className = "clip-match-excerpt";
         renderMatchedText(context, excerpt, phrase);
@@ -3175,12 +3216,14 @@
         metadataMatch.textContent = "命中的是标题、标签等收藏信息，并非正文。";
         match.append(metadataMatch);
       }
-      const action = button(targetBody ? "打开并定位" : "打开剪藏", "quiet-button clip-match-action", "open-match", { "data-id": clip.id });
-      action.dataset.matchTarget = clip.match_target || "";
-      action.dataset.matchPhrase = phrase;
-      action.dataset.matchOffset = Number.isInteger(clip.match_offset) ? clip.match_offset : "";
-      action.dataset.matchBodyAvailable = typeof clip.match_body_available === "boolean" ? clip.match_body_available : "";
-      match.append(action);
+      if (!hits.length) {
+        const action = button(targetBody ? "打开并定位" : "打开剪藏", "quiet-button clip-match-action", "open-match", { "data-id": clip.id });
+        action.dataset.matchTarget = clip.match_target || "";
+        action.dataset.matchPhrase = phrase;
+        action.dataset.matchOffset = Number.isInteger(clip.match_offset) ? clip.match_offset : "";
+        action.dataset.matchBodyAvailable = typeof clip.match_body_available === "boolean" ? clip.match_body_available : "";
+        match.append(action);
+      }
       target.append(match);
     }
 
@@ -4551,7 +4594,12 @@
     });
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
-    detailDialog.addEventListener("close", resetCodeDetailFill);
+    document.querySelector("#returnToSearchResults").addEventListener("click", () => detailDialog.close());
+    detailDialog.addEventListener("close", () => {
+      resetCodeDetailFill();
+      window.scrollTo(0, detailReturnScrollY);
+      if (detailReturnFocusTarget?.isConnected) detailReturnFocusTarget.focus({ preventScroll: true });
+    });
     document.querySelector("#findSimilarClipsButton").addEventListener("click", () => {
       if (state.activeClipId) loadSimilarClips(state.activeClipId);
     });

@@ -86,6 +86,15 @@ class QuotedSearchTests(unittest.TestCase):
         self.assertEqual(body_match["match_phrase"], "body-only phrase")
         self.assertEqual(body_match["match_offset"], body_text.index("body-only phrase"))
         self.assertIn("body-only phrase", body_match["match_excerpt"])
+        self.assertEqual(
+            body_match["match_hits"],
+            [
+                {
+                    "offset": body_text.index("body-only phrase"),
+                    "excerpt": body_match["match_excerpt"],
+                }
+            ],
+        )
 
         self.assertEqual([item["id"] for item in tag_results], [tag_clip["id"]])
         self.assertEqual(tag_results[0]["match_sources"], ["tags"])
@@ -161,6 +170,107 @@ class QuotedSearchTests(unittest.TestCase):
         self.assertEqual(match["match_phrase"], "offline archive phrase")
         self.assertEqual(match["match_offset"], snapshot_text.index("offline archive phrase"))
         self.assertIn("offline archive phrase", match["match_excerpt"])
+        self.assertEqual(
+            match["match_hits"],
+            [
+                {
+                    "offset": snapshot_text.index("offline archive phrase"),
+                    "excerpt": match["match_excerpt"],
+                }
+            ],
+        )
+
+    def test_match_hits_cover_chinese_body_occurrences_and_keep_compatibility(self) -> None:
+        prefix = "中文内容😀" * 30
+        middle = "段落和说明。" * 24
+        segment = f"{prefix} NeedLe {middle} needle {middle}结尾。"
+        body_text = segment * 3
+        first_segment_offsets = [segment.index("NeedLe"), segment.index("needle")]
+        expected_offsets = [
+            segment_index * len(segment) + offset
+            for segment_index in range(3)
+            for offset in first_segment_offsets
+        ]
+        first_offset = expected_offsets[0]
+
+        with _client() as client:
+            clip_response = client.post(
+                "/api/clips",
+                json={
+                    "title": "Repeated terms",
+                    "content": body_text,
+                    "source_type": "text",
+                },
+            )
+            self.assertEqual(clip_response.status_code, 201, clip_response.text)
+            clip = clip_response.json()
+            response = client.get("/api/clips", params={"q": '"NEEDLE"'})
+
+        self.assertEqual(response.status_code, 200, response.text)
+        match = response.json()[0]
+        self.assertEqual(match["id"], clip["id"])
+        self.assertEqual(
+            [hit["offset"] for hit in match["match_hits"]],
+            expected_offsets,
+        )
+        self.assertEqual(match["match_offset"], first_offset)
+        self.assertEqual(match["match_excerpt"], match["match_hits"][0]["excerpt"])
+        self.assertIn("NeedLe", match["match_hits"][0]["excerpt"])
+        self.assertIn("needle", match["match_hits"][1]["excerpt"])
+        self.assertNotEqual(
+            match["match_hits"][0]["excerpt"], match["match_hits"][1]["excerpt"]
+        )
+
+    def test_match_hits_use_only_the_selected_body_source(self) -> None:
+        content_text = "Content has selected phrase twice: phrase, phrase."
+        snapshot_text = "Snapshot also has selected phrase twice: phrase, phrase."
+        with _client() as client:
+            clip_response = client.post(
+                "/api/clips",
+                json={
+                    "url": "https://example.test/content-and-snapshot",
+                    "title": "Both bodies",
+                    "content": content_text,
+                    "source_type": "web",
+                },
+            )
+            self.assertEqual(clip_response.status_code, 201, clip_response.text)
+            clip = clip_response.json()
+            with patch(
+                "clipnest.offline_snapshots.store.fetch_page",
+                return_value={
+                    "url": "https://example.test/content-and-snapshot",
+                    "title": "Both bodies",
+                    "content": snapshot_text,
+                },
+            ):
+                save_response = client.post(f"/api/clips/{clip['id']}/snapshot")
+            self.assertEqual(save_response.status_code, 200, save_response.text)
+            response = client.get("/api/clips", params={"q": '"phrase"'})
+
+        self.assertEqual(response.status_code, 200, response.text)
+        match = response.json()[0]
+        self.assertEqual(match["match_target"], "content")
+        self.assertEqual(
+            [hit["offset"] for hit in match["match_hits"]],
+            [
+                content_text.index("phrase"),
+                content_text.index("phrase", content_text.index("phrase") + 1),
+                content_text.index(
+                    "phrase",
+                    content_text.index(
+                        "phrase", content_text.index("phrase") + 1
+                    )
+                    + 1,
+                ),
+            ],
+        )
+        self.assertTrue(
+            all("Content has selected" in hit["excerpt"] for hit in match["match_hits"])
+        )
+        self.assertTrue(
+            all("Snapshot also" not in hit["excerpt"] for hit in match["match_hits"])
+        )
 
     def test_editing_title_tags_and_content_updates_search_results(self) -> None:
         with _client() as client:

@@ -871,7 +871,39 @@ class CollectionStore:
 
     @staticmethod
     def _find_phrase(text: str, phrase: str) -> int:
-        return text.lower().find(phrase.lower())
+        lowered_phrase = phrase.lower()
+        lowered_offset = text.lower().find(lowered_phrase)
+        if lowered_offset < 0:
+            return -1
+
+        lowered_length = 0
+        for offset, character in enumerate(text):
+            lowered_length += len(character.lower())
+            if lowered_length > lowered_offset:
+                return offset
+        return -1
+
+    @staticmethod
+    def _find_phrase_offsets(text: str, phrase: str) -> list[int]:
+        lowered_text = text.lower()
+        lowered_phrase = phrase.lower()
+        if not lowered_phrase:
+            return []
+
+        source_offsets: list[int] = []
+        for offset, character in enumerate(text):
+            source_offsets.extend([offset] * len(character.lower()))
+
+        offsets: list[int] = []
+        search_from = 0
+        while True:
+            lowered_offset = lowered_text.find(lowered_phrase, search_from)
+            if lowered_offset < 0:
+                return offsets
+            source_offset = source_offsets[lowered_offset]
+            if not offsets or offsets[-1] != source_offset:
+                offsets.append(source_offset)
+            search_from = lowered_offset + 1
 
     @classmethod
     def _excerpt(cls, text: str, phrase: str, offset: int) -> str:
@@ -922,6 +954,14 @@ class CollectionStore:
         clip["match_phrase"] = phrase
         clip["match_target"] = source if source in {"content", "snapshot"} else None
         clip["match_offset"] = offset if source in {"content", "snapshot"} else None
+        clip["match_hits"] = (
+            [
+                {"offset": hit_offset, "excerpt": self._excerpt(text, phrase, hit_offset)}
+                for hit_offset in self._find_phrase_offsets(text, phrase)
+            ]
+            if source in {"content", "snapshot"}
+            else []
+        )
         clip["match_body_available"] = bool(
             str(clip["content"]).strip() or snapshot_text.strip()
         )
