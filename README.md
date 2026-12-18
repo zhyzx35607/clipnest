@@ -615,21 +615,15 @@ ClipNest 可以把单条剪藏、收藏集或主题阅读页打包成 EPUB 电�
 
 ## 开发检查
 
-应用需要 Python 3.11 或更高版本。若要在 Ubuntu 中从全新环境复跑 CI，请使用工作流配置的 Python 3.12、Node.js 22，并安装 Tesseract、测试字体和虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx、pytest 和 ruff。
+应用需要 Python 3.11 或更高版本。CI 使用 Python 3.12，并在 Ubuntu 中安装 Tesseract、简体中文和英文语言包、Noto CJK 字体及虚拟显示依赖。`requirements.txt` 是应用运行依赖；测试还需要 Pillow、httpx、pytest 和 ruff。
 
 ### CI 状态与历史导入诊断
 
-截至 2026-12-16，`main` 的 `c6c6268` 在 CI #93 通过。PR #50 的 `1cc9033` 在 CI #96 中通过了 `python -m pytest -q`，失败步骤为 `python scripts/smoke.py`。 [CI #93](https://github.com/zhyzx35607/clipnest/actions/runs/49747093415) · [CI #96](https://github.com/zhyzx35607/clipnest/actions/runs/49785579577/job/153379624572)
-
-本地运行 `1cc9033` 的 `scripts/smoke.py` 时，Chromium 扩展保存和回看通过，随后 `browser_extension_end_to_end_smoke` 的收藏集剪藏 ID 顺序断言失败。GitHub Actions 的原始步骤日志需要登录，远端失败的具体断言尚待核实。
-
-仓库采用 `src` 布局。CI 从仓库根目录执行 `python -m pytest -q`，由 `pytest.ini` 中的 `pythonpath = src` 提供 `clipnest` 的导入路径。历史本地对照中，清除 `PYTHONPATH` 并用 `-c /dev/null` 跳过配置会触发 `ModuleNotFoundError`，使用仓库配置的标准命令通过。
-
-CI 工作流在所有检查通过后打印 `CI_GREEN head_sha=<完整提交 SHA>`，以关联验证结果与运行时的提交。
+仓库采用 `src` 布局。CI 从仓库根目录执行 `python -m pytest -q`，由 `pytest.ini` 中的 `pythonpath = src` 提供 `clipnest` 的导入路径。排查失败时，先确认运行对应的提交 SHA，再查看该运行的完整日志；不要将其他提交上的失败归因到当前代码。登录 GitHub CLI 后，可用 `gh run view <运行编号> --log` 查看日志，并从 Ruff 输出记录文件名、行号和规则，再按 `ruff.toml` 修复代码。工作流在全部检查通过后打印 `CI_GREEN head_sha=<完整提交 SHA>`。
 
 ### 冷启动并复跑 CI
 
-以下命令适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录，Playwright 复用已有的浏览器缓存。
+以下命令对应 `.github/workflows/ci.yml`，适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录；Playwright 使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的浏览器缓存。工作流在 GitHub Actions 中执行浏览器安装步骤；本机已有可用 Chromium 时直接复用，不必重复下载。
 
 ```sh
 sudo apt-get update
@@ -637,39 +631,35 @@ sudo apt-get install --yes tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng
 export TMPDIR="${TMPDIR:-/tmp}"
 export CLIPNEST_CI_DIR="$(mktemp -d "$TMPDIR/clipnest-ci.XXXXXX")"
 export PIP_CACHE_DIR="$CLIPNEST_CI_DIR/pip-cache"
-export npm_config_cache="$CLIPNEST_CI_DIR/npm-cache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx pytest ruff
-npm ci --cache "$npm_config_cache"
-npx playwright install --with-deps chromium
+"$CLIPNEST_CI_DIR/venv/bin/python" -m playwright install --with-deps chromium
 "$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pytest -q
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bulk_url_capture.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_filters.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_filter.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_archive_filter.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_markdown_export.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_ci_recovery.py
-"$CLIPNEST_CI_DIR/venv/bin/ruff" check .
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_ci_recovery.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_bookmark_html_import.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_library_transfer.py
+"$CLIPNEST_CI_DIR/venv/bin/python" -m ruff check .
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_code_snippet_preview.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_tag_search.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_content_search.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_quick_search.py
-PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_bookmark_export.py tests/test_bookmark_export_api.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/collection_bookmark_export_e2e.py
-PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_image_text.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/image_text_e2e.py
-PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_text_compare.py
-PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_quoted_search.py tests/test_bookmark_tags.py
-bash scripts/smoke_quoted_search.sh
-bash scripts/smoke_bookmark_tags.sh
-PYTHONPATH=src "$CLIPNEST_CI_DIR/venv/bin/python" -m unittest tests/test_browser_capture.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/browser_capture_e2e.py
-"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_batch_copy.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_library_transfer.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_collections.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_markdown_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_version_history.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_similar_snippets.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_variables.py
 ```
 
-若在 macOS、其他 Linux 发行版或非 CI 的 Python/Node 版本中运行，请将系统依赖安装步骤替换为对应平台的安装方式；OCR 和浏览器烟测仍分别需要 Tesseract 语言包、字体、Chromium 与图形环境或 `xvfb-run`。
+CI 使用的系统依赖为 `tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-eng`、`fonts-noto-cjk` 和 `xvfb`。若本机 Playwright 浏览器缓存为空，才需要执行工作流中的浏览器安装命令；已有 Chromium 时请设置 `PLAYWRIGHT_BROWSERS_PATH` 并复用该缓存。
+
+单独验证相似片段查找时，可在安装应用依赖和 Playwright 浏览器后运行：
+
+```sh
+python scripts/smoke_similar_snippets.py
+```
+
+该脚本启动真实 ClipNest 服务并使用临时 SQLite 数据库，验证片段写入和读取、完全重复与近似匹配、打开匹配结果详情，以及无匹配提示；同时检查浏览器错误和 HTTP 5xx。测试数据与数据库会在运行结束后清理。
 
 ### 中文剪藏与 Markdown 下载冒烟测试
 
