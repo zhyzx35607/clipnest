@@ -1039,6 +1039,33 @@
       return response.json();
     }
 
+    async function copyPlainText(value) {
+      const text = String(value ?? "");
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch {}
+      }
+
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "0";
+      textarea.style.left = "-9999px";
+      textarea.style.opacity = "0";
+      document.body.append(textarea);
+      textarea.focus();
+      textarea.select();
+      let copied = false;
+      try {
+        copied = typeof document.execCommand === "function" && document.execCommand("copy");
+      } catch {}
+      textarea.remove();
+      if (!copied) throw new Error("无法访问剪贴板，请手动选择文字复制。");
+    }
+
     function showError(error) {
       notice.textContent = error.message || "操作失败，请稍后重试。";
       notice.hidden = false;
@@ -1861,8 +1888,7 @@
       const missing = missingTemplateFields(values);
       if (missing.length) throw new Error(`请先填写：${missing.join("、")}。`);
       const text = fillTemplate(document.querySelector("#templateBody").value, values);
-      if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
-      await navigator.clipboard.writeText(text);
+      await copyPlainText(text);
       showSuccess("生成文字已复制，可以直接粘贴使用。");
     }
 
@@ -2454,8 +2480,7 @@
       copyButton.textContent = "正在复制…";
       status.textContent = "正在复制合并后的代码…";
       try {
-        if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入。");
-        await navigator.clipboard.writeText(content);
+        await copyPlainText(content);
         status.textContent = `已复制 ${clips.length} 段代码片段。`;
         showSuccess("合并后的代码已复制到剪贴板。");
       } catch (error) {
@@ -3098,9 +3123,8 @@
     }
 
     async function copyCompareText(side) {
-      if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
       const text = document.querySelector(`#compare${side}Text`).value;
-      await navigator.clipboard.writeText(text);
+      await copyPlainText(text);
       showSuccess(`已复制${side === "Left" ? "左侧" : "右侧"}完整文字。`);
     }
 
@@ -3734,7 +3758,7 @@
       button.disabled = true;
       status.textContent = "正在复制代码…";
       try {
-        await navigator.clipboard.writeText(document.querySelector("#codePreview code").textContent);
+        await copyPlainText(document.querySelector("#codePreview code").textContent);
         if (state.activeClipId === clipId) status.textContent = "代码已复制。";
       } catch (error) {
         if (state.activeClipId === clipId) status.textContent = `复制失败：${error.message}`;
@@ -3767,8 +3791,7 @@
       status.classList.remove("is-warning");
       status.textContent = "正在复制填充结果…";
       try {
-        if (typeof navigator.clipboard?.writeText !== "function") throw new Error("clipboard unavailable");
-        await navigator.clipboard.writeText(text);
+        await copyPlainText(text);
         if (state.activeClipId === clipId) status.textContent = "填充结果已复制。";
       } catch (error) {
         if (state.activeClipId === clipId) {
@@ -4105,8 +4128,7 @@
     document.querySelector("#copyImageText").addEventListener("click", async () => {
       const text = document.querySelector("#correctedImageText").value;
       try {
-        if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入，请使用本地桌面浏览器打开 ClipNest。");
-        await navigator.clipboard.writeText(text);
+        await copyPlainText(text);
         showSuccess("修订文字已复制到剪贴板。");
       } catch (error) { showError(error); }
     });
@@ -4336,8 +4358,7 @@
           if (!clip) return;
           control.disabled = true;
           try {
-            if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入。");
-            await navigator.clipboard.writeText(String(clip.content || ""));
+            await copyPlainText(clip.content || "");
             showSuccess("代码片段已复制到剪贴板。");
           } catch (error) {
             showError(new Error(`复制失败：${error.message || "请检查剪贴板权限后重试。"}`));
