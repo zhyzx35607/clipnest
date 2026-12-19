@@ -538,6 +538,7 @@
         <div class="results-actions">
           <span class="result-count" id="resultCount" role="status" aria-live="polite" aria-atomic="true"></span>
           <span class="result-count" id="archiveFilterStatus" aria-live="polite" aria-atomic="true"></span>
+          <span class="result-count" id="sourceFilterStatus" aria-live="polite" aria-atomic="true"></span>
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
           <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载书签 HTML</button>
           <button class="quiet-button download-link" id="exportCollectionMarkdown" type="button" hidden>下载 Markdown</button>
@@ -3366,6 +3367,7 @@
       const archivedLabels = { all: "全部剪藏", unarchived: "未归档", archived: "已归档" };
       document.querySelector("#resultCount").textContent = `找到 ${state.clips.length} 条剪藏`;
       document.querySelector("#archiveFilterStatus").textContent = `当前显示：${archivedLabels[state.archivedFilter] || archivedLabels.all}${state.favoritedOnly ? " · 仅收藏代码片段" : ""}`;
+      document.querySelector("#sourceFilterStatus").textContent = `来源网站：${state.source || "全部"}`;
       if (!state.favoritedOnly) renderDuplicateGroups();
       if (!state.clips.length) {
         const empty = document.createElement("div");
