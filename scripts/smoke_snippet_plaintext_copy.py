@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Exercise exact plaintext clipboard copying and failure recovery in ClipNest."""
+"""使用真实浏览器核对代码片段原文复制与失败回退。"""
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -17,7 +18,7 @@ from smoke_code_snippet_preview import (
 )
 
 
-CODE_TITLE = "Plaintext copy smoke snippet"
+CODE_TITLE = "原文复制烟测片段"
 CODE_LANGUAGE = "text"
 CODE_CONTENT = (
     "tabs:\tone\t两个\n"
@@ -188,17 +189,21 @@ def maybe_copy_optional_text_control(page: Any, expected: str) -> None:
         )
 
 
-def capture_failure(evidence_directory: Path, page: Any, browser_errors: list[str]) -> None:
-    evidence_directory.mkdir(parents=True, exist_ok=True)
+def capture_failure(
+    evidence_directory: Path,
+    page: Any,
+    browser_errors: list[str],
+    browser_log: list[str],
+) -> None:
     try:
         page.screenshot(
-            path=str(evidence_directory / "failure.png"),
+            path=str(evidence_directory / "浏览器失败现场.png"),
             full_page=True,
         )
     except Exception as error:
-        browser_errors.append(f"screenshot failure: {error}")
+        browser_errors.append(f"截图失败：{error}")
     (evidence_directory / "browser.log").write_text(
-        "\n".join(browser_errors),
+        "\n".join([*browser_log, *browser_errors]),
         encoding="utf-8",
     )
 
@@ -208,11 +213,16 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
         from playwright.sync_api import sync_playwright
     except ImportError as error:
         raise RuntimeError(
-            "Python Playwright is required; install the repository requirements "
-            "and provide an already-cached Chromium browser."
+            "请先按 README.md 安装项目依赖，并使用已缓存的 Chromium 浏览器。"
         ) from error
 
     browser_errors: list[str] = []
+    browser_log: list[str] = []
+
+    def log(message: str) -> None:
+        print(message, flush=True)
+        browser_log.append(message)
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             headless=True,
@@ -296,12 +306,22 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
                 timeout=10_000,
             )
             assert_clipboard(page, CODE_CONTENT)
+            page.screenshot(
+                path=str(evidence_directory / "详情页复制成功.png"),
+                full_page=True,
+            )
+            log("[通过] 详情页剪贴板与完整存储正文逐字一致")
             maybe_copy_optional_text_control(page, CODE_CONTENT)
 
             set_clipboard_sentinel(page)
             install_copy_failure(page)
             try:
                 assert_failed_code_copy(page)
+                page.screenshot(
+                    path=str(evidence_directory / "详情页手动复制回退.png"),
+                    full_page=True,
+                )
+                log("[通过] 详情页剪贴板拒绝后选中完整原文，未显示复制成功")
             finally:
                 restore_copy_failure(page)
 
@@ -321,6 +341,7 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
             assert any(
                 int(result["id"]) == clip_id for result in search_results
             ), search_results
+            log("[通过] 正文搜索 API 返回已保存的代码片段")
             search_copy_button = page.locator(
                 f'#clipList button[data-action="copy-code-snippet"][data-id="{clip_id}"]'
             )
@@ -366,6 +387,11 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
                     CODE_CONTENT,
                 )
                 assert_clipboard(page, CLIPBOARD_SENTINEL)
+                page.screenshot(
+                    path=str(evidence_directory / "搜索结果手动复制回退.png"),
+                    full_page=True,
+                )
+                log("[通过] 搜索结果剪贴板拒绝后选中完整原文，未显示复制成功")
             finally:
                 restore_copy_failure(page)
 
@@ -384,16 +410,30 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
                 content=CODE_CONTENT,
                 language=CODE_LANGUAGE,
             )
-            print("[通过] 正文关键词命中后复制完整原文，API 正文仍逐字不变")
+            page.screenshot(
+                path=str(evidence_directory / "搜索结果复制成功.png"),
+                full_page=True,
+            )
+            log("[通过] 正文关键词命中后复制完整原文，API 正文仍逐字不变")
 
             if browser_errors:
                 raise AssertionError(
-                    "Browser errors detected:\n" + "\n".join(browser_errors)
+                    "浏览器错误：\n" + "\n".join(browser_errors)
                 )
+            log("[通过] 浏览器无 console.error、页面异常或 HTTP 5xx")
+            (evidence_directory / "browser.log").write_text(
+                "\n".join(browser_log) + "\n",
+                encoding="utf-8",
+            )
             return clip_id
         except BaseException:
             if page is not None:
-                capture_failure(evidence_directory, page, browser_errors)
+                capture_failure(
+                    evidence_directory,
+                    page,
+                    browser_errors,
+                    browser_log,
+                )
             raise
         finally:
             if context is not None:
@@ -403,10 +443,14 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
 
 def main() -> None:
     use_short_temp_directory()
+    evidence_directory = (
+        Path(tempfile.gettempdir()) / "clipnest-snippet-plaintext-copy-evidence"
+    )
+    if evidence_directory.exists():
+        shutil.rmtree(evidence_directory)
+    evidence_directory.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix="clipnest-plaintext-copy-") as directory:
         temporary_root = Path(directory)
-        evidence_directory = temporary_root / "plain-text-copy"
-        evidence_directory.mkdir()
         database_path = temporary_root / "clipnest.sqlite3"
         server = None
         try:
@@ -414,7 +458,8 @@ def main() -> None:
             clip_id = run_browser_smoke(base_url, evidence_directory)
             verify_sqlite_clip(database_path, clip_id)
             print("[通过] 临时 SQLite 中的正文、语言和代码类型均保持不变")
-            print(f"Plaintext copy smoke passed: clip {clip_id}.")
+            print(f"原文复制烟测通过：片段编号 {clip_id}。")
+            print(f"浏览器截图与运行日志：{evidence_directory}")
         finally:
             if server is not None:
                 server_log = stop_server(server)

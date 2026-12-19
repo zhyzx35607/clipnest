@@ -240,13 +240,15 @@ python scripts/smoke_snippet_collections.py
 
 ### 代码片段原文复制与失败恢复
 
-列表中的“复制代码”和详情页的“复制代码”都复制完整正文，不会经过 HTML 渲染或格式化，因此保留制表符、空格、中文、HTML 字符及末尾换行。若浏览器拒绝剪贴板访问，两处都会报告复制失败，并在只读文本框中选中完整原文，便于按 `Ctrl+C`（macOS 使用 `Cmd+C`）手动复制。复制操作只读片段正文，不会改动 SQLite 中保存的内容。填空后的结果也可在复制失败时手动全选。
+搜索结果和片段列表中的“复制代码”，以及详情页的“复制代码”，都会复制完整正文，不会经过 HTML 渲染或格式化，因此保留制表符、空格、中文、HTML 字符及末尾换行。若浏览器拒绝剪贴板访问，页面会报告复制失败，并在只读文本框中选中完整原文，便于按 `Ctrl+C`（macOS 使用 `Cmd+C`）手动复制。复制操作只读片段正文，不会改动 SQLite 中保存的内容。填空后的结果也可在复制失败时手动全选。
 
 可运行真实 FastAPI 服务、临时 SQLite 数据库与 Playwright Chromium 烟测正文搜索命中后的复制、精确剪贴板内容、失败回退及存储正文不变：
 
 ```sh
 python scripts/smoke_snippet_plaintext_copy.py
 ```
+
+烟测会在 `$TMPDIR/clipnest-snippet-plaintext-copy-evidence/` 保留浏览器截图、浏览器检查日志和 FastAPI 服务日志；临时 SQLite 数据库仍会在运行结束后清理。
 
 ### 收藏常用代码片段
 

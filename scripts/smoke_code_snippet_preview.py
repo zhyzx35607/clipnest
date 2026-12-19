@@ -29,8 +29,9 @@ SERVER_START_TIMEOUT_SECONDS = 30
 
 
 def use_short_temp_directory() -> None:
-    os.environ["TMPDIR"] = "/tmp"
-    tempfile.tempdir = "/tmp"
+    temporary_directory = os.environ.get("TMPDIR") or "/tmp"
+    os.environ["TMPDIR"] = temporary_directory
+    tempfile.tempdir = temporary_directory
 
 
 def reserve_port() -> int:
@@ -83,7 +84,7 @@ def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
             "--port",
             str(port),
             "--log-level",
-            "warning",
+            "info",
         ],
         cwd=ROOT,
         env=environment,
