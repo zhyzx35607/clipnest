@@ -253,6 +253,11 @@
     .code-history-compare-grid .code-preview { max-height: 34vh; }
     .code-history-diff { max-height: 34vh; margin: 0; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8faf8; font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     .code-copy-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    .code-copy-fallback-label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .code-copy-fallback-label[hidden] { display: none; }
+    .code-copy-fallback-label textarea { width: 100%; min-height: 150px; color: var(--ink); font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; }
+    .clip-copy-status { min-height: 1.4em; margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+    .clip-copy-status[hidden], .clip-copy-fallback-label[hidden] { display: none; }
     .detail-tag-input-label { display: grid; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 13px; }
     .detail-tag-input-label input { width: 100%; }
     .detail-tag-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 9px; }
@@ -801,6 +806,9 @@
         <pre class="code-preview" id="codePreview"><code></code></pre>
         <p class="code-content-empty" id="codeContentEmpty" hidden>当前代码内容为空。</p>
         <p class="code-copy-status" id="codeCopyStatus" aria-live="polite"></p>
+        <label class="code-copy-fallback-label" id="codeCopyFallbackLabel" for="codeCopyFallback" hidden>代码原文（已全选，可按 Ctrl/Cmd+C 手动复制）
+          <textarea id="codeCopyFallback" rows="8" readonly aria-readonly="true"></textarea>
+        </label>
         <section class="code-history" id="codeHistorySection" aria-labelledby="codeHistoryHeading">
           <h3 id="codeHistoryHeading">版本历史</h3>
           <p class="code-history-status" id="codeHistoryStatus" role="status" aria-live="polite">正在读取版本历史…</p>
@@ -1064,6 +1072,16 @@
       } catch {}
       textarea.remove();
       if (!copied) throw new Error("无法访问剪贴板，请手动选择文字复制。");
+    }
+
+    function selectReadonlyTextarea(textarea, text) {
+      textarea.value = String(text ?? "");
+      textarea.focus();
+      textarea.select();
+      textarea.setSelectionRange(0, textarea.value.length);
+      return document.activeElement === textarea
+        && textarea.selectionStart === 0
+        && textarea.selectionEnd === textarea.value.length;
     }
 
     function showError(error) {
@@ -1444,6 +1462,8 @@
       const codePreview = document.querySelector("#codePreview code");
       const codeCopyButton = document.querySelector("#copyCodeButton");
       const codeCopyStatus = document.querySelector("#codeCopyStatus");
+      const codeCopyFallbackLabel = document.querySelector("#codeCopyFallbackLabel");
+      const codeCopyFallback = document.querySelector("#codeCopyFallback");
       const codeFilledCopyButton = document.querySelector("#copyCodeFilledButton");
       codeDetailSection.hidden = !isCode;
       document.querySelector("#codeDetailFillSection").hidden = !activeCodeDetailSource;
@@ -1453,6 +1473,8 @@
       codeCopyButton.dataset.clipId = String(id);
       codeFilledCopyButton.dataset.clipId = String(id);
       codeCopyStatus.textContent = "";
+      codeCopyFallbackLabel.hidden = true;
+      codeCopyFallback.value = "";
       if (activeCodeDetailSource) renderCodeDetailFields(String(clip.content ?? ""));
       if (clip.source_domain) addRow("来源", clip.source_domain);
       const tagsRow = document.createElement("div");
@@ -3252,12 +3274,14 @@
     }
 
     function renderDuplicateGroups() {
+      clipList.querySelector(".duplicate-groups")?.remove();
+      clipList.querySelector(".duplicate-load-error")?.remove();
       if (state.duplicateLoadError) {
         const warning = document.createElement("p");
         warning.className = "duplicate-load-error";
         warning.setAttribute("role", "status");
         warning.textContent = "重复链接检查暂不可用；剪藏列表仍可正常使用。";
-        clipList.append(warning);
+        clipList.prepend(warning);
         return;
       }
 
@@ -3338,7 +3362,7 @@
         groupList.append(groupCard);
       }
       section.append(groupList);
-      clipList.append(section);
+      clipList.prepend(section);
     }
 
     function renderClips() {
@@ -3447,6 +3471,25 @@
 
         const tools = document.createElement("div");
         tools.className = "clip-tools";
+        let copyStatus = null;
+        let copyFallbackLabel = null;
+        if (codeClip) {
+          copyStatus = document.createElement("p");
+          copyStatus.className = "clip-copy-status";
+          copyStatus.dataset.copyStatusId = clip.id;
+          copyStatus.setAttribute("role", "status");
+          copyStatus.setAttribute("aria-live", "polite");
+          copyStatus.hidden = true;
+          copyFallbackLabel = document.createElement("label");
+          copyFallbackLabel.className = "code-copy-fallback-label";
+          copyFallbackLabel.hidden = true;
+          copyFallbackLabel.append("代码原文（已全选，可按 Ctrl/Cmd+C 手动复制）");
+          const copyFallback = document.createElement("textarea");
+          copyFallback.rows = 8;
+          copyFallback.readOnly = true;
+          copyFallback.setAttribute("aria-readonly", "true");
+          copyFallbackLabel.append(copyFallback);
+        }
         if (codeClip) {
           tools.append(button("复制代码", "quiet-button", "copy-code-snippet", { "data-id": clip.id }));
           tools.append(button("转为填空模板", "quiet-button", "create-template-from-clip", { "data-id": clip.id }));
@@ -3478,6 +3521,7 @@
           tools.append(select, button("加入收藏集", "quiet-button", "add-clip", { "data-id": clip.id }));
         }
         card.append(selectLabel, summary, tools);
+        if (copyStatus && copyFallbackLabel) card.append(copyStatus, copyFallbackLabel);
         clipList.append(card);
       }
       updateBulkExportControls();
@@ -3543,7 +3587,7 @@
               ? duplicateCount
               : state.duplicateGroups.reduce((total, group) => total + group.clips.length, 0);
           }
-          renderClips();
+          if (!state.favoritedOnly) renderDuplicateGroups();
         });
         clipList.setAttribute("aria-busy", "false");
         renderReview();
@@ -3754,14 +3798,26 @@
       const button = event.currentTarget;
       const clipId = Number(button.dataset.clipId);
       const status = document.querySelector("#codeCopyStatus");
+      const fallbackLabel = document.querySelector("#codeCopyFallbackLabel");
+      const fallback = document.querySelector("#codeCopyFallback");
       if (!clipId || state.activeClipId !== clipId) return;
       button.disabled = true;
+      fallbackLabel.hidden = true;
+      fallback.value = "";
+      document.querySelector("#successNotice").hidden = true;
       status.textContent = "正在复制代码…";
       try {
         await copyPlainText(document.querySelector("#codePreview code").textContent);
         if (state.activeClipId === clipId) status.textContent = "代码已复制。";
       } catch (error) {
-        if (state.activeClipId === clipId) status.textContent = `复制失败：${error.message}`;
+        if (state.activeClipId === clipId) {
+          const original = document.querySelector("#codePreview code");
+          fallbackLabel.hidden = false;
+          const selected = selectReadonlyTextarea(fallback, original.textContent);
+          status.textContent = selected
+            ? `复制失败：${error.message} 已在下方选中完整代码原文，请按 Ctrl/Cmd+C 手动复制。`
+            : `复制失败：${error.message} 请手动选择代码原文复制。`;
+        }
       } finally {
         button.disabled = false;
       }
@@ -4356,12 +4412,29 @@
         if (control.dataset.action === "copy-code-snippet") {
           const clip = state.clips.find(item => Number(item.id) === id);
           if (!clip) return;
+          const card = control.closest(".clip-card");
+          const status = card.querySelector(".clip-copy-status");
+          const fallbackLabel = card.querySelector(".code-copy-fallback-label");
+          const fallback = fallbackLabel.querySelector("textarea");
           control.disabled = true;
+          status.hidden = false;
+          status.textContent = "正在复制代码片段…";
+          fallbackLabel.hidden = true;
+          fallback.value = "";
+          clearError();
+          document.querySelector("#successNotice").hidden = true;
           try {
             await copyPlainText(clip.content || "");
+            status.textContent = "代码片段已复制。";
             showSuccess("代码片段已复制到剪贴板。");
           } catch (error) {
-            showError(new Error(`复制失败：${error.message || "请检查剪贴板权限后重试。"}`));
+            fallbackLabel.hidden = false;
+            const selected = selectReadonlyTextarea(fallback, clip.content || "");
+            const message = error.message || "请检查剪贴板权限后重试。";
+            status.textContent = selected
+              ? `复制失败：${message} 已在下方选中完整代码原文，请按 Ctrl/Cmd+C 手动复制。`
+              : `复制失败：${message} 请手动选择完整代码原文复制。`;
+            showError(new Error(`复制失败：${message}`));
           } finally {
             control.disabled = false;
           }

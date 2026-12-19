@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ CODE_CONTENT = (
     'quoted: \'single\' and "double"\n'
     "trailing line\n"
 )
+CLIPBOARD_SENTINEL = "clipboard must remain unchanged after a rejected copy"
 
 
 def assert_clipboard(page: Any, expected: str) -> None:
@@ -35,6 +37,29 @@ def assert_clipboard(page: Any, expected: str) -> None:
     )
     actual = page.evaluate("navigator.clipboard.readText()")
     assert actual == expected, repr(actual)
+
+
+def set_clipboard_sentinel(page: Any) -> None:
+    page.evaluate(
+        "value => navigator.clipboard.writeText(value)", CLIPBOARD_SENTINEL
+    )
+
+
+def assert_readonly_selection(page: Any, selector: str, expected: str) -> None:
+    state = page.locator(selector).evaluate(
+        """element => ({
+          focused: document.activeElement === element,
+          readOnly: element.readOnly,
+          value: element.value,
+          start: element.selectionStart,
+          end: element.selectionEnd
+        })"""
+    )
+    assert state["focused"] is True, state
+    assert state["readOnly"] is True, state
+    assert state["value"] == expected, repr(state)
+    assert state["start"] == 0, state
+    assert state["end"] == len(expected), state
 
 
 def install_copy_failure(page: Any) -> None:
@@ -131,35 +156,19 @@ def assert_failed_code_copy(page: Any) -> None:
     assert "复制失败" in status, status
     assert "代码已复制。" not in status, status
     assert page.locator("#copyCodeButton").is_enabled()
+    assert "已在下方选中完整代码原文" in status, status
+    assert page.locator("#codeCopyFallbackLabel").is_visible()
+    assert_readonly_selection(page, "#codeCopyFallback", CODE_CONTENT)
+    assert_clipboard(page, CLIPBOARD_SENTINEL)
 
 
-def assert_readonly_fallback_selection(page: Any) -> None:
-    copy_button = page.locator("#copyCodeFilledButton")
-    if copy_button.count() == 0 or not copy_button.is_visible():
-        return
-    assert copy_button.is_enabled(), "The exposed filled-result copy button is disabled."
-    copy_button.click()
-    page.wait_for_function(
-        """() => {
-          const status = document.querySelector("#codeDetailFilledCopyStatus");
-          return status && status.textContent.includes("无法自动复制");
-        }""",
-        timeout=10_000,
-    )
-    selection = page.evaluate(
-        """() => {
-          const result = document.querySelector("#codeDetailFilledResult");
-          return {
-            focused: document.activeElement === result,
-            start: result ? result.selectionStart : null,
-            end: result ? result.selectionEnd : null,
-            length: result ? result.value.length : null
-          };
-        }"""
-    )
-    assert selection["focused"], selection
-    assert selection["start"] == 0, selection
-    assert selection["end"] == selection["length"], selection
+def verify_sqlite_clip(database_path: Path, clip_id: int) -> None:
+    with sqlite3.connect(f"{database_path.as_uri()}?mode=ro", uri=True) as connection:
+        row = connection.execute(
+            "SELECT source_type, title, content, language FROM clips WHERE id = ?",
+            (clip_id,),
+        ).fetchone()
+    assert row == ("code", CODE_TITLE, CODE_CONTENT, CODE_LANGUAGE), repr(row)
 
 
 def maybe_copy_optional_text_control(page: Any, expected: str) -> None:
@@ -289,19 +298,77 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
             assert_clipboard(page, CODE_CONTENT)
             maybe_copy_optional_text_control(page, CODE_CONTENT)
 
+            set_clipboard_sentinel(page)
             install_copy_failure(page)
             try:
                 assert_failed_code_copy(page)
-                assert_readonly_fallback_selection(page)
             finally:
                 restore_copy_failure(page)
 
             page.locator("#closeDialog").click()
-            page.locator("#queryFilter").fill(CODE_TITLE)
+            with page.expect_response(
+                lambda response: response.request.method == "GET"
+                and response.url.split("?", 1)[0] == f"{base_url}/api/clips"
+                and "snippet_q=" in response.url
+            ) as search_response_info:
+                page.locator("#snippetQueryFilter").fill("你好，世界")
+            search_response = search_response_info.value
+            assert search_response.status == 200, (
+                f"Snippet search returned HTTP {search_response.status}: "
+                f"{search_response.text()}"
+            )
+            search_results = search_response.json()
+            assert any(
+                int(result["id"]) == clip_id for result in search_results
+            ), search_results
             search_copy_button = page.locator(
                 f'#clipList button[data-action="copy-code-snippet"][data-id="{clip_id}"]'
             )
+            page.wait_for_function(
+                """clipId => {
+                  const list = document.querySelector("#clipList");
+                  const button = list.querySelector(
+                    `button[data-action="copy-code-snippet"][data-id="${clipId}"]`
+                  );
+                  return list.getAttribute("aria-busy") === "false"
+                    && button && button.isConnected;
+                }""",
+                arg=clip_id,
+            )
             search_copy_button.wait_for(state="visible")
+            set_clipboard_sentinel(page)
+            install_copy_failure(page)
+            try:
+                search_copy_button.click()
+                page.wait_for_function(
+                    """clipId => {
+                      const status = document.querySelector(
+                        `.clip-copy-status[data-copy-status-id=\"${clipId}\"]`
+                      );
+                      return status && status.textContent.includes("复制失败");
+                    }""",
+                    arg=clip_id,
+                    timeout=10_000,
+                )
+                search_status = page.locator(
+                    f'.clip-copy-status[data-copy-status-id="{clip_id}"]'
+                )
+                search_status_text = search_status.inner_text()
+                assert "已在下方选中完整代码原文" in search_status_text, (
+                    f"status={search_status_text!r}; fallback="
+                    f"{search_status.locator('..').locator('.code-copy-fallback-label textarea').evaluate('element => ({ hidden: element.closest(\"label\").hidden, value: element.value, focused: document.activeElement === element, start: element.selectionStart, end: element.selectionEnd })')!r}"
+                )
+                assert page.locator("#successNotice").is_hidden()
+                assert_readonly_selection(
+                    page,
+                    f'#clipList .clip-card:has(button[data-action="copy-code-snippet"]'
+                    f'[data-id="{clip_id}"]) .code-copy-fallback-label textarea',
+                    CODE_CONTENT,
+                )
+                assert_clipboard(page, CLIPBOARD_SENTINEL)
+            finally:
+                restore_copy_failure(page)
+
             search_copy_button.click()
             page.wait_for_function(
                 '''() => document.querySelector("#successNotice").textContent
@@ -309,6 +376,15 @@ def run_browser_smoke(base_url: str, evidence_directory: Path) -> int:
                 timeout=10_000,
             )
             assert_clipboard(page, CODE_CONTENT)
+            verify_api_clip(
+                base_url,
+                clip_id,
+                source_type="code",
+                title=CODE_TITLE,
+                content=CODE_CONTENT,
+                language=CODE_LANGUAGE,
+            )
+            print("[通过] 正文关键词命中后复制完整原文，API 正文仍逐字不变")
 
             if browser_errors:
                 raise AssertionError(
@@ -336,6 +412,8 @@ def main() -> None:
         try:
             server, base_url = start_server(database_path)
             clip_id = run_browser_smoke(base_url, evidence_directory)
+            verify_sqlite_clip(database_path, clip_id)
+            print("[通过] 临时 SQLite 中的正文、语言和代码类型均保持不变")
             print(f"Plaintext copy smoke passed: clip {clip_id}.")
         finally:
             if server is not None:

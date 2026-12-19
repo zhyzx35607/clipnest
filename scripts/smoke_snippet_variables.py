@@ -15,6 +15,13 @@ from smoke_code_snippet_preview import (
     start_server,
     stop_server,
 )
+from smoke_snippet_plaintext_copy import (
+    CLIPBOARD_SENTINEL,
+    assert_clipboard,
+    install_copy_failure,
+    restore_copy_failure,
+    set_clipboard_sentinel,
+)
 
 
 CODE_TITLE = "Snippet variables smoke code"
@@ -153,25 +160,31 @@ def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: i
             assert after_fill_versions == before_versions
             log("填写变量未写回原文，历史版本也保持不变")
 
-            page.evaluate(
-                "Object.defineProperty(navigator, 'clipboard', "
-                "{configurable: true, value: undefined})"
-            )
-            page.locator("#copyCodeFilledButton").click()
-            page.wait_for_function(
-                "document.querySelector('#codeDetailFilledCopyStatus').textContent.includes('无法自动复制')"
-            )
-            selection = page.evaluate(
-                """() => {
-                    const result = document.querySelector('#codeDetailFilledResult');
-                    return document.activeElement === result
-                        && result.selectionStart === 0
-                        && result.selectionEnd === result.value.length;
-                }"""
-            )
-            assert selection is True
+            set_clipboard_sentinel(page)
+            install_copy_failure(page)
+            try:
+                page.locator("#copyCodeFilledButton").click()
+                page.wait_for_function(
+                    "document.querySelector('#codeDetailFilledCopyStatus').textContent.includes('无法自动复制')"
+                )
+                status_text = page.locator("#codeDetailFilledCopyStatus").inner_text()
+                assert "填充结果已复制。" not in status_text, status_text
+                selection = page.evaluate(
+                    """() => {
+                        const result = document.querySelector('#codeDetailFilledResult');
+                        return document.activeElement === result
+                            && result.selectionStart === 0
+                            && result.selectionEnd === result.value.length;
+                    }"""
+                )
+                assert selection is True
+                assert page.locator("#codeDetailFilledResult").input_value() == FILLED_CODE
+                assert page.locator("#codeDetailFilledCopyStatus").is_visible()
+                assert_clipboard(page, CLIPBOARD_SENTINEL)
+            finally:
+                restore_copy_failure(page)
             screenshot(page, "04-manual-copy-selection.png")
-            log("剪贴板不可用时自动选中结果并提示手动复制")
+            log("剪贴板明确拒绝且回退失败时选中完整填充结果，无假成功提示")
 
             page.locator("#detailContentEditor").fill(EDITED_CONTENT)
             with page.expect_response(
