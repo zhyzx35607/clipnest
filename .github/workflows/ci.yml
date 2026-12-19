@@ -77,6 +77,8 @@ jobs:
         run: python scripts/smoke_collection_markdown_export.py
       - name: 验证所选剪藏 Markdown 导出
         run: python scripts/smoke_clip_collection_export.py
+      - name: 验证筛选结果 Markdown 导出
+        run: python scripts/smoke_clip_markdown_export.py
       - name: 验证搜索结果中的正文命中定位
         run: python scripts/smoke_search_hit_navigation.py
       - name: 验证代码片段版本历史与重启持久化

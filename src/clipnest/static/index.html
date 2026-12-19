@@ -554,9 +554,11 @@
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
+          <button class="quiet-button" id="downloadFilteredMarkdown" type="button" disabled>导出筛选结果 Markdown</button>
           <button class="quiet-button" id="downloadSelectedCodeZip" type="button" disabled>下载已选代码 ZIP</button>
           <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
           <button class="quiet-button" id="downloadFilteredCodeHtml" type="button" disabled>下载当前结果代码离线 HTML</button>
+          <span class="bulk-export-status" id="filteredMarkdownExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
           <span class="bulk-export-status" id="filteredCodeExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
           <span class="bulk-export-status archive-action-status" id="archiveActionStatus" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -1011,6 +1013,8 @@
     let archiveActionBusy = false;
     let codeSnippetMergeCopyBusy = false;
     let selectedMarkdownDownloadBusy = false;
+    let filteredMarkdownDownloadBusy = false;
+    let filteredMarkdownDownloadStatusMessage = "";
     let selectedCodeZipDownloadBusy = false;
     let filteredCodeMarkdownDownloadBusy = false;
     let filteredCodeHtmlDownloadBusy = false;
@@ -2486,6 +2490,18 @@
       collectionBookmarkButton.hidden = selectedBookmarkCount === 0;
       collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
       document.querySelector("#downloadSelectedMarkdown").disabled = selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
+      const filteredClipCount = state.clips.length;
+      const filteredMarkdownButton = document.querySelector("#downloadFilteredMarkdown");
+      filteredMarkdownButton.disabled = !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredMarkdownDownloadBusy;
+      document.querySelector("#filteredMarkdownExportStatus").textContent = filteredMarkdownDownloadBusy
+        ? "正在生成当前筛选结果的 Markdown…"
+        : filteredMarkdownDownloadStatusMessage || (allClipsLoadFailed
+          ? "筛选结果载入失败，暂时无法导出 Markdown。"
+          : !allClipsLoaded
+            ? ""
+            : filteredClipCount === 0
+              ? "当前筛选结果为空，暂无可导出的 Markdown。"
+              : `当前筛选结果共 ${filteredClipCount} 条剪藏。`);
       const filteredCodeClipCount = filteredCodeClips().length;
       document.querySelector("#downloadFilteredCodeMarkdown").disabled = filteredCodeClipCount === 0 || filteredCodeMarkdownDownloadBusy;
       document.querySelector("#downloadFilteredCodeHtml").disabled = filteredCodeClipCount === 0 || filteredCodeHtmlDownloadBusy;
@@ -2805,6 +2821,34 @@
       } finally {
         selectedMarkdownDownloadBusy = false;
         downloadButton.textContent = "下载已选 Markdown";
+        updateBulkExportControls();
+      }
+    }
+
+    async function downloadFilteredMarkdown() {
+      const clipIds = state.clips.map(clip => clip.id);
+      if (!clipIds.length) {
+        filteredMarkdownDownloadStatusMessage = "当前筛选结果为空，暂无可导出的 Markdown。";
+        updateBulkExportControls();
+        return;
+      }
+      const downloadButton = document.querySelector("#downloadFilteredMarkdown");
+      filteredMarkdownDownloadStatusMessage = "";
+      filteredMarkdownDownloadBusy = true;
+      downloadButton.disabled = true;
+      downloadButton.textContent = "正在生成 Markdown…";
+      updateBulkExportControls();
+      clearError();
+      try {
+        const filename = await downloadBundleExportFile({ clip_ids: clipIds, template_ids: [] }, "markdown");
+        filteredMarkdownDownloadStatusMessage = `Markdown 已下载（${clipIds.length} 条剪藏）：${filename}`;
+        showSuccess(`已下载 ${filename}。`);
+      } catch (error) {
+        filteredMarkdownDownloadStatusMessage = `Markdown 导出失败：${error.message}`;
+        showError(error);
+      } finally {
+        filteredMarkdownDownloadBusy = false;
+        downloadButton.textContent = "导出筛选结果 Markdown";
         updateBulkExportControls();
       }
     }
@@ -3462,6 +3506,7 @@
     async function refresh() {
       const requestId = ++refreshRequestId;
       clearError();
+      filteredMarkdownDownloadStatusMessage = "";
       allClipsLoaded = false;
       allClipsLoadFailed = false;
       state.clips = [];
@@ -3538,6 +3583,7 @@
         if (requestId !== refreshRequestId) return;
         allClipsLoadFailed = true;
         updateSnippetLibraryExportControls();
+        updateBulkExportControls();
         clipList.replaceChildren();
         clipList.setAttribute("aria-busy", "false");
         document.querySelector("#resultCount").textContent = "剪藏载入失败";
@@ -4307,6 +4353,7 @@
     document.querySelector("#cancelBundleExport").addEventListener("click", () => bundleExportDialog.close());
     document.querySelector("#downloadBundleExport").addEventListener("click", () => downloadBundleExport());
     document.querySelector("#downloadSelectedMarkdown").addEventListener("click", () => downloadSelectedMarkdown());
+    document.querySelector("#downloadFilteredMarkdown").addEventListener("click", () => downloadFilteredMarkdown());
     document.querySelector("#downloadSelectedCodeZip").addEventListener("click", () => downloadSelectedCodeZip());
     document.querySelector("#downloadFilteredCodeMarkdown").addEventListener("click", () => downloadFilteredCodeMarkdown());
     document.querySelector("#downloadFilteredCodeHtml").addEventListener("click", () => downloadFilteredCodeHtml());
