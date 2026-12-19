@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import tempfile
@@ -65,7 +64,6 @@ def assert_search_response(
         base_url,
         f"/api/clips?{urlencode({'q': f'\"{PHRASE}\"'})}",
     )
-    print(f"API 搜索原始响应：{json.dumps(response, ensure_ascii=False)}", flush=True)
     assert isinstance(response, list), response
     matches = [clip for clip in response if clip.get("id") == clip_id]
     assert len(matches) == 1, f"Expected one search result for {clip_id}: {response!r}"

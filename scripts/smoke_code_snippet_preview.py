@@ -28,6 +28,11 @@ OPTIONAL_LANGUAGE_CONTENT = "print('language is optional')\n"
 SERVER_START_TIMEOUT_SECONDS = 30
 
 
+def use_short_temp_directory() -> None:
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 def reserve_port() -> int:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -401,6 +406,7 @@ def run_browser_smoke(
 
 
 def main() -> None:
+    use_short_temp_directory()
     with tempfile.TemporaryDirectory(prefix="clipnest-code-preview-") as directory:
         database_path = Path(directory) / "clipnest.sqlite3"
         server, base_url = start_server(database_path)
