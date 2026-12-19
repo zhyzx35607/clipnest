@@ -1,100 +1,60 @@
 #!/usr/bin/env python3
-"""通过真实 ClipNest 服务验证筛选后的 Markdown 收藏导出。"""
+"""Exercise filtered Markdown export through the real ClipNest UI."""
 
 from __future__ import annotations
 
 import json
-import os
 import re
-import signal
-import socket
 import sqlite3
-import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from smoke_code_snippet_preview import (
+    chromium_executable,
+    start_server,
+    stop_server,
+)
 
-ROOT = Path(__file__).resolve().parents[1]
+
 SEARCH_TERM = "CLIP-MD-SMOKE"
+NO_MATCH_TERM = "NO-SUCH-CLIP-MARKDOWN-SMOKE"
+EXPORT_BUTTON = "#downloadFilteredMarkdown"
+EMPTY_FILTER_STATUS = "当前筛选结果为空，暂无可导出的 Markdown。"
+CLIPS = (
+    {
+        "title": f"中文计划 [一] *终稿* {SEARCH_TERM}",
+        "url": "https://docs.example.test/clip-md-primary?ref=smoke&v=1",
+        "content": f"正文一：{SEARCH_TERM}\n第二行保留 **Markdown**。",
+    },
+    {
+        "title": "第二条 Markdown 收藏",
+        "url": "https://docs.example.test/clip-md-secondary",
+        "content": f"Second saved body contains {SEARCH_TERM}.",
+    },
+    {
+        "title": "不匹配的收藏",
+        "url": "https://other.example.test/unrelated",
+        "content": "Unrelated body.",
+    },
+)
 
 
-def free_port() -> int:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return int(listener.getsockname()[1])
+def snapshot_clips(database_path: Path) -> tuple[tuple[Any, ...], ...]:
+    with sqlite3.connect(database_path) as connection:
+        return tuple(
+            tuple(row)
+            for row in connection.execute("SELECT * FROM clips ORDER BY id")
+        )
 
 
-def stop_server(server: subprocess.Popen[str]) -> str:
-    if server.poll() is None:
-        server.send_signal(signal.SIGINT)
-        try:
-            server.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait(timeout=5)
-    details = (
-        server.stderr.read()
-        if server.stderr is not None and not server.stderr.closed
-        else ""
-    )
-    if server.stderr is not None and not server.stderr.closed:
-        server.stderr.close()
-    return details
-
-
-def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
-    port = free_port()
-    base_url = f"http://127.0.0.1:{port}"
-    environment = os.environ.copy()
-    source_path = str(ROOT / "src")
-    environment["PYTHONPATH"] = os.pathsep.join(
-        part for part in (source_path, environment.get("PYTHONPATH", "")) if part
-    )
-    environment["CLIPNEST_DB_PATH"] = str(database_path)
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    server = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "clipnest.app:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-            "--log-level",
-            "warning",
-        ],
-        cwd=ROOT,
-        env=environment,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-    )
-    deadline = time.monotonic() + 30
-    try:
-        while time.monotonic() < deadline:
-            if server.poll() is not None:
-                details = stop_server(server)
-                raise RuntimeError(f"ClipNest 服务启动失败：\n{details}")
-            try:
-                with urlopen(f"{base_url}/api/clips", timeout=2) as response:
-                    if response.status == 200:
-                        return server, base_url
-            except (HTTPError, URLError, TimeoutError, ConnectionError, OSError):
-                time.sleep(0.1)
-        details = stop_server(server)
-        raise RuntimeError(f"ClipNest 服务在 30 秒内未就绪：\n{details}")
-    except BaseException:
-        stop_server(server)
-        raise
+def markdown_text(value: str) -> str:
+    normalized = value.replace("\r", " ").replace("\n", " ")
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>])", r"\\\1", normalized)
 
 
 def request_bytes(
@@ -164,19 +124,6 @@ def list_clips(base_url: str, **params: str) -> list[dict[str, Any]]:
     return response
 
 
-def snapshot_clips(database_path: Path) -> tuple[tuple[Any, ...], ...]:
-    with sqlite3.connect(database_path) as connection:
-        return tuple(
-            tuple(row)
-            for row in connection.execute("SELECT * FROM clips ORDER BY id")
-        )
-
-
-def markdown_text(value: str) -> str:
-    normalized = value.replace("\r", " ").replace("\n", " ")
-    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>])", r"\\\1", normalized)
-
-
 def download_markdown(base_url: str, clip_ids: list[int]) -> bytes:
     body = json.dumps(
         {"clip_ids": clip_ids, "format": "markdown"}, ensure_ascii=False
@@ -214,7 +161,9 @@ def assert_empty_export_rejected(base_url: str) -> None:
         assert details.get("detail") == "请至少选择一条收藏内容", details
 
 
-def verify_export(base_url: str, database_path: Path, directory: Path) -> None:
+def verify_api_export(
+    base_url: str, database_path: Path, directory: Path
+) -> None:
     primary = create_clip(
         base_url,
         "中文计划 [一] *终稿*",
@@ -253,9 +202,7 @@ def verify_export(base_url: str, database_path: Path, directory: Path) -> None:
         secondary["id"],
         archived["id"],
     }, all_matches
-    active_matches = list_clips(
-        base_url, q=SEARCH_TERM, archived="unarchived"
-    )
+    active_matches = list_clips(base_url, q=SEARCH_TERM, archived="unarchived")
     assert {clip["id"] for clip in active_matches} == {
         primary["id"],
         secondary["id"],
@@ -281,9 +228,7 @@ def verify_export(base_url: str, database_path: Path, directory: Path) -> None:
     before_clips = list_clips(base_url, archived="all")
     before_database = snapshot_clips(database_path)
     assert_empty_export_rejected(base_url)
-    downloaded = download_markdown(
-        base_url, [clip["id"] for clip in active_matches]
-    )
+    downloaded = download_markdown(base_url, [clip["id"] for clip in active_matches])
     downloaded_path = directory / "selected-clips.md"
     downloaded_path.write_bytes(downloaded)
     markdown = downloaded_path.read_text(encoding="utf-8")
@@ -310,16 +255,237 @@ def verify_export(base_url: str, database_path: Path, directory: Path) -> None:
     assert snapshot_clips(database_path) == before_database
 
 
-def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="clipnest-clip-markdown-") as temp_dir:
-        directory = Path(temp_dir)
-        server, base_url = start_server(directory / "smoke.sqlite3")
+def save_clip_in_ui(page: Any, clip: dict[str, str]) -> dict[str, Any]:
+    page.locator("#clipUrl").fill(clip["url"])
+    page.locator("#clipTitle").fill(clip["title"])
+    page.locator("#clipContent").fill(clip["content"])
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/clips")
+        and response.request.method == "POST"
+    ) as response_info:
+        page.locator('#clipForm button[type="submit"]').click()
+
+    response = response_info.value
+    assert response.status == 201, (
+        f"Saving {clip['title']!r} returned HTTP {response.status}: "
+        f"{response.text()}"
+    )
+    saved_clip = response.json()
+    assert isinstance(saved_clip, dict) and isinstance(saved_clip.get("id"), int), (
+        saved_clip
+    )
+    assert saved_clip.get("title") == clip["title"], saved_clip
+    assert saved_clip.get("url") == clip["url"], saved_clip
+    assert saved_clip.get("content") == clip["content"], saved_clip
+    page.locator(
+        f'#clipList input[data-clip-id="{saved_clip["id"]}"]'
+    ).wait_for(state="visible")
+    return saved_clip
+
+
+def assert_markdown(markdown: str, ordered_clips: list[dict[str, Any]]) -> None:
+    assert markdown.startswith(
+        f"# 收藏内容导出\n\n共 {len(ordered_clips)} 条内容\n"
+    ), markdown
+    assert sum(line.startswith("## ") for line in markdown.splitlines()) == len(
+        ordered_clips
+    ), markdown
+    for position, clip in enumerate(ordered_clips, start=1):
+        assert f"## {position}. {markdown_text(clip['title'])}" in markdown, clip
+        assert (
+            f"- 创建时间：{markdown_text(clip['created_at'])}" in markdown
+        ), clip
+        assert (
+            f"- 来源：[{markdown_text(clip['url'])}](<{clip['url']}>)" in markdown
+        ), clip
+        assert f"### 已保存正文\n\n{clip['content']}" in markdown, clip
+
+    excluded_clip = next(clip for clip in CLIPS if clip["title"] == "不匹配的收藏")
+    for excluded in (
+        excluded_clip["title"],
+        excluded_clip["url"],
+        excluded_clip["content"],
+    ):
+        assert excluded not in markdown, excluded
+
+
+def run_browser_smoke(
+    base_url: str, database_path: Path, download_directory: Path
+) -> int:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise RuntimeError(
+            "Python Playwright is required; install repository requirements and "
+            "provide an already-cached Chromium browser."
+        ) from error
+
+    with sync_playwright() as playwright:
+        executable = chromium_executable(playwright.chromium)
+        browser = playwright.chromium.launch(
+            headless=True,
+            executable_path=str(executable),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        browser_errors: list[str] = []
+        export_requests: list[str] = []
         try:
-            verify_export(base_url, directory / "smoke.sqlite3", directory)
+            context = browser.new_context(accept_downloads=True)
+            page = context.new_page()
+            page.on(
+                "console",
+                lambda message: browser_errors.append(
+                    f"console.error: {message.text}"
+                )
+                if message.type == "error"
+                else None,
+            )
+            page.on("pageerror", lambda error: browser_errors.append(str(error)))
+            page.on(
+                "response",
+                lambda response: browser_errors.append(
+                    f"HTTP {response.status}: {response.url}"
+                )
+                if response.status >= 500
+                else None,
+            )
+            page.on(
+                "request",
+                lambda request: export_requests.append(request.url)
+                if request.url.endswith("/api/bundle-export/download")
+                and request.method == "POST"
+                else None,
+            )
+
+            page.goto(base_url, wait_until="domcontentloaded")
+            page.locator("#clipForm").wait_for(state="visible")
+            page.wait_for_function(
+                "() => !document.querySelector('#clipList .loading')"
+            )
+            saved_clips = [save_clip_in_ui(page, clip) for clip in CLIPS]
+            assert len({clip["id"] for clip in saved_clips}) == len(CLIPS), saved_clips
+            clips_by_id = {clip["id"]: clip for clip in saved_clips}
+
+            page.locator("#queryFilter").fill(SEARCH_TERM)
+            page.wait_for_function(
+                "expected => document.querySelector('#resultCount')?.textContent.trim() === expected",
+                arg="找到 2 条剪藏",
+            )
+            visible_ids = page.locator(
+                '#clipList input[data-clip-id]'
+            ).evaluate_all(
+                "elements => elements.map(element => Number(element.dataset.clipId))"
+            )
+            assert set(visible_ids) == {
+                clip["id"] for clip in saved_clips[:2]
+            }, visible_ids
+
+            export_button = page.locator(EXPORT_BUTTON)
+            assert export_button.count() == 1, (
+                f"Expected filtered Markdown button {EXPORT_BUTTON}."
+            )
+            assert export_button.is_enabled(), "Filtered Markdown export is disabled."
+            assert "当前筛选结果共 2 条剪藏" in page.locator(
+                "#filteredMarkdownExportStatus"
+            ).inner_text()
+
+            clips_before_export = snapshot_clips(database_path)
+            with page.expect_response(
+                lambda response: response.url.endswith(
+                    "/api/bundle-export/download"
+                )
+                and response.request.method == "POST",
+                timeout=15000,
+            ) as response_info:
+                with page.expect_download() as download_info:
+                    export_button.click()
+            response = response_info.value
+            assert response.status == 200, (
+                f"Markdown export returned HTTP {response.status}: {response.url}"
+            )
+            content_type = response.header_value("content-type") or ""
+            assert content_type.startswith("text/markdown"), content_type
+            disposition = response.header_value("content-disposition") or ""
+            assert "attachment" in disposition.lower(), disposition
+            response_bytes = response.body()
+            markdown = response_bytes.decode("utf-8")
+            ordered_clips = [clips_by_id[clip_id] for clip_id in visible_ids]
+            assert_markdown(markdown, ordered_clips)
+
+            download = download_info.value
+            assert download.suggested_filename == "收藏导出.md", (
+                download.suggested_filename
+            )
+            download_path = download_directory / download.suggested_filename
+            download.save_as(download_path)
+            assert download_path.is_file(), download_path
+            assert download_path.read_bytes() == response_bytes
+            assert snapshot_clips(database_path) == clips_before_export, (
+                "Markdown export mutated the clips table."
+            )
+            assert len(export_requests) == 1, export_requests
+
+            page.locator("#queryFilter").fill(NO_MATCH_TERM)
+            page.wait_for_function(
+                "expected => document.querySelector('#resultCount')?.textContent.trim() === expected",
+                arg="找到 0 条剪藏",
+            )
+            assert page.locator(EXPORT_BUTTON).is_disabled(), (
+                "Filtered Markdown export should be disabled for an empty result."
+            )
+            status = page.locator("#filteredMarkdownExportStatus").inner_text()
+            assert EMPTY_FILTER_STATUS in status, status
+            page.locator(EXPORT_BUTTON).evaluate("button => button.click()")
+            page.wait_for_timeout(100)
+            assert len(export_requests) == 1, (
+                "An empty filtered result unexpectedly requested another export: "
+                f"{export_requests}"
+            )
+            assert snapshot_clips(database_path) == clips_before_export, (
+                "Filtering or export changed the clips table."
+            )
+            assert not browser_errors, "Browser errors detected:\n" + "\n".join(
+                browser_errors
+            )
+            context.close()
+            return len(saved_clips)
         finally:
-            stop_server(server)
+            browser.close()
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="clipnest-clip-markdown-") as directory:
+        workspace = Path(directory)
+        api_workspace = workspace / "api"
+        api_workspace.mkdir()
+        api_database_path = api_workspace / "clipnest.sqlite3"
+        server, api_base_url = start_server(api_database_path)
+        try:
+            verify_api_export(api_base_url, api_database_path, api_workspace)
+        finally:
+            details = stop_server(server)
+            if details.strip():
+                print(f"ClipNest API server output:\n{details}", file=sys.stderr)
+
+        ui_workspace = workspace / "ui"
+        ui_workspace.mkdir()
+        database_path = ui_workspace / "clipnest.sqlite3"
+        download_directory = ui_workspace / "downloads"
+        download_directory.mkdir()
+        server, base_url = start_server(database_path)
+        try:
+            clip_count = run_browser_smoke(
+                base_url, database_path, download_directory
+            )
+        finally:
+            details = stop_server(server)
+            if details.strip():
+                print(f"ClipNest server output:\n{details}", file=sys.stderr)
+
     print(
-        "ClipNest Markdown 冒烟检查通过：筛选/清空、下载读回、正文与元数据及数据不变。"
+        "ClipNest API 与筛选 Markdown 导出烟测通过："
+        f"已创建 {clip_count} 条剪藏，筛选内容下载成功且数据未被修改；"
+        "既有归档筛选及空导出 API 契约通过，UI 空结果未发起导出请求。"
     )
 
 
