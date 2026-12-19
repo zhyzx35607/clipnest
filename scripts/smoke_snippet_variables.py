@@ -24,6 +24,7 @@ CODE_CONTENT = 'def greet():\n    return "你好，{{姓名}} / {{项目}} / {{�
 EDITED_CONTENT = 'def greet():\n    return "edited history content"\n'
 TEXT_CONTENT = "纯文本：{{姓名}} / {{姓名}}"
 FILLED_CODE = 'def greet():\n    return "你好，林青 / ClipNest / 林青"\n'
+UNFILLED_CODE = 'def greet():\n    return "你好， /  / "\n'
 FILLED_TEXT = "纯文本：林青 / 林青"
 SCREENSHOT_DIR = Path(".smoke-temp/snippet-variables")
 
@@ -72,6 +73,19 @@ def open_clip(page: Any, clip_id: int) -> None:
         "clipId => document.querySelector('#copyCodeButton').dataset.clipId === String(clipId)",
         arg=clip_id,
     )
+
+
+def assert_code_detail_fill_cleared(page: Any) -> None:
+    assert page.locator("#codeDetailFillSection").is_hidden()
+    assert page.locator(
+        "#codeDetailFields textarea[data-code-detail-field]"
+    ).count() == 0
+    assert page.locator("#codeDetailFieldStatus").text_content() == ""
+    assert page.locator("#codeDetailFilledResult").input_value() == ""
+    copy_button = page.locator("#copyCodeFilledButton")
+    assert copy_button.is_disabled()
+    assert copy_button.get_attribute("data-clip-id") == ""
+    assert page.locator("#codeDetailFilledCopyStatus").text_content() == ""
 
 
 def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: int) -> None:
@@ -210,11 +224,24 @@ def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: i
                 arg=CODE_CONTENT,
             )
             assert page.locator("#codePreview code").text_content() == CODE_CONTENT
+            assert page.locator('textarea[data-code-detail-field="姓名"]').input_value() == ""
+            assert page.locator('textarea[data-code-detail-field="项目"]').input_value() == ""
+            assert page.locator("#codeDetailFilledResult").input_value() == UNFILLED_CODE
+            assert page.locator("#copyCodeFilledButton").is_disabled()
+            assert "姓名" in page.locator("#codeDetailFieldStatus").text_content()
+            assert "项目" in page.locator("#codeDetailFieldStatus").text_content()
+            restored_versions = request_json(base_url, f"/api/clips/{code_id}/versions")
+            assert all(
+                "林青" not in str(item.get("content", ""))
+                and "ClipNest" not in str(item.get("content", ""))
+                for item in restored_versions
+            ), restored_versions
             screenshot(page, "06-history-restored.png")
-            log("历史版本恢复成功，详情正文同步恢复")
+            log("历史版本恢复会清除旧变量值，历史记录不含填充值")
 
             page.locator("#closeDialog").click()
             page.locator("#detailDialog").wait_for(state="hidden")
+            assert_code_detail_fill_cleared(page)
             open_clip(page, text_id)
             page.locator('textarea[data-code-detail-field="姓名"]').fill("林青")
             assert page.locator("#codeDetailFilledResult").input_value() == FILLED_TEXT
@@ -230,6 +257,7 @@ def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: i
             page.locator('textarea[data-code-detail-field="姓名"]').fill("暂存值")
             page.locator("#closeDialog").click()
             page.locator("#detailDialog").wait_for(state="hidden")
+            assert_code_detail_fill_cleared(page)
             open_clip(page, text_id)
             assert page.locator('textarea[data-code-detail-field="姓名"]').input_value() == ""
             assert (
@@ -254,7 +282,12 @@ def run_browser_smoke(base_url: str, code_id: int, duplicate_id: int, text_id: i
                 "clipId => document.querySelector('#copyCodeButton').dataset.clipId === String(clipId)",
                 arg=duplicate_id,
             )
+            page.locator('textarea[data-code-detail-field="姓名"]').wait_for(state="visible")
             assert page.locator('textarea[data-code-detail-field="姓名"]').input_value() == ""
+            assert page.locator('textarea[data-code-detail-field="项目"]').input_value() == ""
+            assert page.locator("#codeDetailFilledResult").input_value() == UNFILLED_CODE
+            assert page.locator("#copyCodeFilledButton").is_disabled()
+            assert page.locator("#codeDetailFilledCopyStatus").text_content() == ""
             screenshot(page, "08-switch-clears-values.png")
             log("切换到另一片段后变量值未被保留")
 

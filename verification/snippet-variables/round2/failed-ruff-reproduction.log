@@ -1,0 +1,15 @@
+$ cd /tmp/clipnest-ci-failure-8a63354 && ruff check .
+F841 Local variable `before_text` is assigned to but never used
+  --> scripts/smoke_snippet_variables.py:85:5
+   |
+83 |     before_code = request_json(base_url, f"/api/clips/{code_id}")
+84 |     before_versions = request_json(base_url, f"/api/clips/{code_id}/versions")
+85 |     before_text = request_json(base_url, f"/api/clips/{text_id}")
+   |     ^^^^^^^^^^^
+86 |     before_text_versions = request_json(base_url, f"/api/clips/{text_id}/versions")
+   |
+help: Remove assignment to unused variable `before_text`
+
+Found 1 error.
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
+RUFF_EXIT_STATUS=1

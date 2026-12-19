@@ -3842,6 +3842,7 @@
         if (state.activeClipId !== clipId) return;
         const content = String(clip?.content ?? "");
         document.querySelector("#detailTitle").textContent = clip.title || clip.url || "剪藏详情";
+        activeCodeDetailValues = {};
         activeCodeDetailSource = "code";
         updateDetailContentDisplay(content);
         document.querySelector("#codeContentEmpty").hidden = Boolean(content.trim());

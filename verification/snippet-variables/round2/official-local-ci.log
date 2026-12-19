@@ -1,0 +1,398 @@
+Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:5 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+tesseract-ocr is already the newest version (5.3.4-1build5).
+tesseract-ocr-chi-sim is already the newest version (1:4.1.0-2).
+tesseract-ocr-eng is already the newest version (1:4.1.0-2).
+fonts-noto-cjk is already the newest version (1:20230817+repack1-3).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'sudo apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Collecting Pillow
+  Downloading https://mirrors.aliyun.com/pypi/packages/e6/99/fdf65cc539e266ab93546c261bdf98411fe165c6e4e13f9dbf597097192b/pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (7.1 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7.1/7.1 MB 83.3 kB/s eta 0:00:00
+Collecting httpx
+  Using cached https://mirrors.aliyun.com/pypi/packages/82/c6/dddba524648da23345e446e6413530474e19e44122dba752d34ae7c4ae57/httpx-0.29.0-py3-none-any.whl (73 kB)
+Collecting pytest
+  Using cached https://mirrors.aliyun.com/pypi/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl (411 kB)
+Collecting ruff
+  Downloading https://mirrors.aliyun.com/pypi/packages/7f/91/9dba1e7cc912be9b9936688a48a49856bf3d5122a1f8120484c91eb8920a/ruff-0.17.7-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (10.7 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 10.7/10.7 MB 77.8 kB/s eta 0:00:00
+Collecting fastapi>=0.110 (from -r requirements.txt (line 1))
+  Using cached https://mirrors.aliyun.com/pypi/packages/5e/96/f77bb3a0a3fdaa6877bbe4cebf2b9792e495a267c3ded1483fe73f296b58/fastapi-0.168.3-py3-none-any.whl (165 kB)
+Collecting uvicorn>=0.27 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Using cached https://mirrors.aliyun.com/pypi/packages/0c/91/6f86d2781c752382f77f9b7f1dbbbaafd5172e9cc7b36a9804f99a0d9007/uvicorn-0.58.0-py3-none-any.whl (89 kB)
+Collecting playwright<2,>=1.65.2 (from -r requirements.txt (line 3))
+  Downloading https://mirrors.aliyun.com/pypi/packages/ac/30/4b038b65230a3a1775469c45b8329fff12edd1732b31a3af5af4a38ca6ab/playwright-1.66.0-py3-none-manylinux1_x86_64.whl (54.5 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.5/54.5 MB 59.4 kB/s eta 0:00:00
+Collecting anyio (from httpx)
+  Downloading https://mirrors.aliyun.com/pypi/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl (134 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 134.5/134.5 kB 69.3 kB/s eta 0:00:00
+Collecting certifi (from httpx)
+  Using cached https://mirrors.aliyun.com/pypi/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl (127 kB)
+Collecting httpcore==1.* (from httpx)
+  Downloading https://mirrors.aliyun.com/pypi/packages/7e/f5/f66802a942d491edb555dd61e3a9961140fd64c90bce1eafd741609d334d/httpcore-1.0.9-py3-none-any.whl (78 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 78.8/78.8 kB 113.2 kB/s eta 0:00:00
+Collecting idna (from httpx)
+  Using cached https://mirrors.aliyun.com/pypi/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl (70 kB)
+Collecting h11>=0.16 (from httpcore==1.*->httpx)
+  Downloading https://mirrors.aliyun.com/pypi/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl (37 kB)
+Collecting iniconfig>=2 (from pytest)
+  Downloading https://mirrors.aliyun.com/pypi/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+Collecting packaging>=24 (from pytest)
+  Downloading https://mirrors.aliyun.com/pypi/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl (140 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 140.0/140.0 kB 80.0 kB/s eta 0:00:00
+Collecting pluggy<2,>=1.6 (from pytest)
+  Downloading https://mirrors.aliyun.com/pypi/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl (27 kB)
+Collecting pygments>=2.15 (from pytest)
+  Downloading https://mirrors.aliyun.com/pypi/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl (1.3 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 67.7 kB/s eta 0:00:00
+Collecting starlette>=1.6.0 (from fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl (80 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 80.6/80.6 kB 86.9 kB/s eta 0:00:00
+Collecting pydantic>=2.9.0 (from fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl (494 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 494.9/494.9 kB 69.3 kB/s eta 0:00:00
+Collecting typing-extensions>=4.13.0 (from fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 45.6/45.6 kB 87.6 kB/s eta 0:00:00
+Collecting typing-inspection>=0.4.2 (from fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+Collecting annotated-doc>=0.0.2 (from fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/5e/b1/9530d6bee606979d54501adcc767d958a38929827f11a524b0d93429d2ad/annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+Collecting opentelemetry-api>=1.44.0 (from fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/df/7a/5fb1f2575720f2eede57a24fa0b30a44b12e38d3ca1ca1268a4df2b6475b/opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 66.1/66.1 kB 90.3 kB/s eta 0:00:00
+Collecting click>=7.0 (from uvicorn>=0.27->uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl (126 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 126.2/126.2 kB 87.7 kB/s eta 0:00:00
+Collecting greenlet<4.0.0,>=3.1.1 (from playwright<2,>=1.65.2->-r requirements.txt (line 3))
+  Downloading https://mirrors.aliyun.com/pypi/packages/66/6a/1594f3869c57c149abdb380492529e04d4c0229b5e4d79572c5bd0aaa673/greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 74.4 kB/s eta 0:00:00
+Collecting httptools>=0.8.0 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/85/3f/642113e9882f53158ecddf58003d25f18ded2c210ed23bf6eb663d4d51c3/httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (552 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 552.8/552.8 kB 69.5 kB/s eta 0:00:00
+Collecting python-dotenv>=0.13 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl (23 kB)
+Collecting pyyaml>=5.1 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 59.0 kB/s eta 0:00:00
+Collecting uvloop>=0.15.1 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/73/a6/9095927cadc099ad7d101027e3a0a02e919d5c6a51ded17a8df5f857c828/uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.5 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.5/4.5 MB 69.3 kB/s eta 0:00:00
+Collecting watchfiles>=0.20 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/8a/cf/e3ad894ed5909a7c44b0707e89bc25d19a3d78b3a7aec846119443b6ae56/watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (458 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 458.4/458.4 kB 67.8 kB/s eta 0:00:00
+Collecting websockets>=13.0 (from uvicorn[standard]>=0.27->-r requirements.txt (line 2))
+  Downloading https://mirrors.aliyun.com/pypi/packages/cb/18/6229d6583031ca81d092a0cd887a13a57b402fb555acc323d39b45967eb7/websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (226 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 226.3/226.3 kB 67.8 kB/s eta 0:00:00
+Collecting annotated-types>=0.6.0 (from pydantic>=2.9.0->fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Collecting pydantic-core==2.50.5 (from pydantic>=2.9.0->fastapi>=0.110->-r requirements.txt (line 1))
+  Downloading https://mirrors.aliyun.com/pypi/packages/be/5b/897bf2e3cc5f65dc01507d90323c13cab659c0432cc3c70b353e5be40f2f/pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 58.4 kB/s eta 0:00:00
+Installing collected packages: websockets, uvloop, typing-extensions, ruff, pyyaml, python-dotenv, pygments, pluggy, Pillow, packaging, iniconfig, idna, httptools, h11, greenlet, click, certifi, annotated-types, annotated-doc, uvicorn, typing-inspection, pytest, pydantic-core, playwright, opentelemetry-api, httpcore, anyio, watchfiles, starlette, pydantic, httpx, fastapi
+Successfully installed Pillow-13.0.0 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 certifi-2026.11.20 click-8.5.1 fastapi-0.168.3 greenlet-3.5.6 h11-0.16.0 httpcore-1.0.9 httptools-0.9.0 httpx-0.29.0 idna-3.22 iniconfig-2.3.1 opentelemetry-api-1.46.2 packaging-26.4 playwright-1.66.0 pluggy-1.7.0 pydantic-2.14.4 pydantic-core-2.50.5 pygments-2.21.0 pytest-9.2.0 python-dotenv-1.2.4 pyyaml-6.0.5 ruff-0.17.7 starlette-1.10.0 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.58.0 uvloop-0.24.0 watchfiles-1.3.0 websockets-17.4
+Installing dependencies...
+Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+....................................................... [ 45%]
+...................................... [ 76%]
+.............................                                     [100%]
+=============================== warnings summary ===============================
+../../../tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+122 passed, 1 warning, 58 subtests passed in 102.57s (0:01:42)
+All checks passed!
+Code snippet preview smoke passed: UI code clip 2, optional-language API clip 1, plain text clip 3.
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20280213-clipnest-variable-workflow-ci-repair/scripts/smoke_snippet_tag_search.py", line 368, in <module>
+    main()
+  File "/data/factory-workspaces/auto-20280213-clipnest-variable-workflow-ci-repair/scripts/smoke_snippet_tag_search.py", line 345, in main
+    target_clip_id = run_browser_smoke(base_url)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/factory-workspaces/auto-20280213-clipnest-variable-workflow-ci-repair/scripts/smoke_snippet_tag_search.py", line 243, in run_browser_smoke
+    browser = playwright.chromium.launch(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 4193, in launch
+    self._sync(
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 125, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 394, in finish
+    raise e from None
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 353, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/_impl/browser_type.py", line 166, in launch
+    await self._channel.launch(
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 410, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+playwright._impl._errors.TargetClosedError: BrowserType.launch: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,SuppressFullscreenFromUnfocusedView,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --optimization-guide-performance-class=8 --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --disable-dev-shm-usage --user-data-dir=/data/factory-tmp/auto-20280213-clipnest-variable-workflow-ci-repair/playwright_chromiumdev_profile-O56dGg --remote-debugging-pipe --no-startup-window
+<launched> pid=245870
+[pid=245870][err] [245870:245870:1219/120501.046221:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20280213-clipnest-variable-workflow-ci-repair/org.chromium.Chromium.qRdN99/SingletonSocket.
+[pid=245870][err] [1219/120501.109710:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+[pid=245870][err] [1219/120501.109783:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+[pid=245870][err] Received signal 6
+[pid=245870][err] #0 0x590d8b31dafa (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x5b59af9)
+[pid=245870][err] #1 0x590d92d82be4 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd5bebe3)
+[pid=245870][err] #2 0x710809a45330 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4532f)
+[pid=245870][err] #3 0x710809a4527e (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4527d)
+[pid=245870][err] #4 0x710809a288ff (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288fe)
+[pid=245870][err] #5 0x590d92d7a1b5 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd5b61b4)
+[pid=245870][err] #6 0x590d92d3e2ad (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd57a2ac)
+[pid=245870][err] #7 0x590d92d3e1fd (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd57a1fc)
+[pid=245870][err] #8 0x590d8be2f341 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x666b340)
+[pid=245870][err] #9 0x590d8c955f89 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x7191f88)
+[pid=245870][err] #10 0x590d8d59d487 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x7dd9486)
+[pid=245870][err] #11 0x590d8c6b7cdf (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef3cde)
+[pid=245870][err] #12 0x590d8c6b9431 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef5430)
+[pid=245870][err] #13 0x590d8c6be258 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6efa257)
+[pid=245870][err] #14 0x590d8c6bd1bc (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef91bb)
+[pid=245870][err] #15 0x590d8c6bd812 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef9811)
+[pid=245870][err] #16 0x710809a2a1ca (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+[pid=245870][err] #17 0x710809a2a28b (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)
+[pid=245870][err] #18 0x590d8de493ba (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x86853b9)
+[pid=245870][err]   r8: 00000dd4000c42df  r9: 0000000000000001 r10: 0000000000000008 r11: 0000000000000246
+[pid=245870][err]  r12: 0000000000000006 r13: 00000000000000e0 r14: 0000000000000016 r15: 00007ffeb0f3bc00
+[pid=245870][err]   di: 000000000003c06e  si: 000000000003c06e  bp: 00007ffeb0f3b580  bx: 000000000003c06e
+[pid=245870][err]   dx: 0000000000000006  ax: 0000000000000000  cx: 0000710809a9e8fc  sp: 00007ffeb0f3b540
+[pid=245870][err]   ip: 0000710809a9e8fc efl: 0000000000000246 cgf: 002b000000000033 erf: 0000000000000000
+[pid=245870][err]  trp: 0000000000000000 msk: 0000000000000000 cr2: 0000000000000000
+[pid=245870][err] [end of stack trace]
+Call log:
+  - <launching> /root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,SuppressFullscreenFromUnfocusedView,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --optimization-guide-performance-class=8 --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --disable-dev-shm-usage --user-data-dir=/data/factory-tmp/auto-20280213-clipnest-variable-workflow-ci-repair/playwright_chromiumdev_profile-O56dGg --remote-debugging-pipe --no-startup-window
+  - <launched> pid=245870
+  - [pid=245870][err] [245870:245870:1219/120501.046221:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20280213-clipnest-variable-workflow-ci-repair/org.chromium.Chromium.qRdN99/SingletonSocket.
+  - [pid=245870][err] [1219/120501.109710:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+  - [pid=245870][err] [1219/120501.109783:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+  - [pid=245870][err] Received signal 6
+  - [pid=245870][err] #0 0x590d8b31dafa (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x5b59af9)
+  - [pid=245870][err] #1 0x590d92d82be4 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd5bebe3)
+  - [pid=245870][err] #2 0x710809a45330 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4532f)
+  - [pid=245870][err] #3 0x710809a4527e (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4527d)
+  - [pid=245870][err] #4 0x710809a288ff (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288fe)
+  - [pid=245870][err] #5 0x590d92d7a1b5 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd5b61b4)
+  - [pid=245870][err] #6 0x590d92d3e2ad (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd57a2ac)
+  - [pid=245870][err] #7 0x590d92d3e1fd (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0xd57a1fc)
+  - [pid=245870][err] #8 0x590d8be2f341 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x666b340)
+  - [pid=245870][err] #9 0x590d8c955f89 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x7191f88)
+  - [pid=245870][err] #10 0x590d8d59d487 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x7dd9486)
+  - [pid=245870][err] #11 0x590d8c6b7cdf (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef3cde)
+  - [pid=245870][err] #12 0x590d8c6b9431 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef5430)
+  - [pid=245870][err] #13 0x590d8c6be258 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6efa257)
+  - [pid=245870][err] #14 0x590d8c6bd1bc (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef91bb)
+  - [pid=245870][err] #15 0x590d8c6bd812 (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x6ef9811)
+  - [pid=245870][err] #16 0x710809a2a1ca (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+  - [pid=245870][err] #17 0x710809a2a28b (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)
+  - [pid=245870][err] #18 0x590d8de493ba (/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome+0x86853b9)
+  - [pid=245870][err]   r8: 00000dd4000c42df  r9: 0000000000000001 r10: 0000000000000008 r11: 0000000000000246
+  - [pid=245870][err]  r12: 0000000000000006 r13: 00000000000000e0 r14: 0000000000000016 r15: 00007ffeb0f3bc00
+  - [pid=245870][err]   di: 000000000003c06e  si: 000000000003c06e  bp: 00007ffeb0f3b580  bx: 000000000003c06e
+  - [pid=245870][err]   dx: 0000000000000006  ax: 0000000000000000  cx: 0000710809a9e8fc  sp: 00007ffeb0f3b540
+  - [pid=245870][err]   ip: 0000710809a9e8fc efl: 0000000000000246 cgf: 002b000000000033 erf: 0000000000000000
+  - [pid=245870][err]  trp: 0000000000000000 msk: 0000000000000000 cr2: 0000000000000000
+  - [pid=245870][err] [end of stack trace]
+  - [pid=245870] <gracefully close start>
+  - [pid=245870] <kill>
+  - [pid=245870] <will force kill>
+  - [pid=245870] <process did exit: exitCode=null, signal=SIGABRT>
+  - [pid=245870] starting temporary directories cleanup
+  - [pid=245870] finished temporary directories cleanup
+  - [pid=245870] <gracefully close end>
+
