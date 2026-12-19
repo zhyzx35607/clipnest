@@ -31,6 +31,12 @@ UNSELECTED_LANGUAGE = "javascript"
 MERGE_SEPARATOR = "\n\n"
 
 
+def use_short_temp_directory() -> None:
+    """Keep Chromium's profile/socket paths short in deep CI workspaces."""
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 def reserve_port() -> int:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -346,6 +352,7 @@ def run_browser_smoke(
 
 
 def run_smoke() -> None:
+    use_short_temp_directory()
     temporary_root = Path(
         os.environ.get("TMPDIR") or tempfile.gettempdir()
     ).expanduser().resolve()

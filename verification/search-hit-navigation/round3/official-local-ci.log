@@ -1,0 +1,341 @@
+Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:3 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:5 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:5 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+tesseract-ocr is already the newest version (5.3.4-1build5).
+tesseract-ocr-chi-sim is already the newest version (1:4.1.0-2).
+tesseract-ocr-eng is already the newest version (1:4.1.0-2).
+fonts-noto-cjk is already the newest version (1:20230817+repack1-3).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'sudo apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Requirement already satisfied: Pillow in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (13.0.0)
+Requirement already satisfied: httpx in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (0.29.0)
+Requirement already satisfied: pytest in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (9.2.0)
+Requirement already satisfied: ruff in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (0.17.7)
+Requirement already satisfied: fastapi>=0.110 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from -r requirements.txt (line 1)) (0.168.3)
+Requirement already satisfied: uvicorn>=0.27 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (0.58.0)
+Requirement already satisfied: playwright<2,>=1.65.2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from -r requirements.txt (line 3)) (1.66.0)
+Requirement already satisfied: anyio in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (4.16.0)
+Requirement already satisfied: certifi in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (2026.11.20)
+Requirement already satisfied: httpcore==1.* in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (1.0.9)
+Requirement already satisfied: idna in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (3.22)
+Requirement already satisfied: h11>=0.16 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpcore==1.*->httpx) (0.16.0)
+Requirement already satisfied: iniconfig>=2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (2.3.1)
+Requirement already satisfied: packaging>=24 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (26.4)
+Requirement already satisfied: pluggy<2,>=1.6 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (1.7.0)
+Requirement already satisfied: pygments>=2.15 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (2.21.0)
+Requirement already satisfied: starlette>=1.6.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (1.10.0)
+Requirement already satisfied: pydantic>=2.9.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (2.14.4)
+Requirement already satisfied: typing-extensions>=4.13.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (4.16.0)
+Requirement already satisfied: typing-inspection>=0.4.2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (0.4.5)
+Requirement already satisfied: annotated-doc>=0.0.2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (0.0.7)
+Requirement already satisfied: opentelemetry-api>=1.44.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (1.46.2)
+Requirement already satisfied: click>=7.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn>=0.27->uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (8.5.1)
+Requirement already satisfied: greenlet<4.0.0,>=3.1.1 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from playwright<2,>=1.65.2->-r requirements.txt (line 3)) (3.5.6)
+Requirement already satisfied: httptools>=0.8.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (0.9.0)
+Requirement already satisfied: python-dotenv>=0.13 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (1.2.4)
+Requirement already satisfied: pyyaml>=5.1 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (6.0.5)
+Requirement already satisfied: uvloop>=0.15.1 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (0.24.0)
+Requirement already satisfied: watchfiles>=0.20 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (1.3.0)
+Requirement already satisfied: websockets>=13.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (17.4)
+Requirement already satisfied: annotated-types>=0.6.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pydantic>=2.9.0->fastapi>=0.110->-r requirements.txt (line 1)) (0.8.0)
+Requirement already satisfied: pydantic-core==2.50.5 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pydantic>=2.9.0->fastapi>=0.110->-r requirements.txt (line 1)) (2.50.5)
+Installing dependencies...
+Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 https://deb.nodesource.com/node_22.x nodistro InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+....................................................... [ 45%]
+...................................... [ 76%]
+.............................                                     [100%]
+=============================== warnings summary ===============================
+../../../tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+122 passed, 1 warning, 58 subtests passed in 376.30s (0:06:16)
+All checks passed!
+Code snippet preview smoke passed: UI code clip 2, optional-language API clip 1, plain text clip 3.
+代码片段标签搜索烟测通过：网页保存与编辑、精确 API/CLI/界面筛选、详情标签和无结果搜索。
+ClipNest server output:
+INFO:     Started server process [1995926]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:39399 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1995926]
+
+Snippet content search smoke passed: API and web results show the matching code, title, language, and no-match message.
+ClipNest server output:
+INFO:     Started server process [2000170]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:50719 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2000170]
+
+Snippet quick search smoke passed: automatic API/UI matches, code previews, match context, exact result copy, and explicit no-match state.
+Snippet batch-copy smoke passed: empty-selection feedback, ordered merge preview, one clipboard write, and unchanged snippet/favorite state verified.
+Snippet library transfer smoke passed: ZIP export, preview, confirm, metadata preservation, and duplicate import skip
+Snippet collections smoke passed: snippets were grouped and filtered, search selection fed the merge preview and clipboard, and the other collection remained isolated.
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261219-clipnest-hit-location-root-recovery/scripts/smoke_collection_markdown_export.py", line 242, in <module>
+    main()
+  File "/data/factory-workspaces/auto-20261219-clipnest-hit-location-root-recovery/scripts/smoke_collection_markdown_export.py", line 224, in main
+    server, base_url = start_server(database_path)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/factory-workspaces/auto-20261219-clipnest-hit-location-root-recovery/scripts/smoke_code_snippet_preview.py", line 100, in start_server
+    raise RuntimeError(f"ClipNest server failed to start:\n{details}")
+RuntimeError: ClipNest server failed to start:
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/uvicorn/__main__.py", line 4, in <module>
+    uvicorn.main()
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/click/core.py", line 1653, in __call__
+    return self.main(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/click/core.py", line 1560, in main
+    rv = self.invoke(ctx)
+         ^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/click/core.py", line 1414, in invoke
+    return ctx.invoke(self.callback, **ctx.params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/click/core.py", line 911, in invoke
+    return callback(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/uvicorn/main.py", line 476, in main
+    run(
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/uvicorn/main.py", line 654, in run
+    config.load_app()
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/uvicorn/config.py", line 437, in load_app
+    return import_from_string(self.app)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/uvicorn/importer.py", line 22, in import_from_string
+    raise exc from None
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/uvicorn/importer.py", line 19, in import_from_string
+    module = importlib.import_module(module_str)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/importlib/__init__.py", line 90, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
+  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked
+  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked
+  File "<frozen importlib._bootstrap_external>", line 995, in exec_module
+  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+  File "/data/factory-workspaces/auto-20261219-clipnest-hit-location-root-recovery/src/clipnest/app.py", line 16, in <module>
+    from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/__init__.py", line 7, in <module>
+    from .applications import FastAPI as FastAPI
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/applications.py", line 8, in <module>
+    from fastapi import routing
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/routing.py", line 48, in <module>
+    from fastapi import params
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/params.py", line 9, in <module>
+    from fastapi.exceptions import FastAPIDeprecationWarning
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/exceptions.py", line 5, in <module>
+    from pydantic import BaseModel, create_model
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/pydantic/__init__.py", line 451, in __getattr__
+  File "/usr/lib/python3.12/importlib/__init__.py", line 90, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/pydantic/main.py", line 37, in <module>
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/pydantic/_internal/_model_construction.py", line 35, in <module>
+  File "/tmp/clipnest-ci-venv/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py", line 71, in <module>
+ModuleNotFoundError: No module named 'pydantic.functional_validators'
+

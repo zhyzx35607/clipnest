@@ -1,0 +1,31 @@
+运行环境：原始 TMPDIR='/data/factory-tmp/auto-20261219-clipnest-hit-location-root-recovery'，Chromium TMPDIR='/tmp'，assertions_enabled=True。
+真实服务已就绪：http://127.0.0.1:48887，隔离数据库=/tmp/clipnest-search-hit-navigation-db-yesiskd1/clipnest.sqlite3
+PASS API 正文搜索：clip_id=1，关键词='多命中定位标记'，3 处 Unicode 码点偏移=[159, 295, 450]，全部摘要逐字一致。
+真实浏览器：Chromium 159.0.8154.6，可执行文件=/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome
+PASS 浏览器保存文章：POST /api/clips HTTP 201，clip_id=2，标题='搜索命中定位烟测样例'，正文 464 字逐字一致。
+PASS API 正文搜索：clip_id=2，关键词='多命中定位标记'，3 处 Unicode 码点偏移=[159, 295, 450]，全部摘要逐字一致。
+PASS 浏览器中文正文搜索：query='"多命中定位标记"'，3 处摘录的目标/偏移/短语正确，HTML 按纯文本渲染、无注入元素。
+PASS 详情命中 1/3：offset=159，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 398.015625, 'y': 297.953125, 'width': 112.015625, 'height': 24}，截图=detail-hit-1.png。
+PASS 从命中 1 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 详情命中 2/3：offset=295，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 430.015625, 'y': 379.515625, 'width': 112.015625, 'height': 24}，截图=detail-hit-2.png。
+PASS 从命中 2 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 详情命中 3/3：offset=450，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 769.59375, 'y': 461.078125, 'width': 112.015625, 'height': 24}，截图=detail-hit-3.png。
+PASS 从命中 3 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 代码正文定位：3 处摘录、首处精确单一高亮、正文未变、真实高亮在视口内、返回搜索。
+PASS 无结果搜索：空态提示正确、无残留剪藏卡片。
+PASS 浏览器错误检查：console.error=0、pageerror=0、HTTP 5xx=0。
+PASS SQLite 原始正文检查：文章 2、代码 1 的 content 均逐字不变。
+ClipNest server output:
+INFO:     Started server process [2033197]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:48887 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2033197]
+
+搜索命中导航烟测通过：API 偏移/摘要、文字与代码多处定位、返回搜索、无结果、HTML 文本安全渲染及 SQLite 正文不变。
+截图证据目录：/tmp/clipnest-search-hit-navigation-evidence-qai1n2uc
+exit_code=0
+copied_screenshots=7

@@ -1,0 +1,179 @@
+/usr/local/lib/python3.12/dist-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+....................................................... [ 45%]
+...................F.................. [ 76%]
+.............................                                     [100%]
+=================================== FAILURES ===================================
+_ SnippetBatchCopyTests.test_selected_snippets_reorder_copy_without_changing_saved_clips _
+
+self = <test_snippet_batch_copy.SnippetBatchCopyTests testMethod=test_selected_snippets_reorder_copy_without_changing_saved_clips>
+
+    def test_selected_snippets_reorder_copy_without_changing_saved_clips(self) -> None:
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as error:
+            self.skipTest(f"Python Playwright is unavailable: {error}")
+    
+        temporary_root = Path(
+            os.environ.get("TMPDIR") or tempfile.gettempdir()
+        ).expanduser().resolve()
+        with tempfile.TemporaryDirectory(
+            prefix="clipnest-snippet-batch-copy-test-", dir=temporary_root
+        ) as directory:
+            server, base_url = start_server(Path(directory) / "clipnest.sqlite3")
+            try:
+                first = create_clip(
+                    base_url,
+                    title=FIRST_TITLE,
+                    content=FIRST_CONTENT,
+                    language=FIRST_LANGUAGE,
+                )
+                second = create_clip(
+                    base_url,
+                    title=SECOND_TITLE,
+                    content=SECOND_CONTENT,
+                    language=SECOND_LANGUAGE,
+                )
+                unselected = create_clip(
+                    base_url,
+                    title=UNSELECTED_TITLE,
+                    content=UNSELECTED_CONTENT,
+                    language=UNSELECTED_LANGUAGE,
+                )
+                set_favorite(base_url, int(second["id"]), True)
+                original_clips = [
+                    request_json(base_url, f"/api/clips/{clip['id']}")
+                    for clip in (first, second, unselected)
+                ]
+                self.assertEqual(
+                    [clip["favorited"] for clip in original_clips],
+                    [False, True, False],
+                )
+                assert_original_clips_unchanged(base_url, original_clips)
+    
+                with sync_playwright() as playwright:
+                    try:
+                        executable = chromium_executable(playwright.chromium)
+                    except RuntimeError as error:
+                        self.skipTest(str(error))
+>                   browser = playwright.chromium.launch(
+                        headless=True,
+                        executable_path=str(executable),
+                        args=["--no-sandbox", "--disable-dev-shm-usage"],
+                    )
+
+tests/test_snippet_batch_copy.py:80: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/root/.local/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4113: in launch
+    self._sync(
+/root/.local/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/root/.local/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.local/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+/root/.local/lib/python3.12/site-packages/playwright/_impl/browser_type.py:176: in launch
+    await self._channel.launch(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+awaitable = <Future finished exception=TargetClosedError('Target page, context or browser has been closed\nBrowser logs:\n\n<launc...tories cleanup\n  - [pid=1551218] finished temporary directories cleanup\n  - [pid=1551218] <gracefully close end>\n')>
+mapper = <function BrowserTypeChannel.launch.<locals>.<lambda> at 0x748811b6cfe0>
+
+    async def _mapped(awaitable: Awaitable[Any], mapper: Callable[[Any], Any]) -> Any:
+        # Python: the result of a channel call, mapped by the generated channel method.
+>       return mapper(await awaitable)
+                      ^^^^^^^^^^^^^^^
+E       playwright._impl._errors.TargetClosedError: BrowserType.launch: Target page, context or browser has been closed
+E       Browser logs:
+E       
+E       <launching> /root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --disable-dev-shm-usage --user-data-dir=/data/factory-tmp/auto-20261219-clipnest-hit-location-root-recovery/playwright_chromiumdev_profile-NgnkpQ --remote-debugging-pipe --no-startup-window
+E       <launched> pid=1551218
+E       [pid=1551218][err] [1551218:1551218:1218/235339.831303:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20261219-clipnest-hit-location-root-recovery/org.chromium.Chromium.zwCez1/SingletonSocket.
+E       [pid=1551218][err] [1218/235339.848884:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+E       [pid=1551218][err] [1218/235339.849016:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+E       [pid=1551218][err] Received signal 6
+E       [pid=1551218][err] #0 0x5a131e774b83 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x670ab82)
+E       [pid=1551218][err] #1 0x5a132479def4 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc733ef3)
+E       [pid=1551218][err] #2 0x70b0e8c45330 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4532f)
+E       [pid=1551218][err] #3 0x70b0e8c4527e (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4527d)
+E       [pid=1551218][err] #4 0x70b0e8c288ff (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288fe)
+E       [pid=1551218][err] #5 0x5a13247947e5 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc72a7e4)
+E       [pid=1551218][err] #6 0x5a13247545cd (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea5cc)
+E       [pid=1551218][err] #7 0x5a132475451d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea51c)
+E       [pid=1551218][err] #8 0x5a131d6a2a14 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x5638a13)
+E       [pid=1551218][err] #9 0x5a131efa7529 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6f3d528)
+E       [pid=1551218][err] #10 0x5a131e5319e6 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c79e5)
+E       [pid=1551218][err] #11 0x5a131e531fbf (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7fbe)
+E       [pid=1551218][err] #12 0x5a131e531f74 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7f73)
+E       [pid=1551218][err] #13 0x5a131f23272d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c872c)
+E       [pid=1551218][err] #14 0x5a131f2317c3 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c77c2)
+E       [pid=1551218][err] #15 0x5a131e8be478 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6854477)
+E       [pid=1551218][err] #16 0x5a131e21481b (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aa81a)
+E       [pid=1551218][err] #17 0x5a131e214f44 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aaf43)
+E       [pid=1551218][err] #18 0x70b0e8c2a1ca (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+E       [pid=1551218][err] #19 0x70b0e8c2a28b (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)
+E       [pid=1551218][err] #20 0x5a131f98954a (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x791f549)
+E       [pid=1551218][err]   r8: 000004b40014c1e0  r9: 0000000000000001 r10: 0000000000000008 r11: 0000000000000246
+E       [pid=1551218][err]  r12: 0000000000000006 r13: 00005a1000000000 r14: 0000000000000016 r15: 00007ffc4cdb1090
+E       [pid=1551218][err]   di: 000000000017ab72  si: 000000000017ab72  bp: 00007ffc4cdb0a10  bx: 000000000017ab72
+E       [pid=1551218][err]   dx: 0000000000000006  ax: 0000000000000000  cx: 000070b0e8c9e8fc  sp: 00007ffc4cdb09d0
+E       [pid=1551218][err]   ip: 000070b0e8c9e8fc efl: 0000000000000246 cgf: 002b000000000033 erf: 0000000000000000
+E       [pid=1551218][err]  trp: 0000000000000000 msk: 0000000000000000 cr2: 0000000000000000
+E       [pid=1551218][err] [end of stack trace]
+E       Call log:
+E         - <launching> /root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --disable-dev-shm-usage --user-data-dir=/data/factory-tmp/auto-20261219-clipnest-hit-location-root-recovery/playwright_chromiumdev_profile-NgnkpQ --remote-debugging-pipe --no-startup-window
+E         - <launched> pid=1551218
+E         - [pid=1551218][err] [1551218:1551218:1218/235339.831303:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20261219-clipnest-hit-location-root-recovery/org.chromium.Chromium.zwCez1/SingletonSocket.
+E         - [pid=1551218][err] [1218/235339.848884:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+E         - [pid=1551218][err] [1218/235339.849016:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+E         - [pid=1551218][err] Received signal 6
+E         - [pid=1551218][err] #0 0x5a131e774b83 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x670ab82)
+E         - [pid=1551218][err] #1 0x5a132479def4 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc733ef3)
+E         - [pid=1551218][err] #2 0x70b0e8c45330 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4532f)
+E         - [pid=1551218][err] #3 0x70b0e8c4527e (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4527d)
+E         - [pid=1551218][err] #4 0x70b0e8c288ff (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288fe)
+E         - [pid=1551218][err] #5 0x5a13247947e5 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc72a7e4)
+E         - [pid=1551218][err] #6 0x5a13247545cd (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea5cc)
+E         - [pid=1551218][err] #7 0x5a132475451d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea51c)
+E         - [pid=1551218][err] #8 0x5a131d6a2a14 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x5638a13)
+E         - [pid=1551218][err] #9 0x5a131efa7529 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6f3d528)
+E         - [pid=1551218][err] #10 0x5a131e5319e6 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c79e5)
+E         - [pid=1551218][err] #11 0x5a131e531fbf (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7fbe)
+E         - [pid=1551218][err] #12 0x5a131e531f74 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7f73)
+E         - [pid=1551218][err] #13 0x5a131f23272d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c872c)
+E         - [pid=1551218][err] #14 0x5a131f2317c3 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c77c2)
+E         - [pid=1551218][err] #15 0x5a131e8be478 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6854477)
+E         - [pid=1551218][err] #16 0x5a131e21481b (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aa81a)
+E         - [pid=1551218][err] #17 0x5a131e214f44 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aaf43)
+E         - [pid=1551218][err] #18 0x70b0e8c2a1ca (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+E         - [pid=1551218][err] #19 0x70b0e8c2a28b (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)
+E         - [pid=1551218][err] #20 0x5a131f98954a (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x791f549)
+E         - [pid=1551218][err]   r8: 000004b40014c1e0  r9: 0000000000000001 r10: 0000000000000008 r11: 0000000000000246
+E         - [pid=1551218][err]  r12: 0000000000000006 r13: 00005a1000000000 r14: 0000000000000016 r15: 00007ffc4cdb1090
+E         - [pid=1551218][err]   di: 000000000017ab72  si: 000000000017ab72  bp: 00007ffc4cdb0a10  bx: 000000000017ab72
+E         - [pid=1551218][err]   dx: 0000000000000006  ax: 0000000000000000  cx: 000070b0e8c9e8fc  sp: 00007ffc4cdb09d0
+E         - [pid=1551218][err]   ip: 000070b0e8c9e8fc efl: 0000000000000246 cgf: 002b000000000033 erf: 0000000000000000
+E         - [pid=1551218][err]  trp: 0000000000000000 msk: 0000000000000000 cr2: 0000000000000000
+E         - [pid=1551218][err] [end of stack trace]
+E         - [pid=1551218] <gracefully close start>
+E         - [pid=1551218] <kill>
+E         - [pid=1551218] <will force kill>
+E         - [pid=1551218] <process did exit: exitCode=null, signal=SIGABRT>
+E         - [pid=1551218] starting temporary directories cleanup
+E         - [pid=1551218] finished temporary directories cleanup
+E         - [pid=1551218] <gracefully close end>
+
+/root/.local/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:398: TargetClosedError
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.12/dist-packages/starlette/testclient.py:37
+  /usr/local/lib/python3.12/dist-packages/starlette/testclient.py:37: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_snippet_batch_copy.py::SnippetBatchCopyTests::test_selected_snippets_reorder_copy_without_changing_saved_clips
+1 failed, 121 passed, 1 warning, 58 subtests passed in 147.62s (0:02:27)

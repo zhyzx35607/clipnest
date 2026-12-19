@@ -25,6 +25,7 @@ from scripts.smoke_snippet_batch_copy import (
     set_favorite,
     start_server,
     stop_server,
+    use_short_temp_directory,
 )
 
 
@@ -35,6 +36,7 @@ class SnippetBatchCopyTests(unittest.TestCase):
         except ImportError as error:
             self.skipTest(f"Python Playwright is unavailable: {error}")
 
+        use_short_temp_directory()
         temporary_root = Path(
             os.environ.get("TMPDIR") or tempfile.gettempdir()
         ).expanduser().resolve()
