@@ -261,6 +261,18 @@ curl -sS 'http://127.0.0.1:8000/api/clips?favorited_only=true'
 python scripts/smoke_snippet_version_history.py
 ```
 
+### 填写代码片段变量并复制结果
+
+在代码片段正文中使用 `{{姓名}}` 这样的占位符，打开详情后即可在变量填写区输入对应内容。正文中同名占位符会同步替换；尚有变量未填写时，“复制填充结果”按钮会保持禁用。填写后的结果可直接复制；若浏览器不允许网页访问剪贴板，页面会选中结果并提示手动复制。变量值只用于当前详情页，不会写回代码正文或版本历史；离开详情页或切换到另一条剪藏后，变量值会清空。纯文本剪藏也支持相同的填写流程。
+
+可运行真实服务和浏览器烟测，验证原文复制、变量填写与结果复制、缺项禁用、剪贴板不可用时的手动复制、版本历史查看与恢复，以及离开详情或切换剪藏后的清理：
+
+```sh
+python scripts/smoke_snippet_variables.py
+```
+
+烟测使用隔离的临时数据库，不改动默认数据；运行时会将界面截图写入 `.smoke-temp/snippet-variables/`。需先安装项目依赖并准备 Playwright Chromium；本机已有浏览器缓存时可设置 `PLAYWRIGHT_BROWSERS_PATH` 指向缓存目录，无需重复下载浏览器。
+
 ### 搜索代码片段正文
 
 在首页“筛选剪藏”区域的“仅搜索代码片段正文”框中输入变量名、函数名、错误信息或其他代码文字即可快速查找，输入时结果会自动更新；也可按语言和标签筛选。搜索只匹配代码正文，不会因为标题、标签或网页正文中出现关键词而命中。匹配结果会显示标题、语言、标签、代码预览和命中上下文，并标出“剪藏内容”这一匹配来源。代码预览用于快速检查；点击对应结果上的“复制代码”即可复制该片段的完整代码，无需先打开详情。打开详情也可查看完整代码。
@@ -668,6 +680,8 @@ python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_library_transfer.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_collections.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_markdown_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_collection_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_hit_navigation.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_version_history.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_similar_snippets.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_variables.py
