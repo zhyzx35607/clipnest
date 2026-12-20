@@ -98,6 +98,18 @@ jobs:
         run: python scripts/smoke_clip_content_search.py
       - name: 验证搜索结果中的正文命中定位
         run: python scripts/smoke_search_hit_navigation.py
+      - name: 验证已保存专题持久化与实时结果
+        run: python scripts/smoke_saved_search_views.py
+        env:
+          TMPDIR: ${{ runner.temp }}
+          CLIPNEST_SAVED_SEARCH_OUTPUT_DIR: ${{ runner.temp }}/saved-search-views
+      - name: 上传已保存专题烟测证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saved-search-views-evidence
+          path: ${{ runner.temp }}/saved-search-views
+          if-no-files-found: warn
       - name: 验证代码片段版本历史与重启持久化
         run: python scripts/smoke_snippet_version_history.py
       - name: 验证相似与重复片段查找

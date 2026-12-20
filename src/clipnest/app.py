@@ -16,7 +16,7 @@ from urllib.parse import quote, unquote
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictStr
 
 from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.bookmark_export import export_bookmark_folders, export_bookmarks_html
@@ -78,6 +78,11 @@ class ClipUpdate(BaseModel):
 
 class CollectionInput(BaseModel):
     name: str
+
+
+class SavedSearchInput(BaseModel):
+    name: StrictStr
+    filters: dict[str, object] = Field(default_factory=dict)
 
 
 class CollectionOrderInput(BaseModel):
@@ -374,6 +379,52 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             archived=archived,
             favorited_only=favorited_only,
         )
+
+    def normalize_saved_search_filters(filters: dict[str, object]) -> dict[str, object]:
+        allowed_filters = {
+            "collection",
+            "q",
+            "snippet_q",
+            "tags",
+            "source",
+            "language",
+            "archived",
+            "favorited_only",
+        }
+        unknown_filters = filters.keys() - allowed_filters
+        if unknown_filters:
+            raise ValueError(
+                "不支持的筛选条件: " + ", ".join(sorted(unknown_filters))
+            )
+
+        normalized: dict[str, object] = {}
+        for key, value in filters.items():
+            if key == "collection":
+                if value is None:
+                    continue
+                if type(value) is not int or value < 1:
+                    raise ValueError("collection 必须是正整数")
+            elif key in {"q", "snippet_q", "source", "language"}:
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} 必须是字符串")
+            elif key == "tags":
+                if not isinstance(value, list) or any(
+                    not isinstance(tag, str) for tag in value
+                ):
+                    raise ValueError("tags 必须是字符串数组")
+            elif key == "archived":
+                if not isinstance(value, str) or value not in {
+                    "all",
+                    "unarchived",
+                    "archived",
+                    "true",
+                    "false",
+                }:
+                    raise ValueError("archived 必须是 all、unarchived 或 archived")
+            elif key == "favorited_only" and not isinstance(value, bool):
+                raise ValueError("favorited_only 必须是布尔值")
+            normalized[key] = value
+        return normalized
 
     def group_bookmarks_by_collection(
         clips: list[dict], store: CollectionStore
@@ -759,6 +810,34 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             archived=archived,
             favorited_only=favorited_only,
         )
+
+    @app.post("/api/saved-searches", status_code=201)
+    def create_saved_search(
+        payload: SavedSearchInput, store: CollectionStore = Depends(get_store)
+    ) -> dict:
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(status_code=422, detail="名称不能为空")
+        try:
+            filters = normalize_saved_search_filters(payload.filters)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return store.create_saved_search(name, filters)
+
+    @app.get("/api/saved-searches")
+    def list_saved_searches(
+        store: CollectionStore = Depends(get_store),
+    ) -> list[dict]:
+        return store.list_saved_searches()
+
+    @app.get("/api/saved-searches/{saved_search_id}")
+    def get_saved_search(
+        saved_search_id: int, store: CollectionStore = Depends(get_store)
+    ) -> dict:
+        saved_search = store.get_saved_search(saved_search_id)
+        if saved_search is None:
+            raise HTTPException(status_code=404, detail="找不到已保存的搜索")
+        return saved_search
 
     @app.get("/api/clips/bookmarks.html")
     def export_filtered_bookmarks(
