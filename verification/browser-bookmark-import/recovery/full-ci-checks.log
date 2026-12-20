@@ -1,0 +1,125 @@
+Full local CI command sequence
+UTC: 2026-12-20T11:16:54Z
+TMPDIR=/tmp (short local Chromium profile path)
+PASS: python -m compileall -q src scripts
+/usr/local/lib/python3.12/dist-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+....................................................... [ 44%]
+....................................................................                                    [100%]
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.12/dist-packages/starlette/testclient.py:37
+  /usr/local/lib/python3.12/dist-packages/starlette/testclient.py:37: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+123 passed, 1 warning, 58 subtests passed in 123.40s (0:02:03)
+PASS: python -m pytest -q
+All checks passed!
+PASS: ruff check .
+Code snippet preview smoke passed: UI code clip 2, optional-language API clip 1, plain text clip 3.
+代码片段标签搜索烟测通过：网页保存与编辑、精确 API/CLI/界面筛选、详情标签和无结果搜索。
+ClipNest server output:
+INFO:     Started server process [1394975]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:44197 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1394975]
+
+Snippet content search smoke passed: API and web results show the matching code, title, language, and no-match message.
+ClipNest server output:
+INFO:     Started server process [1395978]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:58357 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1395978]
+
+Snippet quick search smoke passed: automatic API/UI matches, code previews, match context, exact result copy, and explicit no-match state.
+Snippet batch-copy smoke passed: empty-selection feedback, ordered merge preview, one clipboard write, and unchanged snippet/favorite state verified.
+Snippet library transfer smoke passed: ZIP export, preview, confirm, metadata preservation, and duplicate import skip
+Snippet collections smoke passed: snippets were grouped and filtered, search selection fed the merge preview and clipboard, and the other collection remained isolated.
+Collection Markdown export smoke passed: collection 1 downloaded without mutation and empty collection 2 showed its no-content notice.
+Selected-clip Markdown export smoke passed: 3 clips created, selected content downloaded without mutation, and empty selection made no export request.
+ClipNest API 与筛选 Markdown 导出烟测通过：已创建 3 条剪藏，筛选内容下载成功且数据未被修改；既有归档筛选及空导出 API 契约通过，UI 空结果未发起导出请求。
+PASS: browser bookmark preview did not modify SQLite
+PASS: UI confirmation imported one nested-folder bookmark and skipped three entries
+PASS: API and SQLite contain the expected clips and tags, with no collections
+Evidence: /data/factory-workspaces/auto-20261220-clipnest-bookmark-preview-ci-recovery/verification/browser-bookmark-import/recovery/real-browser
+PASS: 预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏
+PASS: 确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情
+PASS: 重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变
+PASS: 重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变
+PASS: 浏览器与服务端均未发起书签网址、远程抓取或模型请求
+真实 Chromium 书签迁移烟测通过：预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏；确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情；重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变；重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变；浏览器与服务端均未发起书签网址、远程抓取或模型请求；书签文件=/tmp/clipnest-browser-bookmark-import-jzl1dwz2/浏览器导出格式测试书签.html；SQLite=/tmp/clipnest-browser-bookmark-import-jzl1dwz2/clipnest.sqlite3；运行记录=/tmp/clipnest-browser-bookmark-import-jzl1dwz2/browser-run-record.txt
+来源网站筛选烟测通过：活动条件提示、精确域名匹配、清除筛选及数据库只读均已验证。
+ClipNest server output:
+INFO:     Started server process [1411715]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:39377 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1411715]
+
+Clip content search smoke passed: title/body matching, source filtering, Chinese no-result UI, match excerpts and offsets, and read-only database snapshot.
+运行环境：原始 TMPDIR='/tmp'，Chromium TMPDIR='/tmp'，assertions_enabled=True。
+真实服务已就绪：http://127.0.0.1:39897，隔离数据库=/tmp/clipnest-search-hit-navigation-db-z8tr2p1e/clipnest.sqlite3
+PASS API 正文搜索：clip_id=1，关键词='多命中定位标记'，3 处 Unicode 码点偏移=[159, 295, 450]，全部摘要逐字一致。
+真实浏览器：Chromium 159.0.8154.6，可执行文件=/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome
+PASS 浏览器保存文章：POST /api/clips HTTP 201，clip_id=2，标题='搜索命中定位烟测样例'，正文 464 字逐字一致。
+PASS API 正文搜索：clip_id=2，关键词='多命中定位标记'，3 处 Unicode 码点偏移=[159, 295, 450]，全部摘要逐字一致。
+PASS 浏览器中文正文搜索：query='"多命中定位标记"'，3 处摘录的目标/偏移/短语正确，HTML 按纯文本渲染、无注入元素。
+PASS 详情命中 1/3：offset=159，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 398.015625, 'y': 297.953125, 'width': 112.015625, 'height': 24}，截图=detail-hit-1.png。
+PASS 从命中 1 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 详情命中 2/3：offset=295，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 430.015625, 'y': 379.515625, 'width': 112.015625, 'height': 24}，截图=detail-hit-2.png。
+PASS 从命中 2 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 详情命中 3/3：offset=450，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 769.59375, 'y': 461.078125, 'width': 112.015625, 'height': 24}，截图=detail-hit-3.png。
+PASS 从命中 3 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 代码正文定位：3 处摘录、首处精确单一高亮、正文未变、真实高亮在视口内、返回搜索。
+PASS 无结果搜索：空态提示正确、无残留剪藏卡片。
+PASS 浏览器错误检查：console.error=0、pageerror=0、HTTP 5xx=0。
+PASS SQLite 原始正文检查：文章 2、代码 1 的 content 均逐字不变。
+ClipNest server output:
+INFO:     Started server process [1412733]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:39897 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1412733]
+
+搜索命中导航烟测通过：API 偏移/摘要、文字与代码多处定位、返回搜索、无结果、HTML 文本安全渲染及 SQLite 正文不变。
+截图证据目录：/tmp/clipnest-search-hit-navigation-evidence-5q6rvilu
+Snippet version history smoke passed: UI edits were diffed and restored, and restored content, favorites, collection membership, version history, and Markdown export survived a server restart.
+相似片段烟测通过：真实服务、API 精确/近似匹配、排除当前剪藏、网页结果和无匹配状态。
+[通过] 真实 ClipNest 服务已创建代码、重复代码和纯文本片段
+[截图] .smoke-temp/snippet-variables/01-code-detail.png
+[通过] 原有详情页显示代码正文和变量填写区
+[通过] 正文复制成功，剪贴板内容与原文一致
+[截图] .smoke-temp/snippet-variables/02-missing-field.png
+[通过] 待填项提示姓名已填、项目未填，复制按钮保持禁用
+[截图] .smoke-temp/snippet-variables/03-filled-result.png
+[通过] 同名变量同步替换，填充结果复制成功
+[通过] 填写变量未写回原文，历史版本也保持不变
+[截图] .smoke-temp/snippet-variables/04-manual-copy-selection.png
+[通过] 剪贴板不可用时自动选中结果并提示手动复制
+[截图] .smoke-temp/snippet-variables/05-history-view.png
+[通过] 版本历史可查看原始代码内容
+[截图] .smoke-temp/snippet-variables/06-history-restored.png
+[通过] 历史版本恢复成功，详情正文同步恢复
+[截图] .smoke-temp/snippet-variables/07-plain-text.png
+[通过] 纯文本片段也支持变量替换，服务端正文和历史不变
+[通过] 离开详情页后变量值已清空
+[截图] .smoke-temp/snippet-variables/08-switch-clears-values.png
+[通过] 切换到另一片段后变量值未被保留
+变量填充 Playwright 烟测通过；截图已保存到 .smoke-temp/snippet-variables
+CI_GREEN head_sha=2ee6a68f8ff1a91bd2ca28a4415c58a7b669de8d

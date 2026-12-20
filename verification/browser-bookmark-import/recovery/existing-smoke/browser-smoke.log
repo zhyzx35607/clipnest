@@ -1,0 +1,6 @@
+PASS: 预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏
+PASS: 确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情
+PASS: 重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变
+PASS: 重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变
+PASS: 浏览器与服务端均未发起书签网址、远程抓取或模型请求
+真实 Chromium 书签迁移烟测通过：预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏；确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情；重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变；重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变；浏览器与服务端均未发起书签网址、远程抓取或模型请求；书签文件=/tmp/clipnest-browser-bookmark-import-6d5hvnyd/浏览器导出格式测试书签.html；SQLite=/tmp/clipnest-browser-bookmark-import-6d5hvnyd/clipnest.sqlite3；运行记录=/tmp/clipnest-browser-bookmark-import-6d5hvnyd/browser-run-record.txt

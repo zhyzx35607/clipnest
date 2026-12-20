@@ -1,0 +1,106 @@
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261220-clipnest-bookmark-preview-ci-recovery/scripts/smoke_browser_bookmark_import.py", line 691, in <module>
+    main()
+  File "/data/factory-workspaces/auto-20261220-clipnest-bookmark-preview-ci-recovery/scripts/smoke_browser_bookmark_import.py", line 609, in main
+    cancel_requests, browser_version = run_browser_check(
+                                       ^^^^^^^^^^^^^^^^^^
+  File "/data/factory-workspaces/auto-20261220-clipnest-bookmark-preview-ci-recovery/scripts/smoke_browser_bookmark_import.py", line 312, in run_browser_check
+    browser = chromium.launch(
+              ^^^^^^^^^^^^^^^^
+  File "/root/.local/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 4113, in launch
+    self._sync(
+  File "/root/.local/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/root/.local/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 387, in finish
+    raise e from None
+  File "/root/.local/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 352, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/lib/python3.12/site-packages/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+  File "/root/.local/lib/python3.12/site-packages/playwright/_impl/browser_type.py", line 176, in launch
+    await self._channel.launch(
+  File "/root/.local/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 398, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+playwright._impl._errors.TargetClosedError: BrowserType.launch: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --disable-dev-shm-usage --user-data-dir=/data/factory-tmp/auto-20261220-clipnest-bookmark-preview-ci-recovery/playwright_chromiumdev_profile-bylYbM --remote-debugging-pipe --no-startup-window
+<launched> pid=1305727
+[pid=1305727][err] [1305727:1305727:1220/105914.109767:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20261220-clipnest-bookmark-preview-ci-recovery/org.chromium.Chromium.OZNm4x/SingletonSocket.
+[pid=1305727][err] [1220/105914.119682:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+[pid=1305727][err] [1220/105914.119807:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+[pid=1305727][err] Received signal 6
+[pid=1305727][err] #0 0x595cc9ff4b83 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x670ab82)
+[pid=1305727][err] #1 0x595cd001def4 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc733ef3)
+[pid=1305727][err] #2 0x708a6a845330 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4532f)
+[pid=1305727][err] #3 0x708a6a84527e (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4527d)
+[pid=1305727][err] #4 0x708a6a8288ff (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288fe)
+[pid=1305727][err] #5 0x595cd00147e5 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc72a7e4)
+[pid=1305727][err] #6 0x595ccffd45cd (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea5cc)
+[pid=1305727][err] #7 0x595ccffd451d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea51c)
+[pid=1305727][err] #8 0x595cc8f22a14 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x5638a13)
+[pid=1305727][err] #9 0x595cca827529 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6f3d528)
+[pid=1305727][err] #10 0x595cc9db19e6 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c79e5)
+[pid=1305727][err] #11 0x595cc9db1fbf (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7fbe)
+[pid=1305727][err] #12 0x595cc9db1f74 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7f73)
+[pid=1305727][err] #13 0x595ccaab272d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c872c)
+[pid=1305727][err] #14 0x595ccaab17c3 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c77c2)
+[pid=1305727][err] #15 0x595cca13e478 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6854477)
+[pid=1305727][err] #16 0x595cc9a9481b (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aa81a)
+[pid=1305727][err] #17 0x595cc9a94f44 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aaf43)
+[pid=1305727][err] #18 0x708a6a82a1ca (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+[pid=1305727][err] #19 0x708a6a82a28b (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)
+[pid=1305727][err] #20 0x595ccb20954a (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x791f549)
+[pid=1305727][err]   r8: 000025ac0014c1e2  r9: 0000000000000001 r10: 0000000000000008 r11: 0000000000000246
+[pid=1305727][err]  r12: 0000000000000006 r13: 0000595c00000000 r14: 0000000000000016 r15: 00007ffe4d26bb70
+[pid=1305727][err]   di: 000000000013ec7f  si: 000000000013ec7f  bp: 00007ffe4d26b4f0  bx: 000000000013ec7f
+[pid=1305727][err]   dx: 0000000000000006  ax: 0000000000000000  cx: 0000708a6a89e8fc  sp: 00007ffe4d26b4b0
+[pid=1305727][err]   ip: 0000708a6a89e8fc efl: 0000000000000246 cgf: 002b000000000033 erf: 0000000000000000
+[pid=1305727][err]  trp: 0000000000000000 msk: 0000000000000000 cr2: 0000000000000000
+[pid=1305727][err] [end of stack trace]
+Call log:
+  - <launching> /root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --disable-dev-shm-usage --user-data-dir=/data/factory-tmp/auto-20261220-clipnest-bookmark-preview-ci-recovery/playwright_chromiumdev_profile-bylYbM --remote-debugging-pipe --no-startup-window
+  - <launched> pid=1305727
+  - [pid=1305727][err] [1305727:1305727:1220/105914.109767:FATAL:chrome/browser/process_singleton_posix.cc:315] Socket path too long: /data/factory-tmp/auto-20261220-clipnest-bookmark-preview-ci-recovery/org.chromium.Chromium.OZNm4x/SingletonSocket.
+  - [pid=1305727][err] [1220/105914.119682:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq: No such file or directory (2)
+  - [pid=1305727][err] [1220/105914.119807:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:146] open /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: No such file or directory (2)
+  - [pid=1305727][err] Received signal 6
+  - [pid=1305727][err] #0 0x595cc9ff4b83 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x670ab82)
+  - [pid=1305727][err] #1 0x595cd001def4 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc733ef3)
+  - [pid=1305727][err] #2 0x708a6a845330 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4532f)
+  - [pid=1305727][err] #3 0x708a6a84527e (/usr/lib/x86_64-linux-gnu/libc.so.6+0x4527d)
+  - [pid=1305727][err] #4 0x708a6a8288ff (/usr/lib/x86_64-linux-gnu/libc.so.6+0x288fe)
+  - [pid=1305727][err] #5 0x595cd00147e5 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc72a7e4)
+  - [pid=1305727][err] #6 0x595ccffd45cd (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea5cc)
+  - [pid=1305727][err] #7 0x595ccffd451d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0xc6ea51c)
+  - [pid=1305727][err] #8 0x595cc8f22a14 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x5638a13)
+  - [pid=1305727][err] #9 0x595cca827529 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6f3d528)
+  - [pid=1305727][err] #10 0x595cc9db19e6 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c79e5)
+  - [pid=1305727][err] #11 0x595cc9db1fbf (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7fbe)
+  - [pid=1305727][err] #12 0x595cc9db1f74 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x64c7f73)
+  - [pid=1305727][err] #13 0x595ccaab272d (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c872c)
+  - [pid=1305727][err] #14 0x595ccaab17c3 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x71c77c2)
+  - [pid=1305727][err] #15 0x595cca13e478 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x6854477)
+  - [pid=1305727][err] #16 0x595cc9a9481b (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aa81a)
+  - [pid=1305727][err] #17 0x595cc9a94f44 (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x61aaf43)
+  - [pid=1305727][err] #18 0x708a6a82a1ca (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)
+  - [pid=1305727][err] #19 0x708a6a82a28b (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a28a)
+  - [pid=1305727][err] #20 0x595ccb20954a (/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome+0x791f549)
+  - [pid=1305727][err]   r8: 000025ac0014c1e2  r9: 0000000000000001 r10: 0000000000000008 r11: 0000000000000246
+  - [pid=1305727][err]  r12: 0000000000000006 r13: 0000595c00000000 r14: 0000000000000016 r15: 00007ffe4d26bb70
+  - [pid=1305727][err]   di: 000000000013ec7f  si: 000000000013ec7f  bp: 00007ffe4d26b4f0  bx: 000000000013ec7f
+  - [pid=1305727][err]   dx: 0000000000000006  ax: 0000000000000000  cx: 0000708a6a89e8fc  sp: 00007ffe4d26b4b0
+  - [pid=1305727][err]   ip: 0000708a6a89e8fc efl: 0000000000000246 cgf: 002b000000000033 erf: 0000000000000000
+  - [pid=1305727][err]  trp: 0000000000000000 msk: 0000000000000000 cr2: 0000000000000000
+  - [pid=1305727][err] [end of stack trace]
+  - [pid=1305727] <gracefully close start>
+  - [pid=1305727] <kill>
+  - [pid=1305727] <will force kill>
+  - [pid=1305727] <process did exit: exitCode=null, signal=SIGABRT>
+  - [pid=1305727] starting temporary directories cleanup
+  - [pid=1305727] finished temporary directories cleanup
+  - [pid=1305727] <gracefully close end>

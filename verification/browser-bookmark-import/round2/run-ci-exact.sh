@@ -42,6 +42,7 @@ python scripts/smoke_snippet_collections.py
 python scripts/smoke_collection_markdown_export.py
 python scripts/smoke_clip_collection_export.py
 python scripts/smoke_clip_markdown_export.py
+python scripts/smoke_clipnest_bookmark_ci_recovery.py
 python scripts/smoke_browser_bookmark_import.py
 python scripts/smoke_clip_domain_filter.py
 python scripts/smoke_clip_content_search.py

@@ -1,0 +1,30 @@
+diff --git a/scripts/smoke_browser_bookmark_import.py b/scripts/smoke_browser_bookmark_import.py
+index b32d249..9a43715 100644
+--- a/scripts/smoke_browser_bookmark_import.py
++++ b/scripts/smoke_browser_bookmark_import.py
+@@ -515,10 +515,12 @@ def run_browser_check(
+ 
+ 
+ def main() -> None:
+     if not __debug__:
+         raise RuntimeError("Browser bookmark import smoke requires enabled assertions")
++    os.environ["TMPDIR"] = "/tmp"
++    tempfile.tempdir = "/tmp"
+     temporary_path = Path(
+         tempfile.mkdtemp(prefix="clipnest-browser-bookmark-import-")
+     )
+     html_path = temporary_path / "浏览器导出格式测试书签.html"
+     database_path = temporary_path / "clipnest.sqlite3"
+@@ -574,11 +576,11 @@ def main() -> None:
+             else "无"
+         )
+         record_path.write_text(
+             "ClipNest 浏览器书签迁移实跑记录\n"
+             f"时间（UTC）：{datetime.now(timezone.utc).isoformat()}\n"
+-            "命令：TMPDIR=/tmp python scripts/smoke_browser_bookmark_import.py\n"
++            "命令：python scripts/smoke_browser_bookmark_import.py\n"
+             f"Python：{sys.version.split()[0]}；assertions_enabled={__debug__}\n"
+             f"Chromium：{browser_version}\n"
+             f"书签文件：{html_path.name}\n"
+             f"SQLite：{database_path.name}\n"
+             f"已完成检查：{'；'.join(checks) or '尚无'}\n"
