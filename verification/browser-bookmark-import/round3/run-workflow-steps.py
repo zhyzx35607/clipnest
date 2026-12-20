@@ -1,0 +1,93 @@
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    output = parser.parse_args().output
+    head_sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True
+    ).strip()
+    changed_paths = subprocess.check_output(
+        ["git", "diff", "--name-only", "HEAD"], text=True
+    ).splitlines()
+    assert all(path.startswith("verification/") for path in changed_paths)
+    run_steps = []
+    actions = []
+    for workflow in sorted(Path(".github/workflows").glob("*.yml")):
+        for job_name, job in yaml.safe_load(workflow.read_text())["jobs"].items():
+            for step in job["steps"]:
+                if "uses" in step:
+                    actions.append(step["uses"])
+                    continue
+                assert "if" not in step, "Conditional run steps need explicit handling"
+                run_steps.append(
+                    {
+                        "workflow": str(workflow),
+                        "job": job_name,
+                        "name": step.get("name", step["run"]),
+                        "command": step["run"],
+                    }
+                )
+    runner = Path("verification/browser-bookmark-import/round2/run-ci-exact.sh")
+    prefix = "#!/usr/bin/env bash\nset -euo pipefail\n\n"
+    remaining = runner.read_text()
+    assert remaining.startswith(prefix)
+    remaining = remaining[len(prefix) :]
+    for step in run_steps:
+        command = step["command"].rstrip("\n")
+        assert remaining.startswith(command), step["name"]
+        remaining = remaining[len(command) :].lstrip("\n")
+    assert not remaining
+    assert len(run_steps) == 25
+    assert sum("python scripts/smoke_" in step["command"] for step in run_steps) == 18
+    report = {
+        "head_sha": head_sha,
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "python": sys.version.split()[0],
+        "TMPDIR": os.environ.get("TMPDIR"),
+        "PIP_CONSTRAINT": os.environ.get("PIP_CONSTRAINT"),
+        "runner_matches_workflow_run_steps": True,
+        "evidence_only_tracked_changes": changed_paths,
+        "scope": "local run commands only; GitHub actions and checks not verified",
+        "actions_not_executed_locally": actions,
+        "steps": [],
+    }
+    print(json.dumps(report, ensure_ascii=False), flush=True)
+    for index, step in enumerate(run_steps, start=1):
+        print(f"\nCI_STEP_START {index}/25 {step['name']}", flush=True)
+        print(step["command"], flush=True)
+        result = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", step["command"]],
+            check=False,
+        )
+        report["steps"].append(
+            {"index": index, **step, "exit_code": result.returncode}
+        )
+        print(
+            f"CI_STEP_RESULT head_sha={head_sha} index={index} "
+            f"exit_code={result.returncode}",
+            flush=True,
+        )
+        report["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+        report["exit_code"] = result.returncode
+        output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        if result.returncode:
+            return result.returncode
+    assert head_sha == subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True
+    ).strip()
+    print(f"CI_ALL_RUN_STEPS_GREEN head_sha={head_sha} steps=25 smoke=18", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
