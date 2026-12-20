@@ -1,0 +1,126 @@
+{
+  "started_at_utc": "2026-12-20T11:22:07.584805+00:00",
+  "database": "temporary SQLite database",
+  "bookmark_fixture": "bookmarks.html",
+  "checks": [
+    "real app started against temporary SQLite and seeded a duplicate URL",
+    "browser preview left the complete SQLite snapshot unchanged",
+    "confirmation skipped in-database and in-file duplicates plus one invalid URL",
+    "nested folder path persisted as a tag without creating collections",
+    "UI, API, and SQLite records agree after confirmation"
+  ],
+  "browser_version": "159.0.8154.6",
+  "chromium_executable": "/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome",
+  "preview_response": {
+    "bookmarks": [
+      {
+        "title": "CI 恢复验证书签",
+        "url": "https://docs.example.test/recovery-target",
+        "description": "",
+        "folders": [
+          "工程",
+          "参考资料"
+        ],
+        "valid": true,
+        "duplicate": false
+      },
+      {
+        "title": "文件内重复书签",
+        "url": "https://docs.example.test/recovery-target",
+        "description": "",
+        "folders": [
+          "另一个文件夹"
+        ],
+        "valid": true,
+        "duplicate": true
+      },
+      {
+        "title": "已有收藏重复项",
+        "url": "https://already.example.test/recovery-existing",
+        "description": "",
+        "folders": [
+          "已存在"
+        ],
+        "valid": true,
+        "duplicate": true
+      }
+    ],
+    "invalid_bookmarks": [
+      {
+        "title": "无效脚本书签",
+        "url": "javascript:alert('unsupported')",
+        "description": "",
+        "folders": [
+          "格式检查"
+        ],
+        "valid": false,
+        "duplicate": false
+      }
+    ],
+    "count": 3,
+    "valid_count": 3,
+    "invalid_count": 1,
+    "total_count": 4,
+    "importable_count": 1,
+    "duplicate_count": 2,
+    "folder_mode": "tags",
+    "duplicate_mode": "skip"
+  },
+  "confirmation_response": {
+    "imported_count": 1,
+    "updated_count": 0,
+    "skipped_count": 3,
+    "invalid_count": 1,
+    "clip_ids": [
+      2
+    ],
+    "updated_clip_ids": [],
+    "collections": []
+  },
+  "browser_requests": [
+    "http://127.0.0.1:39397/?settings=1",
+    "http://127.0.0.1:39397/api/clips/duplicates",
+    "http://127.0.0.1:39397/api/collections",
+    "http://127.0.0.1:39397/api/clips?archived=all",
+    "http://127.0.0.1:39397/api/clips",
+    "http://127.0.0.1:39397/api/inbox",
+    "http://127.0.0.1:39397/api/bookmark-import/preview",
+    "http://127.0.0.1:39397/api/bookmark-import/confirm",
+    "http://127.0.0.1:39397/api/clips/duplicates",
+    "http://127.0.0.1:39397/api/collections",
+    "http://127.0.0.1:39397/api/clips?archived=all",
+    "http://127.0.0.1:39397/api/clips",
+    "http://127.0.0.1:39397/api/inbox",
+    "http://127.0.0.1:39397/",
+    "http://127.0.0.1:39397/api/clips/duplicates",
+    "http://127.0.0.1:39397/api/collections",
+    "http://127.0.0.1:39397/api/clips?archived=all",
+    "http://127.0.0.1:39397/api/clips",
+    "http://127.0.0.1:39397/api/inbox"
+  ],
+  "database_rows": {
+    "clips": [
+      {
+        "url": "https://already.example.test/recovery-existing",
+        "title": "预置收藏"
+      },
+      {
+        "url": "https://docs.example.test/recovery-target",
+        "title": "CI 恢复验证书签"
+      }
+    ],
+    "tags": [
+      {
+        "url": "https://already.example.test/recovery-existing",
+        "tag": "预置标签"
+      },
+      {
+        "url": "https://docs.example.test/recovery-target",
+        "tag": "工程 / 参考资料"
+      }
+    ],
+    "collections": [],
+    "collection_memberships": []
+  },
+  "finished_at_utc": "2026-12-20T11:22:23.186736+00:00"
+}

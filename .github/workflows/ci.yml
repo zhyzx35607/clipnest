@@ -79,8 +79,17 @@ jobs:
         run: python scripts/smoke_clip_collection_export.py
       - name: 验证筛选结果 Markdown 导出
         run: python scripts/smoke_clip_markdown_export.py
+      - name: 验证真实应用中的浏览器书签预览与迁入
+        run: python scripts/smoke_clipnest_bookmark_ci_recovery.py
       - name: 验证浏览器书签 HTML 预览与迁入
         run: python scripts/smoke_browser_bookmark_import.py
+      - name: 上传书签迁入恢复证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookmark-import-recovery
+          path: verification/browser-bookmark-import/recovery/real-browser
+          if-no-files-found: warn
       - name: 验证剪藏来源网站筛选与恢复列表
         run: python scripts/smoke_clip_domain_filter.py
       - name: 验证剪藏标题与正文搜索、来源组合及命中定位

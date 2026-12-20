@@ -1,0 +1,4 @@
+PASS: browser bookmark preview did not modify SQLite
+PASS: UI confirmation imported one nested-folder bookmark and skipped three entries
+PASS: API and SQLite contain the expected clips and tags, with no collections
+Evidence: /data/factory-workspaces/auto-20261220-clipnest-bookmark-preview-ci-recovery/verification/browser-bookmark-import/recovery/real-browser
