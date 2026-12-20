@@ -101,4 +101,55 @@ PATH=/tmp/clipnest-round3-ci-venv/bin:$PATH TMPDIR=/tmp \
   bash verification/browser-bookmark-import/round2/run-ci-exact.sh
 ```
 
-第三轮执行的实时完整输出写在仓库外 `/tmp/clipnest-round3-exact-ci.log`；只有脚本最后打印 `CI_GREEN head_sha=...` 才记录为全绿。Round 2 的 `secret-scan.log` 记录了暂存改动、证据文本及 SQLite 文本字段扫描为 0 命中，并通过 `git diff --check`；未读取或复制本机凭证配置文件。Round 3 提交前还会对新增材料和当前改动重跑相同类别检查。
+Round 2 的 `secret-scan.log` 记录了暂存改动、证据文本及 SQLite 文本字段扫描为 0 命中，并通过 `git diff --check`；未读取或复制本机凭证配置文件。Round 3 的 `verification/browser-bookmark-import/round2/run-ci-exact.sh` 已补上 e34 新增的真实应用恢复烟测，避免 runner 漏跑工作流新增命令。Round 3 的实际输出、各必需检查和 `head_sha` 绑定将在下节记录。
+
+## e34d52b 审查证据（Round 3）
+
+本节专门对应 `e34d52ba4a0a8c5a23ad76aca65ca62e0593f4f3`，不把旧提交或旧 CI 结果冒充为该 SHA 的检查结果。`git show --stat` 的实际统计是 **15 个文件，新增 1,056 行、删除 3 行**（包括新脚本、两份原始失败日志及浏览器/数据库证据）。没有改动导入 API 或生产导入实现。
+
+### 该提交改了什么
+
+- **工作流**：`.github/workflows/ci.yml` 在既有书签烟测前新增 `python scripts/smoke_clipnest_bookmark_ci_recovery.py`，保留 `python scripts/smoke_browser_bookmark_import.py`，并用 `actions/upload-artifact@v4` 在 `always()` 条件下上传 `verification/browser-bookmark-import/recovery/real-browser`。旧 `round2/full-ci-checks.log` 中的末尾 SHA 是 `2ee6a68f8ff1a91bd2ca28a4415c58a7b669de8d`，**不是** e34；它只能作为历史记录。
+- **既有浏览器烟测**：`scripts/smoke_browser_bookmark_import.py` 的 e34 diff 只有 4 行：在建立临时目录之前把 `os.environ["TMPDIR"]` 和 `tempfile.tempdir` 都固定为 `/tmp`；运行记录命令从带外部 `TMPDIR=/tmp` 前缀改为脚本本身的命令。e34 **没有改既有业务断言**：烟测仍检查预览/取消全表只读、已有记录保留、确认导入与文件内/库内重复跳过、标签、重复提交、重启持久化、UI 搜索/详情及无外连。旧与新烟测的断言沿革和通过日志见前文；相关现行断言位于该脚本 `run_browser_check`、`assert_imported_list` 与 `main` 中。
+- **新增恢复脚本**：`scripts/smoke_clipnest_bookmark_ci_recovery.py` 启动真实 ClipNest ASGI 应用和临时 SQLite，先播种一条已存在收藏，再用 Playwright/Chromium 上传 HTML，在设置页执行预览及 UI 确认。预览前后用包含所有 SQLite 表的 `database_snapshot()` 比较，确认后分别核对 UI/API/SQLite 中的收藏、标签、collections 和 membership。此脚本不替代原有长流程烟测，而是独立复现真实应用迁入路径并留下可上传证据。
+- **README**：`README.md:199` 明确完整文件夹路径是一个标签；选择收藏集时也写标签并按完整路径建/复用单个收藏集；准确网址相等才判重；说明 update 模式保留 ID/正文、更新标题/备注/标签以及收藏集归属行为。`README.md:200` 补充预览不写入和 100 条显示上限；`:203` 补充仅接受格式有效且不含账号密码的 HTTP(S) 地址，以及按文件夹路径标签搜索。以上是实际文字变更，不是新功能实现。
+
+### 原始失败与最小复现
+
+原始日志 `verification/browser-bookmark-import/initial-failure-reproduction.log` 记录当时的 `TMPDIR=/data/factory-tmp/auto-20261220-clipnest-bookmark-preview-ci-recovery`。根因定位在日志的 Chromium launch 输出：Playwright 将 profile 建在该长临时路径下，Chromium 随后报 `FATAL ... Socket path too long: .../org.chromium.Chromium.*/SingletonSocket` 并 SIGABRT；Playwright 的 `TargetClosedError` 是浏览器进程崩溃后的结果，不是迁入接口失败。与之对应，`scripts/smoke_browser_bookmark_import.py` 现将 Python 的缓存 tempdir 和进程环境都设成 `/tmp`，让 Playwright profile 的 Unix socket 路径短于系统限制。
+
+最小复现需用修复前的脚本（修复后的脚本会主动覆盖 `TMPDIR`），执行：
+
+```bash
+git worktree add --detach /tmp/clipnest-bookmark-import-pre-e34 e34d52ba4a0a8c5a23ad76aca65ca62e0593f4f3^
+cd /tmp/clipnest-bookmark-import-pre-e34
+TMPDIR=/data/factory-tmp/auto-20261220-clipnest-bookmark-preview-ci-recovery \
+  python scripts/smoke_browser_bookmark_import.py
+```
+
+该命令在相同 Linux/Chromium 环境下会在 `chromium.launch()` 失败，并出现上述 `SingletonSocket` 过长错误。原始完整堆栈已经随 e34 提交存档；修复后只需运行 `python scripts/smoke_browser_bookmark_import.py`，脚本会将 Chromium tempdir 收敛到 `/tmp`。
+
+### 真实浏览器及 SQLite 回放
+
+`verification/browser-bookmark-import/recovery/real-browser/` 是 e34 新增恢复脚本的实跑输出。`run.log` 记录三条 PASS；`preview.png` 与 `confirmed-list.png` 分别显示真实 Chromium 的上传预览和确认后列表；`database-verification.json` 保存请求响应、浏览器请求与最终数据库行；`database-snapshots.json` 保存确认前/后的数据库表快照。回放结果如下：
+
+| 阶段/断言 | 实际结果 |
+| --- | --- |
+| 上传并预览 | 浏览器选择测试 HTML 并 POST `/api/bookmark-import/preview`；总计 4 项：有效 3、无效 1，重复 2、可导入 1；默认 `tags`/`skip`，嵌套目录显示为“工程 / 参考资料”。 |
+| 预览写入核验 | 脚本在真实 UI 预览请求前保存所有 SQLite 表快照，请求完成后立即比较且相等；播种的 1 条既有收藏和“预置标签”没有变化。 |
+| UI 确认 | 点击“确认导入”后响应为新增 1、更新 0、跳过 3；跳过的是文件内重复、库内已有网址和无效 URL。页面显示完成状态并进入剪藏列表。 |
+| 最终 DB 核验 | `clips` 两行（原“预置收藏”及新增“CI 恢复验证书签”）；`clip_tags` 两行（“预置标签”及“工程 / 参考资料”）；`collections` 和 `clip_collections` 均为空。API 与 SQLite 的 URL、标题和标签一致。 |
+
+因此证据覆盖了“真实浏览器上传 → 预览 → 预览零写入 → 确认迁入 → SQLite 对账”，也覆盖文件夹标签、文件内重复、库内重复及无效地址的既有处理行为。更长的旧浏览器烟测仍独立检查两条新增、多项跳过、重复提交与重启，避免把新恢复 smoke 的窄覆盖说成全部导入模式覆盖。
+
+### e34 的 CI 绑定
+
+Round 3 runner 逐项镜像 `.github/workflows/ci.yml` 的 `run:` 命令顺序，包括新增恢复脚本；本地不能执行 GitHub 的 `actions/cache` 或 artifact 上传 action，但 recovery 目录已存在且包含工作流指定路径的证据文件。创建 venv 后的运行命令为：
+
+```bash
+PATH=/tmp/clipnest-round3-ci-venv/bin:$PATH TMPDIR=/tmp \
+  bash verification/browser-bookmark-import/round2/run-ci-exact.sh \
+  2>&1 | tee /tmp/clipnest-round3-exact-ci-e34d52b.log
+```
+
+**结果表只在该 runner 全部退出码为 0 且尾行精确打印 `CI_GREEN head_sha=e34d52ba4a0a8c5a23ad76aca65ca62e0593f4f3` 后才成立。** 该输出列出 compileall、pytest、ruff，以及 workflow 的 18 个 smoke 命令（包括恢复脚本和原浏览器烟测）；任何一项失败都由 `set -euo pipefail` 传播，不会打印绿灯标记。执行完成后在此列出全部逐项结果和 pytest 计数。
