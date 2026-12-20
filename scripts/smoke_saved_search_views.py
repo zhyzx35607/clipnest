@@ -29,7 +29,6 @@ SOURCE = "saved-view.example.test"
 LANGUAGE = "python"
 SERVER_START_TIMEOUT_SECONDS = 30
 FILTERS = {
-    "collection": 0,
     "q": QUERY,
     "snippet_q": SNIPPET_QUERY,
     "tags": [TAG],
@@ -254,7 +253,7 @@ def configure_clip(
 
 
 def filters_for_collection(collection_id: int) -> dict[str, Any]:
-    return {**FILTERS, "collection": collection_id}
+    return {"collection": collection_id, **FILTERS}
 
 
 def chromium_executable(chromium: Any) -> Path:
@@ -364,6 +363,7 @@ def run_open_browser_flow(
     saved_search_id: int,
     expected_ids: set[int],
     expected_filters: dict[str, Any],
+    empty_screenshot_path: Path,
     screenshot_path: Path,
 ) -> list[str]:
     try:
@@ -401,6 +401,36 @@ def run_open_browser_flow(
                 "favorited_only": page.locator("#favoritedOnlyFilter").is_checked(),
             }
             assert actual_filters == expected_filters, (actual_filters, expected_filters)
+
+            set_filters(page, {**expected_filters, "q": f"{QUERY}-no-match"})
+            empty_message = "没有已收藏的代码片段符合筛选条件。请调整或清除筛选条件。"
+            page.locator("#clipList .empty").get_by_text(empty_message, exact=True).wait_for()
+            assert page.locator("#clipList .clip-title").count() == 0
+            assert page.locator("#resultCount").inner_text() == "找到 0 条剪藏"
+            page.screenshot(path=str(empty_screenshot_path), full_page=True)
+
+            page.reload(wait_until="domcontentloaded")
+            page.locator("#clipForm").wait_for(state="visible")
+            page.locator(f'#savedSearchSelect option[value="{saved_search_id}"]').wait_for(state="attached")
+            page.locator("#savedSearchSelect").select_option(str(saved_search_id))
+            page.locator("#openSavedSearch").click()
+            page.wait_for_function(
+                "expected => { const ids = [...document.querySelectorAll('#clipList .clip-title')].map(item => Number(item.dataset.id)); return ids.length === expected.length && expected.every(id => ids.includes(id)); }",
+                arg=sorted(expected_ids),
+            )
+            status = page.locator("#savedSearchStatus").inner_text()
+            assert f"已打开专题「{SEARCH_NAME}」" in status, status
+            refreshed_filters = {
+                "collection": int(page.locator("#collectionFilter").input_value()),
+                "q": page.locator("#queryFilter").input_value(),
+                "snippet_q": page.locator("#snippetQueryFilter").input_value(),
+                "tags": [tag.strip() for tag in page.locator("#tagFilter").input_value().split(",") if tag.strip()],
+                "source": page.locator("#sourceFilter").input_value(),
+                "language": page.locator("#languageFilter").input_value(),
+                "archived": page.locator("#archivedFilter").input_value(),
+                "favorited_only": page.locator("#favoritedOnlyFilter").is_checked(),
+            }
+            assert refreshed_filters == expected_filters, (refreshed_filters, expected_filters)
             page.screenshot(path=str(screenshot_path), full_page=True)
             assert not browser_errors, "浏览器错误：\n" + "\n".join(browser_errors)
             return browser_errors
@@ -472,8 +502,46 @@ def compare_clip_states(
     }
 
 
+def verify_clip_database(
+    database_path: Path,
+    clip_id: int,
+    expected_collection_id: int,
+    *,
+    expected_favorited: bool,
+    expected_archived: bool,
+) -> dict[str, Any]:
+    with sqlite3.connect(database_path) as connection:
+        row = connection.execute(
+            "SELECT favorite, archived FROM clips WHERE id = ?", (clip_id,)
+        ).fetchone()
+        collection_ids = [
+            int(item[0])
+            for item in connection.execute(
+                "SELECT collection_id FROM clip_collections WHERE clip_id = ? ORDER BY collection_id",
+                (clip_id,),
+            )
+        ]
+    assert row is not None, f"clip {clip_id} is missing from {database_path}"
+    clip_state = {
+        "id": clip_id,
+        "favorited": bool(row[0]),
+        "archived": bool(row[1]),
+        "collection_ids": collection_ids,
+    }
+    assert clip_state["favorited"] is expected_favorited, clip_state
+    assert clip_state["archived"] is expected_archived, clip_state
+    assert expected_collection_id in collection_ids, clip_state
+    return clip_state
+
+
 def main() -> None:
-    artifact_dir = Path(tempfile.mkdtemp(prefix="clipnest-saved-search-views-"))
+    output_dir = os.environ.get("CLIPNEST_SAVED_SEARCH_OUTPUT_DIR")
+    if output_dir:
+        artifact_root = Path(output_dir)
+        artifact_root.mkdir(parents=True, exist_ok=True)
+        artifact_dir = Path(tempfile.mkdtemp(prefix="run-", dir=artifact_root))
+    else:
+        artifact_dir = Path(tempfile.mkdtemp(prefix="clipnest-saved-search-views-"))
     log_path = artifact_dir / "run.log"
     with log_path.open("w", encoding="utf-8") as run_log:
         server: subprocess.Popen[bytes] | None = None
@@ -484,32 +552,74 @@ def main() -> None:
             print(f"Artifacts: {artifact_dir}", flush=True)
             server, base_url = start_server(database_path, artifact_dir / "uvicorn-first.log")
             collection_id = create_collection(base_url)
-            FILTERS["collection"] = collection_id
+            fixture_specs = [
+                {"key": "target", "slug": "target", "title": f"Target {QUERY}"},
+                {
+                    "key": "collection",
+                    "slug": "collection-near",
+                    "title": f"Collection near {QUERY}",
+                },
+                {
+                    "key": "q",
+                    "slug": "query-near",
+                    "title": "Query near match",
+                    "include_query": False,
+                },
+                {
+                    "key": "snippet_q",
+                    "slug": "snippet-near",
+                    "title": f"Snippet near {QUERY}",
+                    "include_snippet_query": False,
+                },
+                {
+                    "key": "tags",
+                    "slug": "tag-near",
+                    "title": f"Tag near {QUERY}",
+                    "tag": "other-tag",
+                },
+                {
+                    "key": "source",
+                    "slug": "source-near",
+                    "title": f"Source near {QUERY}",
+                    "source": "other.example.test",
+                },
+                {
+                    "key": "language",
+                    "slug": "language-near",
+                    "title": f"Language near {QUERY}",
+                    "language": "javascript",
+                },
+                {
+                    "key": "archived",
+                    "slug": "archived-near",
+                    "title": f"Archived near {QUERY}",
+                },
+                {
+                    "key": "favorited_only",
+                    "slug": "favorite-near",
+                    "title": f"Favorite near {QUERY}",
+                },
+            ]
+            fixture_ids, _ = create_clips_through_ui(base_url, fixture_specs)
+            target_clip_id = fixture_ids["target"]
+            decoys = {key: value for key, value in fixture_ids.items() if key != "target"}
+            for key, clip_id in fixture_ids.items():
+                configure_clip(
+                    base_url,
+                    clip_id,
+                    collection_id=None if key == "collection" else collection_id,
+                    archived=key == "archived",
+                    favorited=key != "favorited_only",
+                )
 
-            global TARGET_CLIP_ID
-            TARGET_CLIP_ID = create_clip(
-                base_url,
-                slug="target",
-                title=f"Target {QUERY}",
-                collection_id=collection_id,
-            )
-            decoys = {
-                "collection": create_clip(base_url, slug="collection-near", title=f"Collection near {QUERY}", collection_id=None),
-                "q": create_clip(base_url, slug="query-near", title="Query near match", include_query=False, collection_id=collection_id),
-                "snippet_q": create_clip(base_url, slug="snippet-near", title=f"Snippet near {QUERY}", include_snippet_query=False, collection_id=collection_id),
-                "tags": create_clip(base_url, slug="tag-near", title=f"Tag near {QUERY}", tag="other-tag", collection_id=collection_id),
-                "source": create_clip(base_url, slug="source-near", title=f"Source near {QUERY}", source="other.example.test", collection_id=collection_id),
-                "language": create_clip(base_url, slug="language-near", title=f"Language near {QUERY}", language="javascript", collection_id=collection_id),
-                "archived": create_clip(base_url, slug="archived-near", title=f"Archived near {QUERY}", archived=True, collection_id=collection_id),
-                "favorited_only": create_clip(base_url, slug="favorite-near", title=f"Favorite near {QUERY}", favorited=False, collection_id=collection_id),
-            }
+            expected_filters = filters_for_collection(collection_id)
             saved_search_id, _ = run_save_browser_flow(
                 base_url,
                 collection_id,
+                target_clip_id,
                 artifact_dir / "saved-search-before-restart.png",
             )
             saved_search_api = request_json(base_url, f"/api/saved-searches/{saved_search_id}")
-            expected_filters = {**FILTERS, "collection": collection_id}
             assert saved_search_api == {
                 "id": saved_search_id,
                 "name": SEARCH_NAME,
@@ -518,17 +628,32 @@ def main() -> None:
             }, saved_search_api
             stop_server(server)
             server = None
-            snapshot_database(database_path, artifact_dir / "database-before-restart.sqlite3")
-            database_saved_search = verify_saved_search_database(database_path, saved_search_id)
+            before_restart_database = artifact_dir / "database-before-restart.sqlite3"
+            snapshot_database(database_path, before_restart_database)
+            database_saved_search = verify_saved_search_database(
+                before_restart_database, saved_search_id, expected_filters
+            )
 
             server, base_url = start_server(database_path, artifact_dir / "uvicorn-after-restart.log")
             persisted_search = request_json(base_url, f"/api/saved-searches/{saved_search_id}")
             assert persisted_search["filters"] == expected_filters, persisted_search
-            late_clip_id = create_clip(
+            late_clip_ids, _ = create_clips_through_ui(
                 base_url,
-                slug="late-favorite",
-                title=f"Late matching favorite {QUERY}",
+                [
+                    {
+                        "key": "late-favorite",
+                        "slug": "late-favorite",
+                        "title": f"Late matching favorite {QUERY}",
+                    }
+                ],
+            )
+            late_clip_id = late_clip_ids["late-favorite"]
+            configure_clip(
+                base_url,
+                late_clip_id,
                 collection_id=collection_id,
+                archived=False,
+                favorited=True,
             )
             query = urlencode(
                 {
@@ -544,33 +669,63 @@ def main() -> None:
             )
             filtered = request_json(base_url, f"/api/clips?{query}")
             filtered_ids = {int(clip["id"]) for clip in filtered}
-            assert filtered_ids == {TARGET_CLIP_ID, late_clip_id}, filtered_ids
+            assert filtered_ids == {target_clip_id, late_clip_id}, filtered_ids
             run_open_browser_flow(
                 base_url,
                 collection_id,
                 saved_search_id,
-                {TARGET_CLIP_ID, late_clip_id},
+                {target_clip_id, late_clip_id},
+                expected_filters,
+                artifact_dir / "saved-search-empty-results.png",
                 artifact_dir / "saved-search-after-restart.png",
+            )
+            late_clip_state = verify_clip_database(
+                database_path,
+                late_clip_id,
+                collection_id,
+                expected_favorited=True,
+                expected_archived=False,
+            )
+            clip_state_delta = compare_clip_states(
+                read_clip_state(before_restart_database), read_clip_state(database_path)
+            )
+            assert [clip["id"] for clip in clip_state_delta["added"]] == [late_clip_id], (
+                clip_state_delta
+            )
+            assert not clip_state_delta["removed"] and not clip_state_delta["changed"], (
+                clip_state_delta
             )
             stop_server(server)
             server = None
-            snapshot_database(database_path, artifact_dir / "database-after-restart.sqlite3")
-            database_saved_search = verify_saved_search_database(database_path, saved_search_id)
+            after_restart_database = artifact_dir / "database-after-restart.sqlite3"
+            snapshot_database(database_path, after_restart_database)
+            database_saved_search = verify_saved_search_database(
+                after_restart_database, saved_search_id, expected_filters
+            )
             verification = {
                 "database": str(database_path),
                 "saved_search": database_saved_search,
-                "target_clip_id": TARGET_CLIP_ID,
+                "target_clip_id": target_clip_id,
                 "near_match_clip_ids": decoys,
                 "late_matching_favorite_clip_id": late_clip_id,
+                "late_clip_state": late_clip_state,
+                "clip_state_delta_after_restart": clip_state_delta,
                 "matching_result_ids_after_restart": sorted(filtered_ids),
+                "browser_checks": {
+                    "save_via_ui": True,
+                    "reopen_after_server_restart": True,
+                    "empty_results_message": "没有已收藏的代码片段符合筛选条件。请调整或清除筛选条件。",
+                    "reopen_after_page_refresh": True,
+                    "new_favorite_appears": late_clip_id in filtered_ids,
+                },
             }
             (artifact_dir / "database-verification.json").write_text(
                 json.dumps(verification, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
             message = (
-                "Saved-search smoke passed: browser save, persistent SQLite record, "
-                "Uvicorn restart, and newly added favorited match reopened in the UI."
+                "Saved-search smoke passed: UI save, SQLite persistence across Uvicorn restart, "
+                "empty results, refresh, and newly added favorited match all verified."
             )
             print(message, file=run_log, flush=True)
             print(message)
