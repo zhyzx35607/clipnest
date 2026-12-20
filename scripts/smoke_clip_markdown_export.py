@@ -378,8 +378,8 @@ def assert_markdown(markdown: str, ordered_clips: list[dict[str, Any]]) -> None:
 
 def wait_for_results(page: Any, count: int, source: str = "") -> list[int]:
     page.wait_for_function(
-        "expected => document.querySelector('#resultCount')?.textContent.trim() === expected",
-        arg=f"找到 {count} 条剪藏",
+        "expected => { const list = document.querySelector('#clipList'); return document.querySelector('#resultCount')?.textContent.trim() === `找到 ${expected} 条剪藏` && !list?.querySelector('.loading') && list?.querySelectorAll('input[data-clip-id]').length === expected; }",
+        arg=count,
     )
     page.wait_for_function(
         "expected => document.querySelector('#sourceFilterStatus')?.textContent.trim() === expected",
@@ -459,6 +459,16 @@ def wait_for_server(server: subprocess.Popen[str], base_url: str) -> None:
     raise RuntimeError(
         f"ClipNest 服务在 {SERVER_START_TIMEOUT_SECONDS} 秒内未就绪。"
     )
+
+
+def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
+    server, base_url = launch_server(database_path)
+    try:
+        wait_for_server(server, base_url)
+    except BaseException:
+        stop_server(server)
+        raise
+    return server, base_url
 
 
 @contextmanager
