@@ -89,6 +89,14 @@ class ArchiveClipsInput(BaseModel):
     archived: bool
 
 
+class DuplicateMergeInput(BaseModel):
+    url: str
+    keep_id: int
+    clip_ids: list[int]
+    title: str
+    notes: str
+
+
 class ClipFavoriteInput(BaseModel):
     favorited: bool
 
@@ -808,6 +816,23 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             "groups": groups,
             "duplicate_count": sum(group["count"] for group in groups),
         }
+
+    @app.post("/api/clips/duplicates/merge")
+    def merge_duplicate_clips(
+        payload: DuplicateMergeInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        try:
+            clip, merged_ids = store.merge_duplicate_clips(
+                payload.url,
+                payload.keep_id,
+                payload.clip_ids,
+                payload.title,
+                payload.notes,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"clip": clip, "merged_ids": merged_ids}
 
     @app.post("/api/clips/archive")
     def archive_clips(

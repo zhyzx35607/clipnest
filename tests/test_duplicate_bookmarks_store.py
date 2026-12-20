@@ -18,7 +18,7 @@ class DuplicateBookmarksStoreTests(unittest.TestCase):
         self.collection = self.store.create_collection("重复链接测试")
 
         self.first_duplicate = self.store.create_clip(
-            url="HTTPS://Example.test/Case?Q=One#first",
+            url="https://example.test/Case?Q=One",
             title="第一条",
             content="完整正文",
             notes="保留的备注",
@@ -26,9 +26,12 @@ class DuplicateBookmarksStoreTests(unittest.TestCase):
             collection_id=self.collection["id"],
         )
         self.second_duplicate = self.store.create_clip(
-            url="https://example.TEST/Case?Q=One#second",
+            url="https://example.test/Case?Q=One",
             title="第二条",
         )
+        self.store.create_clip(url="https://example.test/Case?Q=One#fragment")
+        self.store.create_clip(url="HTTPS://example.test/Case?Q=One")
+        self.store.create_clip(url="https://EXAMPLE.test/Case?Q=One")
         self.store.create_clip(url="https://example.test/case?Q=One")
         self.store.create_clip(url="https://example.test/Case?q=One")
         self.store.create_clip(url="https://example.test/Case?Q=Two")
@@ -44,7 +47,7 @@ class DuplicateBookmarksStoreTests(unittest.TestCase):
             filename="saved.png",
         )
 
-    def test_groups_only_fragment_and_scheme_or_host_case_variants(self) -> None:
+    def test_groups_only_clips_with_identical_stored_urls(self) -> None:
         groups = self.store.list_duplicate_groups()
 
         self.assertEqual(len(groups), 1)
@@ -81,6 +84,73 @@ class DuplicateBookmarksStoreTests(unittest.TestCase):
             before = list(connection.iterdump())
 
         self.store.list_duplicate_groups()
+
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(list(connection.iterdump()), before)
+
+    def test_merge_rejects_urls_that_are_not_exact_matches_without_changes(self) -> None:
+        near_match = next(
+            clip
+            for clip in self.store.list_clips()
+            if clip["url"] == "https://example.test/Case?Q=One#fragment"
+        )
+        with sqlite3.connect(self.database) as connection:
+            before = list(connection.iterdump())
+
+        with self.assertRaisesRegex(ValueError, "分组已变化"):
+            self.store.merge_duplicate_clips(
+                "https://example.test/Case?Q=One",
+                self.first_duplicate["id"],
+                [self.first_duplicate["id"], near_match["id"]],
+                "不应写入",
+                "不应写入",
+            )
+
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(list(connection.iterdump()), before)
+
+    def test_merge_rejects_distinct_nonempty_bodies_without_changes(self) -> None:
+        with sqlite3.connect(self.database) as connection:
+            before = list(connection.iterdump())
+
+        with self.assertRaisesRegex(ValueError, "不同的正文"):
+            self.store.merge_duplicate_clips(
+                "https://example.test/Case?Q=One",
+                self.second_duplicate["id"],
+                [self.first_duplicate["id"], self.second_duplicate["id"]],
+                "不应写入",
+                "不应写入",
+            )
+
+        with sqlite3.connect(self.database) as connection:
+            self.assertEqual(list(connection.iterdump()), before)
+
+    def test_merge_rejects_related_data_on_deleted_clip_without_changes(self) -> None:
+        related_url = "https://example.test/related-merge"
+        keeper = self.store.create_clip(
+            url=related_url,
+            title="保留条目",
+            content="相同正文",
+            notes="保留备注",
+        )
+        related = self.store.create_clip(
+            url=related_url,
+            title="关联条目",
+            content="相同正文",
+            notes="来源备注",
+            collection_id=self.collection["id"],
+        )
+        with sqlite3.connect(self.database) as connection:
+            before = list(connection.iterdump())
+
+        with self.assertRaisesRegex(ValueError, "收藏集"):
+            self.store.merge_duplicate_clips(
+                related_url,
+                keeper["id"],
+                [keeper["id"], related["id"]],
+                "不应写入",
+                "不应写入",
+            )
 
         with sqlite3.connect(self.database) as connection:
             self.assertEqual(list(connection.iterdump()), before)

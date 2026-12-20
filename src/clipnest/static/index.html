@@ -146,6 +146,22 @@
     .duplicate-clip-title { margin: 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
     .duplicate-clip-meta, .duplicate-clip-note { margin: 3px 0 0; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .duplicate-clip .quiet-button { white-space: nowrap; }
+    .duplicate-merge-url { margin: 0; color: var(--green-dark); font-size: 13px; overflow-wrap: anywhere; }
+    .duplicate-merge-help, .duplicate-merge-tags-label, .duplicate-merge-notes-label { margin: 0; color: var(--muted); font-size: 13px; }
+    .duplicate-merge-sources { display: grid; gap: 9px; max-height: 42vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+    .duplicate-merge-source { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8faf8; }
+    .duplicate-merge-keeper { display: flex; align-items: flex-start; gap: 9px; font-weight: 650; }
+    .duplicate-merge-keeper input { flex: 0 0 auto; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--green); }
+    .duplicate-merge-source-tags { margin: 8px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .duplicate-merge-source-notes { margin: 7px 0 0; padding: 9px 10px; border-radius: 7px; background: white; color: var(--ink); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .duplicate-merge-tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 0; padding: 0; list-style: none; }
+    .duplicate-merge-tag-list .tag { overflow-wrap: anywhere; }
+    .duplicate-merge-fields { display: grid; gap: 12px; margin-top: 15px; }
+    .duplicate-merge-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .duplicate-merge-fields input, .duplicate-merge-fields textarea { width: 100%; color: var(--ink); }
+    .duplicate-merge-fields textarea { min-height: 110px; line-height: 1.55; white-space: pre-wrap; }
+    .duplicate-merge-status { min-height: 1.4em; margin: 12px 0 0; color: #80352f; font-size: 13px; }
+    .duplicate-merge-status:empty { min-height: 0; margin-top: 0; }
     .duplicate-load-error { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 13px; }
     .clip-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 18px 19px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
     .clip-title { border: 0; padding: 0; background: transparent; color: var(--ink); text-align: left; font-size: 16px; font-weight: 700; line-height: 1.45; }
@@ -784,6 +800,34 @@
     </main>
   </div>
 
+  <dialog id="duplicateMergeDialog" aria-labelledby="duplicateMergeTitleHeading">
+    <div class="dialog-content">
+      <div class="dialog-head">
+        <h2 id="duplicateMergeTitleHeading">合并重复收藏</h2>
+        <button class="quiet-button" id="cancelDuplicateMerge" type="button">取消</button>
+      </div>
+      <p class="duplicate-merge-help">请核对每条来源的标签和完整备注，选择要保留的收藏，并编辑合并后的标题与备注。确认后，其他重复收藏将被删除。</p>
+      <p class="duplicate-merge-url" id="duplicateMergeUrl"></p>
+      <p class="duplicate-merge-tags-label">合并后的标签（来源标签并集）</p>
+      <ul class="duplicate-merge-tag-list" id="duplicateMergeTags" aria-label="合并后的标签"></ul>
+      <p class="duplicate-merge-notes-label">来源收藏与完整备注</p>
+      <ul class="duplicate-merge-sources" id="duplicateMergeSources" aria-label="重复收藏来源"></ul>
+      <div class="duplicate-merge-fields">
+        <label for="duplicateMergeTitle">合并后的标题
+          <input id="duplicateMergeTitle" maxlength="300" autocomplete="off">
+        </label>
+        <label for="duplicateMergeNotes">合并后的备注
+          <textarea id="duplicateMergeNotes" rows="5"></textarea>
+        </label>
+      </div>
+      <p class="duplicate-merge-status" id="duplicateMergeStatus" role="status" aria-live="polite"></p>
+      <div class="export-dialog-actions">
+        <button class="quiet-button" id="cancelDuplicateMergeFooter" type="button">返回</button>
+        <button class="primary-button" id="confirmDuplicateMerge" type="button">确认合并</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="detailDialog" aria-labelledby="detailTitle">
     <div class="dialog-content">
       <div class="dialog-head">
@@ -976,8 +1020,11 @@
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
     const detailDialog = document.querySelector("#detailDialog");
+    const duplicateMergeDialog = document.querySelector("#duplicateMergeDialog");
     const templateDialog = document.querySelector("#templateDialog");
     const bundleExportDialog = document.querySelector("#bundleExportDialog");
+    let duplicateMergeGroup = null;
+    let duplicateMergeBusy = false;
     let bundlePreviewPayload = null;
     let bundlePreviewRequestId = 0;
     const homeView = document.querySelector("#homeView");
@@ -3331,7 +3378,8 @@
         const groupCountLabel = document.createElement("span");
         groupCountLabel.textContent = ` · ${groupCount} 条收藏`;
         urlLine.append(groupCountLabel);
-        groupCard.append(urlLine);
+        const previewButton = button("预览并合并…", "quiet-button", "preview-duplicate-merge", { "data-url": group.url || "" });
+        groupCard.append(urlLine, previewButton);
         if (group.visibleClips.length < group.clips.length) {
           const filterNote = document.createElement("p");
           filterNote.className = "duplicate-group-filter-note";
@@ -3376,6 +3424,108 @@
       }
       section.append(groupList);
       clipList.append(section);
+    }
+
+    function renderDuplicateMergePreview(group) {
+      if (!group || !Array.isArray(group.clips) || group.clips.length < 2) return;
+      duplicateMergeGroup = group;
+      document.querySelector("#duplicateMergeUrl").textContent = String(group.url || "（无网址）");
+      const sources = document.querySelector("#duplicateMergeSources");
+      sources.replaceChildren();
+      const tagList = document.querySelector("#duplicateMergeTags");
+      tagList.replaceChildren();
+      const seenTags = new Set();
+      for (const clip of group.clips) {
+        for (const rawTag of Array.isArray(clip.tags) ? clip.tags : []) {
+          const tag = String(rawTag).trim();
+          const normalized = tag.toLocaleLowerCase();
+          if (!tag || seenTags.has(normalized)) continue;
+          seenTags.add(normalized);
+          const tagItem = document.createElement("li");
+          const tagLabel = document.createElement("span");
+          tagLabel.className = "tag";
+          tagLabel.textContent = tag;
+          tagItem.append(tagLabel);
+          tagList.append(tagItem);
+        }
+
+        const item = document.createElement("li");
+        item.className = "duplicate-merge-source";
+        const keeperLabel = document.createElement("label");
+        keeperLabel.className = "duplicate-merge-keeper";
+        const keeperRadio = document.createElement("input");
+        keeperRadio.type = "radio";
+        keeperRadio.name = "duplicateMergeKeeper";
+        keeperRadio.value = String(clip.id);
+        keeperRadio.checked = clip === group.clips[0];
+        keeperRadio.setAttribute("aria-label", `保留：${clip.title || clip.url || `剪藏 ${clip.id}`}`);
+        const title = document.createElement("span");
+        title.textContent = clip.title || clip.url || `剪藏 ${clip.id}`;
+        keeperLabel.append(keeperRadio, title);
+        const tags = document.createElement("p");
+        tags.className = "duplicate-merge-source-tags";
+        const clipTags = Array.isArray(clip.tags) ? clip.tags.map(String) : [];
+        tags.textContent = clipTags.length ? `来源标签：${clipTags.join("、")}` : "来源标签：无";
+        const notes = document.createElement("p");
+        notes.className = "duplicate-merge-source-notes";
+        const clipNotes = String(clip.notes || "");
+        notes.textContent = `完整备注：${clipNotes || "（无备注）"}`;
+        item.append(keeperLabel, tags, notes);
+        sources.append(item);
+      }
+      document.querySelector("#duplicateMergeTitle").value = String(group.clips[0].title || "");
+      document.querySelector("#duplicateMergeNotes").value = group.clips
+        .map(clip => {
+          const notes = String(clip.notes || "");
+          if (!notes.trim()) return "";
+          const sourceTitle = String(clip.title || `剪藏 ${clip.id}`);
+          return `【来源：${sourceTitle}（剪藏 ${clip.id}）】\n${notes}`;
+        })
+        .filter(Boolean)
+        .join("\n\n");
+      document.querySelector("#duplicateMergeStatus").textContent = "";
+      duplicateMergeBusy = false;
+      document.querySelector("#confirmDuplicateMerge").disabled = false;
+      duplicateMergeDialog.showModal();
+    }
+
+    async function confirmDuplicateMerge() {
+      if (duplicateMergeBusy || !duplicateMergeGroup) return;
+      const selectedKeeper = duplicateMergeDialog.querySelector('input[name="duplicateMergeKeeper"]:checked');
+      const status = document.querySelector("#duplicateMergeStatus");
+      if (!selectedKeeper) {
+        status.textContent = "请选择要保留的收藏。";
+        return;
+      }
+      duplicateMergeBusy = true;
+      document.querySelector("#confirmDuplicateMerge").disabled = true;
+      document.querySelector("#cancelDuplicateMerge").disabled = true;
+      document.querySelector("#cancelDuplicateMergeFooter").disabled = true;
+      status.textContent = "正在合并…";
+      try {
+        await request("/api/clips/duplicates/merge", {
+          method: "POST",
+          body: JSON.stringify({
+            url: duplicateMergeGroup.url,
+            keep_id: Number(selectedKeeper.value),
+            clip_ids: duplicateMergeGroup.clips.map(clip => Number(clip.id)),
+            title: document.querySelector("#duplicateMergeTitle").value,
+            notes: document.querySelector("#duplicateMergeNotes").value
+          })
+        });
+        duplicateMergeDialog.close();
+        showSuccess("重复收藏已合并。保留记录已更新，其他重复记录已移除。");
+        await refresh();
+      } catch (error) {
+        status.textContent = `合并失败：${error.message || "请稍后重试。"}`;
+      } finally {
+        duplicateMergeBusy = false;
+        if (duplicateMergeDialog.open) {
+          document.querySelector("#confirmDuplicateMerge").disabled = false;
+          document.querySelector("#cancelDuplicateMerge").disabled = false;
+          document.querySelector("#cancelDuplicateMergeFooter").disabled = false;
+        }
+      }
     }
 
     function renderClips() {
@@ -4415,6 +4565,11 @@
     clipList.addEventListener("click", async event => {
       const control = event.target.closest("button[data-action]");
       if (!control) return;
+      if (control.dataset.action === "preview-duplicate-merge") {
+        const group = state.duplicateGroups.find(item => String(item.url || "") === control.dataset.url);
+        renderDuplicateMergePreview(group);
+        return;
+      }
       const id = Number(control.dataset.id);
       try {
         if (control.dataset.action === "copy-code-snippet") {
@@ -4486,6 +4641,17 @@
           });
         }
       } catch (error) { showError(error); }
+    });
+
+    document.querySelector("#cancelDuplicateMerge").addEventListener("click", () => duplicateMergeDialog.close());
+    document.querySelector("#cancelDuplicateMergeFooter").addEventListener("click", () => duplicateMergeDialog.close());
+    document.querySelector("#confirmDuplicateMerge").addEventListener("click", confirmDuplicateMerge);
+    duplicateMergeDialog.addEventListener("close", () => {
+      duplicateMergeGroup = null;
+      document.querySelector("#duplicateMergeStatus").textContent = "";
+      document.querySelector("#cancelDuplicateMerge").disabled = false;
+      document.querySelector("#cancelDuplicateMergeFooter").disabled = false;
+      document.querySelector("#confirmDuplicateMerge").disabled = false;
     });
 
     document.querySelector("#addDetailClipToCollection").addEventListener("click", async () => {
