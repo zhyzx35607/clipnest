@@ -738,6 +738,130 @@ class CollectionStore:
 
             return [group for group in groups.values() if group["count"] >= 2]
 
+    def merge_duplicate_clips(
+        self,
+        url: str,
+        keep_id: int | str,
+        clip_ids: list[int | str],
+        title: str,
+        notes: str,
+    ) -> tuple[dict[str, object], list[int]]:
+        requested_url = self._duplicate_url_key(url)
+        if requested_url is None:
+            raise ValueError("请输入有效的 http 或 https 链接")
+        if not isinstance(title, str):
+            raise ValueError("标题必须是字符串")
+        if not isinstance(notes, str):
+            raise ValueError("备注必须是字符串")
+        if not isinstance(clip_ids, list):
+            raise ValueError("剪藏编号必须以列表提供")
+
+        normalized_keep_id = self._normalize_id(keep_id)
+        normalized_ids = [self._normalize_id(clip_id) for clip_id in clip_ids]
+        if len(normalized_ids) < 2 or len(set(normalized_ids)) != len(normalized_ids):
+            raise ValueError("请选择完整且不重复的重复剪藏分组")
+        if normalized_keep_id not in normalized_ids:
+            raise ValueError("保留的剪藏必须属于待合并分组")
+
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            rows = self._connection.execute(
+                "SELECT * FROM clips ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+            group_rows = [
+                row
+                for row in rows
+                if (duplicate_key := self._duplicate_url_key(row["url"])) is not None
+                and duplicate_key[0] == requested_url[0]
+            ]
+            current_ids = {int(row["id"]) for row in group_rows}
+            if current_ids != set(normalized_ids) or len(group_rows) < 2:
+                raise ValueError("重复剪藏分组已变化，请刷新后重试")
+
+            keeper = next(row for row in group_rows if row["id"] == normalized_keep_id)
+            merged_ids = [clip_id for clip_id in normalized_ids if clip_id != normalized_keep_id]
+            preserved_fields = (
+                "source_domain",
+                "content",
+                "language",
+                "source_type",
+                "raw_ocr_text",
+                "corrected_ocr_text",
+                "in_inbox",
+                "completed_at",
+                "archived",
+                "favorite",
+            )
+            if any(
+                any(row[field] != keeper[field] for field in preserved_fields)
+                for row in group_rows
+                if row["id"] != normalized_keep_id
+            ):
+                raise ValueError(
+                    "重复收藏包含不同的正文、来源或状态资料，无法安全合并；请先分别整理后重试"
+                )
+
+            related_tables = (
+                "clip_versions",
+                "clip_images",
+                "clip_collections",
+                "shared_collection_clips",
+                "reading_highlights",
+            )
+            for table in related_tables:
+                placeholders = ", ".join("?" for _ in merged_ids)
+                if self._connection.execute(
+                    f"SELECT 1 FROM {table} WHERE clip_id IN ({placeholders}) LIMIT 1",
+                    merged_ids,
+                ).fetchone():
+                    raise ValueError(
+                        "待删除的重复收藏包含版本、图片、收藏集或阅读标注，无法安全合并；"
+                        "请先分别整理后重试"
+                    )
+            snapshots_table = self._connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'offline_snapshots'"
+            ).fetchone()
+            if snapshots_table and self._connection.execute(
+                "SELECT 1 FROM offline_snapshots WHERE clip_id IN ("
+                + ", ".join("?" for _ in merged_ids)
+                + ") LIMIT 1",
+                merged_ids,
+            ).fetchone():
+                raise ValueError(
+                    "待删除的重复收藏包含离线网页正文，无法安全合并；请先分别整理后重试"
+                )
+
+            tags: list[str] = []
+            for row in group_rows:
+                tag_rows = self._connection.execute(
+                    "SELECT tag FROM clip_tags WHERE clip_id = ? ORDER BY lower(tag), tag",
+                    (row["id"],),
+                ).fetchall()
+                tags.extend(str(tag_row["tag"]) for tag_row in tag_rows)
+            merged_tags = self._normalize_tags(tags)
+            next_title = title.strip()
+            next_notes = notes.strip()
+            if self._is_code_source_type(keeper["source_type"]) and any(
+                (next_title != keeper["title"], next_notes != keeper["notes"])
+            ):
+                self._insert_clip_version(normalized_keep_id, keeper)
+
+            self._connection.execute(
+                "UPDATE clips SET title = ?, notes = ?, updated_at = ? WHERE id = ?",
+                (next_title, next_notes, self._now(), normalized_keep_id),
+            )
+            self._connection.execute(
+                "DELETE FROM clip_tags WHERE clip_id = ?", (normalized_keep_id,)
+            )
+            self._connection.executemany(
+                "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)",
+                ((normalized_keep_id, tag) for tag in merged_tags),
+            )
+            self._connection.executemany(
+                "DELETE FROM clips WHERE id = ?", ((clip_id,) for clip_id in merged_ids)
+            )
+            return self._get_clip(normalized_keep_id), merged_ids
+
     def find_similar_clips(
         self,
         content: str,
@@ -1714,52 +1838,16 @@ class CollectionStore:
     @staticmethod
     def _duplicate_url_key(
         url: str,
-    ) -> tuple[tuple[str, str, str, str, bool], str] | None:
-        candidate = url.strip() if isinstance(url, str) else ""
+    ) -> tuple[str, str] | None:
+        candidate = url if isinstance(url, str) else ""
         try:
             parsed = urlsplit(candidate)
             hostname = parsed.hostname
         except ValueError:
             return None
-        scheme = parsed.scheme.lower()
-        if scheme not in {"http", "https"} or not hostname:
+        if parsed.scheme.lower() not in {"http", "https"} or not hostname:
             return None
-
-        userinfo, separator, host_port = parsed.netloc.rpartition("@")
-        netloc_prefix = f"{userinfo}@" if separator else ""
-        if host_port.startswith("["):
-            host_end = host_port.find("]")
-            if host_end < 0:
-                return None
-            host = host_port[1:host_end]
-            port = host_port[host_end + 1 :]
-            if port and not port.startswith(":"):
-                return None
-            normalized_netloc = f"{netloc_prefix}[{host.lower()}]{port}"
-        else:
-            if host_port.count(":") > 1:
-                return None
-            host, port_separator, port = host_port.partition(":")
-            normalized_netloc = (
-                f"{netloc_prefix}{host.lower()}"
-                f"{port_separator}{port if port_separator else ''}"
-            )
-        if not host:
-            return None
-
-        fragment_free_url = candidate.split("#", 1)[0]
-        has_query_delimiter = "?" in fragment_free_url
-        key = (
-            scheme,
-            normalized_netloc,
-            parsed.path,
-            parsed.query,
-            has_query_delimiter,
-        )
-        display_url = f"{scheme}://{normalized_netloc}{parsed.path}"
-        if has_query_delimiter:
-            display_url += f"?{parsed.query}"
-        return key, display_url
+        return candidate, candidate
 
     @staticmethod
     def _normalize_source_filter(source: str) -> str:

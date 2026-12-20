@@ -1,0 +1,3 @@
+PASS: duplicate bookmark merge preview/cancel/confirm, UI search/tag filtering, reload, and SQLite integrity verified.
+Evidence: /tmp/cmerge-r2/clipnest-duplicate-bookmark-merge-2edc181t/evidence
+Database: /tmp/cmerge-r2/clipnest-duplicate-bookmark-merge-2edc181t/data/clipnest.sqlite3

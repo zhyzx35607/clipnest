@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,6 +75,121 @@ class DuplicateBookmarksAPITests(unittest.TestCase):
                     created_bookmarks,
                 )
                 self.assertEqual(changes_after_request, changes_before_request)
+            finally:
+                store = getattr(app.state, "collection_store", None)
+                if store is not None:
+                    store.close()
+
+    def test_confirms_duplicate_merge_and_keeps_union_of_tags(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "clipnest.sqlite3")
+            try:
+                with TestClient(app) as client:
+                    duplicate_url = "https://example.test/merge"
+                    first_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": duplicate_url,
+                            "title": "第一条",
+                            "notes": "第一条备注",
+                            "tags": ["共享标签", "来源标签甲"],
+                        },
+                    )
+                    second_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": duplicate_url,
+                            "title": "第二条",
+                            "notes": "第二条备注",
+                            "tags": ["共享标签", "来源标签乙"],
+                        },
+                    )
+                    unique_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": "https://example.test/unique",
+                            "title": "不重复的收藏",
+                            "notes": "唯一备注",
+                            "tags": ["唯一标签"],
+                        },
+                    )
+                    self.assertEqual(first_response.status_code, 201)
+                    self.assertEqual(second_response.status_code, 201)
+                    self.assertEqual(unique_response.status_code, 201)
+                    first = first_response.json()
+                    second = second_response.json()
+                    unique = unique_response.json()
+
+                    response = client.post(
+                        "/api/clips/duplicates/merge",
+                        json={
+                            "url": duplicate_url,
+                            "keep_id": second["id"],
+                            "clip_ids": [first["id"], second["id"]],
+                            "title": "合并后的标题",
+                            "notes": "合并后的备注",
+                        },
+                    )
+                    self.assertEqual(response.status_code, 200, response.text)
+                    result = response.json()
+                    self.assertEqual(result["clip"]["id"], second["id"])
+                    self.assertEqual(result["clip"]["url"], duplicate_url)
+                    self.assertEqual(result["clip"]["title"], "合并后的标题")
+                    self.assertEqual(result["clip"]["notes"], "合并后的备注")
+                    self.assertEqual(
+                        set(result["clip"]["tags"]),
+                        {"共享标签", "来源标签甲", "来源标签乙"},
+                    )
+                    self.assertIn(first["id"], result["merged_ids"])
+
+                    remaining = {
+                        clip["id"]: clip
+                        for clip in app.state.collection_store.list_clips()
+                    }
+                    self.assertEqual(set(remaining), {second["id"], unique["id"]})
+                    self.assertEqual(remaining[unique["id"]], unique)
+                    duplicates_response = client.get("/api/clips/duplicates")
+                    self.assertEqual(duplicates_response.status_code, 200)
+                    self.assertEqual(duplicates_response.json(), {"groups": [], "duplicate_count": 0})
+            finally:
+                store = getattr(app.state, "collection_store", None)
+                if store is not None:
+                    store.close()
+
+    def test_rejects_stale_incomplete_merge_without_database_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "clipnest.sqlite3"
+            app = create_app(database)
+            try:
+                with TestClient(app) as client:
+                    duplicate_url = "https://example.test/stale-merge"
+                    created = [
+                        client.post(
+                            "/api/clips",
+                            json={"url": duplicate_url, "title": title},
+                        ).json()
+                        for title in ("第一条", "第二条", "第三条")
+                    ]
+                    store = app.state.collection_store
+                    with sqlite3.connect(database) as connection:
+                        before = list(connection.iterdump())
+
+                    response = client.post(
+                        "/api/clips/duplicates/merge",
+                        json={
+                            "url": duplicate_url,
+                            "keep_id": created[0]["id"],
+                            "clip_ids": [created[0]["id"], created[1]["id"]],
+                            "title": "不应保存",
+                            "notes": "不应保存",
+                        },
+                    )
+                    self.assertIn(response.status_code, {400, 409, 422}, response.text)
+
+                    with sqlite3.connect(database) as connection:
+                        self.assertEqual(list(connection.iterdump()), before)
+                    self.assertEqual(len(store.list_duplicate_groups()), 1)
+                    self.assertEqual(store.list_duplicate_groups()[0]["count"], 3)
             finally:
                 store = getattr(app.state, "collection_store", None)
                 if store is not None:
