@@ -13,6 +13,7 @@ from typing import Sequence
 from urllib.parse import quote, urlsplit
 
 from clipnest.collections import CollectionStore
+from clipnest.offline_snapshots import SnapshotStore
 from clipnest.snippet_templates import SnippetTemplateStore
 
 
@@ -33,6 +34,7 @@ class BundleExportService:
     ) -> None:
         self.store = store
         self.template_store = template_store
+        self._snapshot_store: SnapshotStore | None = None
 
     def preview(
         self,
@@ -41,7 +43,11 @@ class BundleExportService:
         template_ids: Sequence[int | str] = (),
     ) -> dict[str, object]:
         normalized_format = self._normalize_format(export_format)
-        items = self._selected_items(clip_ids, template_ids)
+        items = self._selected_items(
+            clip_ids,
+            template_ids,
+            restore_snapshot_content=normalized_format == "markdown",
+        )
         filenames = self._archive_filenames(
             items, include_code=normalized_format == "zip"
         )
@@ -90,7 +96,11 @@ class BundleExportService:
         template_ids: Sequence[int | str] = (),
     ) -> ExportFile:
         normalized_format = self._normalize_format(export_format)
-        items = self._selected_items(clip_ids, template_ids)
+        items = self._selected_items(
+            clip_ids,
+            template_ids,
+            restore_snapshot_content=normalized_format == "markdown",
+        )
         if not items:
             raise ValueError("请至少选择一条收藏内容")
 
@@ -114,6 +124,8 @@ class BundleExportService:
         self,
         clip_ids: Sequence[int | str],
         template_ids: Sequence[int | str],
+        *,
+        restore_snapshot_content: bool,
     ) -> list[dict[str, object]]:
         clips = [self.store.get_clip(clip_id) for clip_id in self._unique_ids(clip_ids)]
         templates = []
@@ -125,11 +137,16 @@ class BundleExportService:
                 for template_id in self._unique_ids(template_ids)
             ]
 
-        items = [self._clip_item(clip) for clip in clips]
+        items = [
+            self._clip_item(clip, restore_snapshot_content=restore_snapshot_content)
+            for clip in clips
+        ]
         items.extend(self._template_item(template) for template in templates)
         return items
 
-    def _clip_item(self, clip: dict[str, object]) -> dict[str, object]:
+    def _clip_item(
+        self, clip: dict[str, object], *, restore_snapshot_content: bool
+    ) -> dict[str, object]:
         source_type = str(clip["source_type"])
         normalized_source_type = re.sub(r"[\s-]+", "_", source_type.lower())
         if normalized_source_type == "code_snippet":
@@ -142,6 +159,15 @@ class BundleExportService:
             "link": "链接",
         }.get(source_type, "收藏")
         image = self.store.get_clip_image(clip["id"]) if source_type == "image" else None
+        content = str(clip["content"])
+        if restore_snapshot_content and not content:
+            if self._snapshot_store is None:
+                self._snapshot_store = SnapshotStore(
+                    self.store.database_path, initialize=False
+                )
+            snapshot = self._snapshot_store.load_snapshot(int(clip["id"]))
+            if snapshot is not None:
+                content = str(snapshot["content"])
         return {
             "key": f"clip-{clip['id']}",
             "id": clip["id"],
@@ -155,7 +181,7 @@ class BundleExportService:
             "created_at": str(clip["created_at"]),
             "source": str(clip["url"] or clip["source_domain"] or "未记录来源"),
             "url": str(clip["url"]),
-            "content": str(clip["content"]),
+            "content": content,
             "notes": str(clip["notes"]),
             "raw_ocr_text": str(clip["raw_ocr_text"]),
             "corrected_ocr_text": str(clip["corrected_ocr_text"]),

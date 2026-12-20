@@ -117,7 +117,7 @@ def fetch_page(url: str) -> dict[str, str]:
 class SnapshotStore:
     """Store one offline text snapshot per clip in the clip database."""
 
-    def __init__(self, database_path: str | Path) -> None:
+    def __init__(self, database_path: str | Path, *, initialize: bool = True) -> None:
         self.database_path = str(database_path)
         if self.database_path != ":memory:" and not self.database_path.startswith("file:"):
             self.database_path = str(Path(self.database_path).expanduser())
@@ -127,7 +127,8 @@ class SnapshotStore:
             if self.database_path == ":memory:"
             else None
         )
-        self._initialize()
+        if initialize:
+            self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
         if self._memory_connection is not None:
@@ -165,6 +166,11 @@ class SnapshotStore:
     def load_snapshot(self, clip_id: int) -> dict[str, object] | None:
         with self._lock, self._connect() as connection:
             connection.row_factory = sqlite3.Row
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                "AND name = 'offline_snapshots'"
+            ).fetchone() is None:
+                return None
             row = connection.execute(
                 "SELECT clip_id, title, source_url, content, saved_at "
                 "FROM offline_snapshots WHERE clip_id = ?",

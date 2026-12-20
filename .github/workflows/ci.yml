@@ -77,7 +77,7 @@ jobs:
         run: python scripts/smoke_collection_markdown_export.py
       - name: 验证所选剪藏 Markdown 导出
         run: python scripts/smoke_clip_collection_export.py
-      - name: 验证筛选结果 Markdown 导出
+      - name: 验证已选剪藏离线 Markdown 导出
         run: python scripts/smoke_clip_markdown_export.py
       - name: 验证剪藏来源网站筛选与恢复列表
         run: python scripts/smoke_clip_domain_filter.py

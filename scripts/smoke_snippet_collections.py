@@ -215,12 +215,45 @@ def run_browser_smoke(
             page.locator("#snippetQueryFilter").fill(SECOND_MARKER)
             wait_for_clip_ids(page, [second_clip_id])
             page.wait_for_function(
-                "expected => document.querySelector('#codeSnippetMergePreview').value === expected",
-                arg=FIRST_CONTENT,
+                "document.querySelector('#codeSnippetMergePreview').value === ''",
             )
-            page.locator(
+            assert (
+                page.locator("#codeSnippetMergeCount").inner_text()
+                == "已选 0 段代码"
+            )
+            second_checkbox = page.locator(
                 f'#clipList input[data-clip-id="{second_clip_id}"]'
-            ).check()
+            )
+            assert not second_checkbox.is_checked()
+            second_checkbox.check()
+            page.wait_for_function(
+                "expected => document.querySelector('#codeSnippetMergePreview').value === expected",
+                arg=SECOND_CONTENT,
+            )
+            assert (
+                page.locator("#codeSnippetMergeCount").inner_text()
+                == "已选 1 段代码"
+            )
+
+            page.locator("#snippetQueryFilter").fill("")
+            wait_for_clip_ids(page, [first_clip_id, second_clip_id])
+            page.wait_for_function(
+                "document.querySelector('#codeSnippetMergePreview').value === ''",
+            )
+            assert (
+                page.locator("#codeSnippetMergeCount").inner_text()
+                == "已选 0 段代码"
+            )
+            first_checkbox = page.locator(
+                f'#clipList input[data-clip-id="{first_clip_id}"]'
+            )
+            second_checkbox = page.locator(
+                f'#clipList input[data-clip-id="{second_clip_id}"]'
+            )
+            assert not first_checkbox.is_checked()
+            assert not second_checkbox.is_checked()
+            first_checkbox.check()
+            second_checkbox.check()
             combined_content = f"{FIRST_CONTENT}\n\n{SECOND_CONTENT}"
             page.wait_for_function(
                 "expected => document.querySelector('#codeSnippetMergePreview').value === expected",

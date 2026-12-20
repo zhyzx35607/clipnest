@@ -547,7 +547,7 @@
       <section class="section bulk-export-bar" aria-label="批量操作与导出">
         <div class="bulk-export-options">
           <label for="selectAllVisible"><input id="selectAllVisible" type="checkbox">全选当前结果</label>
-          <span class="bulk-export-status" id="bulkExportStatus" aria-live="polite">已选 0 条，请先勾选要导出的剪藏。更换筛选后已选内容会保留，可跨标签与搜索结果累积。</span>
+          <span class="bulk-export-status" id="bulkExportStatus" aria-live="polite">已选 0 条，请先勾选要导出的剪藏。更换筛选条件会清空已选内容。</span>
         </div>
         <div class="bulk-export-options">
           <button class="primary-button" id="archiveSelected" type="button">批量归档</button>
@@ -1005,6 +1005,8 @@
     let bundleImportReadId = 0;
     let snippetMarkdownImportBusy = false;
     let refreshRequestId = 0;
+    let clipSelectionFilterKey = null;
+    let clipFiltersPending = false;
     let codeHistoryVersions = [];
     let codeHistoryRequestId = 0;
     let codeHistoryCompareRequestId = 0;
@@ -2480,20 +2482,20 @@
       renderSelectedClipReview();
       renderCodeSnippetMerge();
       document.querySelector("#bulkExportStatus").textContent = selectedCount === 0
-        ? "已选 0 条，请先勾选要导出的剪藏。更换筛选后已选内容会保留，可跨标签与搜索结果累积。"
-        : `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
+        ? "已选 0 条，请先勾选要导出的剪藏。更换筛选条件会清空已选内容。"
+        : `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选条件会清空已选内容。`;
       document.querySelector("#clearExportSelection").disabled = selectedCount === 0;
-      document.querySelector("#previewBundleExport").disabled = selectedCount === 0;
-      document.querySelector("#downloadSelectedCodeZip").disabled = selectedCodeCount === 0 || selectedCodeZipDownloadBusy;
+      document.querySelector("#previewBundleExport").disabled = clipFiltersPending || selectedCount === 0;
+      document.querySelector("#downloadSelectedCodeZip").disabled = clipFiltersPending || selectedCodeCount === 0 || selectedCodeZipDownloadBusy;
 
       const collectionBookmarkButton = document.querySelector("#exportSelectedBookmarks");
       const selectedBookmarkCount = selectedClips().length;
       collectionBookmarkButton.hidden = selectedBookmarkCount === 0;
-      collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
-      document.querySelector("#downloadSelectedMarkdown").disabled = selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
+      collectionBookmarkButton.disabled = clipFiltersPending || selectedBookmarkCount === 0;
+      document.querySelector("#downloadSelectedMarkdown").disabled = clipFiltersPending || selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
       const filteredClipCount = state.clips.length;
       const filteredMarkdownButton = document.querySelector("#downloadFilteredMarkdown");
-      filteredMarkdownButton.disabled = !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredMarkdownDownloadBusy;
+      filteredMarkdownButton.disabled = clipFiltersPending || !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredMarkdownDownloadBusy;
       document.querySelector("#filteredMarkdownExportStatus").textContent = filteredMarkdownDownloadBusy
         ? "正在生成当前筛选结果的 Markdown…"
         : filteredMarkdownDownloadStatusMessage || (allClipsLoadFailed
@@ -2504,8 +2506,8 @@
               ? "当前筛选结果为空，暂无可导出的 Markdown。"
               : `当前筛选结果共 ${filteredClipCount} 条剪藏。`);
       const filteredCodeClipCount = filteredCodeClips().length;
-      document.querySelector("#downloadFilteredCodeMarkdown").disabled = filteredCodeClipCount === 0 || filteredCodeMarkdownDownloadBusy;
-      document.querySelector("#downloadFilteredCodeHtml").disabled = filteredCodeClipCount === 0 || filteredCodeHtmlDownloadBusy;
+      document.querySelector("#downloadFilteredCodeMarkdown").disabled = clipFiltersPending || filteredCodeClipCount === 0 || filteredCodeMarkdownDownloadBusy;
+      document.querySelector("#downloadFilteredCodeHtml").disabled = clipFiltersPending || filteredCodeClipCount === 0 || filteredCodeHtmlDownloadBusy;
       document.querySelector("#filteredCodeExportStatus").textContent = filteredCodeClipCount === 0
         ? "当前筛选结果中没有代码片段可导出。"
         : "";
@@ -2515,7 +2517,11 @@
       const selectAll = document.querySelector("#selectAllVisible");
       selectAll.checked = visibleIds.length > 0 && visibleSelected === visibleIds.length;
       selectAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleIds.length;
-      selectAll.disabled = visibleIds.length === 0;
+      selectAll.disabled = clipFiltersPending || visibleIds.length === 0;
+      for (const control of clipList.querySelectorAll("input[data-clip-id]")) {
+        control.checked = state.selectedClipIds.has(Number(control.dataset.clipId));
+        control.disabled = clipFiltersPending;
+      }
       document.querySelector("#archiveSelected").disabled = archiveActionBusy;
       document.querySelector("#unarchiveSelected").disabled = archiveActionBusy;
       updateSnippetLibraryExportControls();
@@ -2550,6 +2556,11 @@
         state.selectedClipIds.delete(clip.id);
         state.selectedCodeSnippetOrder = state.selectedCodeSnippetOrder.filter(id => id !== clip.id);
       }
+    }
+
+    function clearClipSelection() {
+      state.selectedClipIds.clear();
+      state.selectedCodeSnippetOrder = [];
     }
 
     function updateTemplateExportControls() {
@@ -3505,8 +3516,28 @@
       updateBulkExportControls();
     }
 
+    function clipFilterParams(filters = state) {
+      const params = new URLSearchParams();
+      if (filters.selectedCollection !== null) params.set("collection", filters.selectedCollection);
+      for (const tag of filters.tags) params.append("tags", tag);
+      if (filters.source) params.set("source", filters.source);
+      if (filters.query) params.set("q", filters.query);
+      if (filters.snippetQuery) params.set("snippet_q", filters.snippetQuery);
+      if (filters.language) params.set("language", filters.language);
+      if (filters.archivedFilter !== "all") params.set("archived", filters.archivedFilter);
+      if (filters.favoritedOnly) params.set("favorited_only", "true");
+      return params;
+    }
+
     async function refresh() {
       const requestId = ++refreshRequestId;
+      const params = clipFilterParams();
+      const filterKey = params.toString();
+      if (filterKey !== clipSelectionFilterKey) {
+        clearClipSelection();
+        clipSelectionFilterKey = filterKey;
+      }
+      clipFiltersPending = true;
       clearError();
       filteredMarkdownDownloadStatusMessage = "";
       allClipsLoaded = false;
@@ -3520,15 +3551,6 @@
       clipList.setAttribute("aria-busy", "true");
       clipList.innerHTML = '<div class="loading">正在载入剪藏…</div>';
       try {
-        const params = new URLSearchParams();
-        if (state.selectedCollection !== null) params.set("collection", state.selectedCollection);
-        for (const tag of state.tags) params.append("tags", tag);
-        if (state.source) params.set("source", state.source);
-        if (state.query) params.set("q", state.query);
-        if (state.snippetQuery) params.set("snippet_q", state.snippetQuery);
-        if (state.language) params.set("language", state.language);
-        if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
-        if (state.favoritedOnly) params.set("favorited_only", "true");
         const duplicateGroupsPromise = request("/api/clips/duplicates")
           .then(data => ({ data }))
           .catch(error => ({ error }));
@@ -3542,12 +3564,14 @@
         state.collections = collections;
         state.allClips = allClips;
         allClipsLoaded = true;
-        const existingClipIds = new Set(allClips.map(clip => clip.id));
+        const currentClipIds = new Set(clips.map(clip => clip.id));
         for (const id of state.selectedClipIds) {
-          if (!existingClipIds.has(id)) state.selectedClipIds.delete(id);
+          if (!currentClipIds.has(id)) state.selectedClipIds.delete(id);
         }
+        state.selectedCodeSnippetOrder = state.selectedCodeSnippetOrder.filter(id => state.selectedClipIds.has(id));
         state.allCount = allClips.length;
         state.clips = clips;
+        clipFiltersPending = false;
         state.inboxClips = inbox.clips;
         state.inboxCount = inbox.count;
         renderCompareClipChoices();
@@ -3583,6 +3607,7 @@
         }
       } catch (error) {
         if (requestId !== refreshRequestId) return;
+        clipFiltersPending = false;
         allClipsLoadFailed = true;
         updateSnippetLibraryExportControls();
         updateBulkExportControls();
@@ -4159,18 +4184,24 @@
       } catch (error) { showError(error); }
     });
 
+    function readClipFilters() {
+      const collection = document.querySelector("#collectionFilter").value;
+      return {
+        selectedCollection: collection ? Number(collection) : null,
+        query: document.querySelector("#queryFilter").value.trim(),
+        snippetQuery: document.querySelector("#snippetQueryFilter").value.trim(),
+        language: document.querySelector("#languageFilter").value.trim(),
+        tags: normalizedFilterTags(document.querySelector("#tagFilter").value),
+        source: document.querySelector("#sourceFilter").value.trim(),
+        archivedFilter: document.querySelector("#archivedFilter").value,
+        favoritedOnly: document.querySelector("#favoritedOnlyFilter").checked
+      };
+    }
+
     function applyFilters() {
       clearTimeout(filterTimeout);
-      const collection = document.querySelector("#collectionFilter").value;
-      state.selectedCollection = collection ? Number(collection) : null;
-      state.query = document.querySelector("#queryFilter").value.trim();
-      state.snippetQuery = document.querySelector("#snippetQueryFilter").value.trim();
-      state.language = document.querySelector("#languageFilter").value.trim();
-      state.tags = normalizedFilterTags(document.querySelector("#tagFilter").value);
+      Object.assign(state, readClipFilters());
       state.tag = state.tags.join(", ");
-      state.source = document.querySelector("#sourceFilter").value.trim();
-      state.archivedFilter = document.querySelector("#archivedFilter").value;
-      state.favoritedOnly = document.querySelector("#favoritedOnlyFilter").checked;
       renderPageMode();
       return refresh();
     }
@@ -4178,6 +4209,11 @@
     function scheduleFilterRefresh() {
       clearTimeout(filterTimeout);
       refreshRequestId += 1;
+      if (clipFilterParams(readClipFilters()).toString() !== clipSelectionFilterKey) {
+        clearClipSelection();
+      }
+      clipFiltersPending = true;
+      updateBulkExportControls();
       filterTimeout = setTimeout(applyFilters, 250);
     }
 
@@ -4266,8 +4302,7 @@
       } catch (error) { showError(error); }
     });
     document.querySelector("#clearExportSelection").addEventListener("click", () => {
-      state.selectedClipIds.clear();
-      state.selectedCodeSnippetOrder = [];
+      clearClipSelection();
       renderClips();
     });
     async function setSelectedClipsArchived(archived) {

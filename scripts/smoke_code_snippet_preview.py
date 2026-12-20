@@ -29,8 +29,9 @@ SERVER_START_TIMEOUT_SECONDS = 30
 
 
 def use_short_temp_directory() -> None:
-    os.environ["TMPDIR"] = "/tmp"
-    tempfile.tempdir = "/tmp"
+    temp_directory = os.environ.get("TMPDIR") or tempfile.gettempdir()
+    os.environ["TMPDIR"] = temp_directory
+    tempfile.tempdir = temp_directory
 
 
 def reserve_port() -> int:

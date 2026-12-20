@@ -22,8 +22,9 @@ HTML_LIKE = '<img src=x onerror="window.__clipnestHitXss=1">'
 
 def use_short_temp_directory() -> None:
     """Keep Chromium's profile/socket paths short in deep CI workspaces."""
-    os.environ["TMPDIR"] = "/tmp"
-    tempfile.tempdir = "/tmp"
+    temp_directory = os.environ.get("TMPDIR") or tempfile.gettempdir()
+    os.environ["TMPDIR"] = temp_directory
+    tempfile.tempdir = temp_directory
 
 
 def fixture_content() -> str:

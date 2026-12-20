@@ -266,13 +266,13 @@ const expected = '各位好，林青负责「ClipNest 下一版」，项目将�
 
     await page.locator('#templateName').fill(templateName);
     await page.locator('#templateBody').fill(templateBody);
-    assert.equal(await page.locator('#templateFields input[data-template-field="姓名"]').count(), 1,
+    assert.equal(await page.locator('#templateFields textarea[data-template-field="姓名"]').count(), 1,
       '重复的姓名字段只应生成一个输入框');
-    assert.equal(await page.locator('#templateFields input[data-template-field="项目"]').count(), 1);
-    assert.equal(await page.locator('#templateFields input[data-template-field="日期"]').count(), 1);
-    await page.locator('#templateFields input[data-template-field="姓名"]').fill('林青');
-    await page.locator('#templateFields input[data-template-field="项目"]').fill('ClipNest 下一版');
-    await page.locator('#templateFields input[data-template-field="日期"]').fill('2027年1月5日');
+    assert.equal(await page.locator('#templateFields textarea[data-template-field="项目"]').count(), 1);
+    assert.equal(await page.locator('#templateFields textarea[data-template-field="日期"]').count(), 1);
+    await page.locator('#templateFields textarea[data-template-field="姓名"]').fill('林青');
+    await page.locator('#templateFields textarea[data-template-field="项目"]').fill('ClipNest 下一版');
+    await page.locator('#templateFields textarea[data-template-field="日期"]').fill('2027年1月5日');
     assert.equal(await page.locator('#templatePreview').textContent(), expected,
       '编辑字段时预览应立即生成完整通知');
 
@@ -330,10 +330,10 @@ const expected = '各位好，林青负责「ClipNest 下一版」，项目将�
     await openTemplate.click();
     await page.locator('#templateDialog[open]').waitFor();
     assert.equal(await page.locator('#templateName').inputValue(), templateName);
-    assert.equal(await page.locator('#templateFields input[data-template-field="姓名"]').count(), 1);
-    await page.locator('#templateFields input[data-template-field="姓名"]').fill('林青');
-    await page.locator('#templateFields input[data-template-field="项目"]').fill('ClipNest 下一版');
-    await page.locator('#templateFields input[data-template-field="日期"]').fill('2027年1月5日');
+    assert.equal(await page.locator('#templateFields textarea[data-template-field="姓名"]').count(), 1);
+    await page.locator('#templateFields textarea[data-template-field="姓名"]').fill('林青');
+    await page.locator('#templateFields textarea[data-template-field="项目"]').fill('ClipNest 下一版');
+    await page.locator('#templateFields textarea[data-template-field="日期"]').fill('2027年1月5日');
     assert.equal(await page.locator('#templatePreview').textContent(), expected);
   } finally {
     await browser.close();
@@ -1702,7 +1702,7 @@ def create_bundle_export_fixtures(base_url: str, source_url: str) -> tuple[list[
 def bundle_export_browser_smoke(
     base_url: str, directory: Path, expected_titles: set[str]
 ) -> None:
-    """在页面中筛选、累计选择并通过浏览器下载三种格式。"""
+    """在页面中验证筛选清空、重新选择并通过浏览器下载三种格式。"""
     directory.mkdir()
     browser_script = r"""
 const assert = require('node:assert/strict');
@@ -1759,10 +1759,16 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     await page.locator('#queryFilter').fill('批量验证图片');
     await filter.locator('button[type="submit"]').click();
     await page.waitForFunction(() => document.querySelector('#resultCount')?.textContent === '找到 1 条剪藏');
+    await page.waitForFunction(() =>
+      document.querySelector('#clipList button.clip-title[data-action="open-clip"]')?.textContent.trim() === '批量验证图片'
+    );
     assert.equal(await page.locator('#clipList input[data-clip-id]:checked').count(), 0);
-    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 1 条/);
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 0 条/);
+    assert.equal(await page.locator('#selectedClipOrder .selected-clip-title').count(), 0);
+    assert.equal(await page.locator('#previewBundleExport').isDisabled(), true);
+    assert.equal(await page.locator('#downloadSelectedMarkdown').isDisabled(), true);
     await page.locator('#clipList input[data-clip-id]').check();
-    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 2 条/);
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 1 条/);
 
     await page.locator('#queryFilter').fill('批量验证');
     await filter.locator('button[type="submit"]').click();
@@ -1772,9 +1778,19 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
     assert.deepEqual(visibleTitles, [...expectedTitles].sort(), '搜索应显示三条真实剪藏');
     assert.equal(
       await page.locator('#clipList input[data-clip-id]:checked').count(),
-      2,
-      '更换筛选后应保留从不可见标签筛选中选择的剪藏'
+      0,
+      '更换筛选后应清空此前选择的剪藏'
     );
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 0 条/);
+    assert.equal(await page.locator('#selectedClipOrder .selected-clip-title').count(), 0);
+    assert.equal(await page.locator('#previewBundleExport').isDisabled(), true);
+    assert.equal(await page.locator('#downloadSelectedMarkdown').isDisabled(), true);
+    for (const title of ['批量验证文字', '批量验证图片']) {
+      const record = originalRecords.find(clip => clip.title === title);
+      assert.ok(record, `应找到 ${title} 的原始收藏记录`);
+      await page.locator(`#clipList input[data-clip-id="${record.id}"]`).check();
+    }
+    assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 2 条/);
     await page.locator('#selectAllVisible').check();
     assert.match(await page.locator('#bulkExportStatus').textContent(), /已选 3 条/);
     await page.locator('#selectedClipOrder button[aria-label="将“批量验证图片”上移"]').click();
@@ -1932,7 +1948,7 @@ const [baseUrl, downloadDirectory, ...expectedTitles] = process.argv.slice(1);
         ) == image_name
     print(
         f"{directory.name} 浏览器标签“中文”命中 1 条，搜索“批量验证图片”命中 1 条，"
-        "跨筛选累积选择后全选共 3 条"
+        "更换筛选清空后重新选择并全选共 3 条"
     )
     for destination in (markdown_files[0], json_files[0], zip_files[0]):
         print(f"{directory.name} 下载 {destination.name}，{destination.stat().st_size} 字节，3 条收藏")

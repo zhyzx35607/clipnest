@@ -339,24 +339,28 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
     @app.post("/api/bundle-export/preview")
     def preview_bundle_export(
         payload: BundleExportInput,
+        request: Request,
         store: CollectionStore = Depends(get_store),
-        templates: SnippetTemplateStore = Depends(get_template_store),
     ) -> dict:
+        template_ids = [] if payload.all_snippets else payload.template_ids
+        templates = get_template_store(request, store) if template_ids else None
         exporter = BundleExportService(store, templates)
         clip_ids = resolve_bundle_clip_ids(payload, store)
         return exporter.preview(
             clip_ids,
             payload.format,
-            template_ids=[] if payload.all_snippets else payload.template_ids,
+            template_ids=template_ids,
         )
 
     @app.post("/api/bundle-export/download")
     def download_bundle_export(
         payload: BundleExportInput,
+        request: Request,
         store: CollectionStore = Depends(get_store),
-        templates: SnippetTemplateStore = Depends(get_template_store),
     ) -> Response:
         clip_ids = resolve_bundle_clip_ids(payload, store)
+        template_ids = [] if payload.all_snippets else payload.template_ids
+        templates = get_template_store(request, store) if template_ids else None
         if payload.tags and not clip_ids and not payload.template_ids:
             raise HTTPException(
                 status_code=422,
@@ -365,7 +369,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         export_file = BundleExportService(store, templates).export(
             clip_ids,
             payload.format,
-            template_ids=[] if payload.all_snippets else payload.template_ids,
+            template_ids=template_ids,
         )
         return Response(
             content=export_file.content,
