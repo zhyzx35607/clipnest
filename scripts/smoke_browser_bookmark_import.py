@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+"""通过真实 Chromium 验证浏览器书签预览、取消和导入。"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SEED_URL = "https://already.example.test/guide"
+GUIDE_URL = "https://docs.example.test/migration"
+SEED_CLIP = {"url": SEED_URL, "title": "数据库已有收藏", "tags": ["预置标签"]}
+EXPECTED_CLIPS = {
+    SEED_URL: "数据库已有收藏",
+    GUIDE_URL: "迁移操作指南",
+}
+EXPECTED_TAGS = {
+    SEED_URL: {"预置标签"},
+    GUIDE_URL: {"工程 / 参考资料"},
+}
+
+
+class BookmarkTargetHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.server.bookmark_hits.append(self.path)
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, format_string: str, *args: object) -> None:
+        return
+
+
+def free_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def start_bookmark_target() -> tuple[ThreadingHTTPServer, threading.Thread, str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BookmarkTargetHandler)
+    server.bookmark_hits = []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address
+    return server, thread, f"http://{host}:{port}/bookmarks/must-not-fetch"
+
+
+def request(base_url: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    request_object = Request(
+        f"{base_url}{path}",
+        data=data,
+        method="POST" if data is not None else "GET",
+        headers={"Content-Type": "application/json"} if data is not None else {},
+    )
+    try:
+        with urlopen(request_object, timeout=15) as response:
+            content = response.read()
+            return json.loads(content) if content else None
+    except HTTPError as error:
+        details = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(
+            f"{request_object.method} {path} returned {error.code}: {details}"
+        ) from error
+
+
+def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
+    port = free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    environment = os.environ.copy()
+    source_path = str(ROOT / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (source_path, environment.get("PYTHONPATH", "")) if part
+    )
+    environment["CLIPNEST_DB_PATH"] = str(database_path)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "clipnest.app:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--log-level",
+            "warning",
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    for _ in range(300):
+        if server.poll() is not None:
+            details = stop_server(server)
+            raise RuntimeError(f"FastAPI server exited during startup:\n{details}")
+        try:
+            with urlopen(f"{base_url}/", timeout=2) as response:
+                if response.status == 200:
+                    return server, base_url
+        except (URLError, TimeoutError, ConnectionError):
+            time.sleep(0.1)
+    details = stop_server(server)
+    raise RuntimeError(f"FastAPI server did not become ready within 30 seconds:\n{details}")
+
+
+def stop_server(server: subprocess.Popen[str]) -> str:
+    if server.poll() is None:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+    details = server.stderr.read() if server.stderr is not None else ""
+    if server.stderr is not None:
+        server.stderr.close()
+    return details
+
+
+def database_snapshot(database_path: Path) -> dict[str, tuple[tuple[Any, ...], ...]]:
+    with sqlite3.connect(database_path) as connection:
+        table_names = [
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+        ]
+        snapshot = {}
+        for table_name in table_names:
+            quoted_name = table_name.replace('"', '""')
+            rows = connection.execute(f'SELECT * FROM "{quoted_name}"').fetchall()
+            snapshot[table_name] = tuple(sorted(rows, key=repr))
+        return snapshot
+
+
+def assert_imported_list(base_url: str, include_imported: bool = True) -> None:
+    clips = request(base_url, "/api/clips")
+    by_url = {clip["url"]: clip["title"] for clip in clips}
+    expected_clips = (
+        {**EXPECTED_CLIPS, SEED_URL: SEED_CLIP["title"]}
+        if include_imported
+        else {SEED_URL: SEED_CLIP["title"]}
+    )
+    assert by_url == expected_clips, f"unexpected saved clips: {by_url}"
+
+    collections = request(base_url, "/api/collections")
+    assert collections == [], f"tag-mode import should not create collections: {collections}"
+    tags_by_url = {clip["url"]: set(clip["tags"]) for clip in clips}
+    expected_tags = (
+        {**EXPECTED_TAGS, SEED_URL: set(SEED_CLIP["tags"])}
+        if include_imported
+        else {SEED_URL: set(SEED_CLIP["tags"])}
+    )
+    assert tags_by_url == expected_tags, f"unexpected saved tags: {tags_by_url}"
+
+
+def assert_sqlite_persistence(database_path: Path) -> None:
+    snapshot = database_snapshot(database_path)
+    with sqlite3.connect(database_path) as connection:
+        clips = dict(connection.execute("SELECT url, title FROM clips").fetchall())
+        tags: dict[str, set[str]] = {url: set() for url in clips}
+        for url, tag in connection.execute(
+            "SELECT clips.url, clip_tags.tag "
+            "FROM clips JOIN clip_tags ON clip_tags.clip_id = clips.id"
+        ):
+            tags[url].add(tag)
+        collections = connection.execute("SELECT name FROM collections").fetchall()
+    expected_clips = {**EXPECTED_CLIPS, SEED_URL: SEED_CLIP["title"]}
+    expected_tags = {**EXPECTED_TAGS, SEED_URL: set(SEED_CLIP["tags"])}
+    assert clips == expected_clips, f"SQLite clips differ from expected: {clips}"
+    assert tags == expected_tags, f"SQLite tags differ from expected: {tags}"
+    assert collections == [], f"tag-mode import should not create collections: {collections}"
+    assert sum(len(rows) for table, rows in snapshot.items() if table == "clips") == 3
+
+
+def run_browser_check(
+    base_url: str,
+    html_path: Path,
+    bookmark_target_url: str,
+    bookmark_urls: set[str],
+    mode: str,
+) -> tuple[list[str], str]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise RuntimeError(
+            "Python Playwright is required for the browser import smoke check"
+        ) from error
+
+    try:
+        from playwright.sync_api import expect
+    except ImportError as error:
+        raise RuntimeError("Python Playwright assertions are unavailable") from error
+
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium
+        executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
+        if executable is None:
+            executable = chromium.executable_path
+        executable_path = Path(executable)
+        browser_root = Path(
+            os.environ.get(
+                "PLAYWRIGHT_BROWSERS_PATH", Path.home() / ".cache" / "ms-playwright"
+            )
+        )
+        if not executable_path.is_file():
+            candidates = sorted(
+                (
+                    *browser_root.glob("chromium-*/chrome-linux/chrome"),
+                    *browser_root.glob("chromium-*/chrome-linux64/chrome"),
+                ),
+                key=lambda candidate: int(
+                    candidate.parent.parent.name.removeprefix("chromium-")
+                ),
+                reverse=True,
+            )
+            if candidates:
+                executable_path = candidates[0]
+            else:
+                raise RuntimeError(
+                    "No cached Chromium executable found "
+                    f"(checked {executable_path} and {browser_root})"
+                )
+
+        errors: list[str] = []
+        observed_bookmark_requests: list[str] = []
+        browser = chromium.launch(
+            headless=True,
+            executable_path=str(executable_path),
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        try:
+            page = browser.new_page()
+            page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
+            page.on(
+                "console",
+                lambda message: errors.append(f"console.error: {message.text}")
+                if message.type == "error"
+                else None,
+            )
+            page.on(
+                "response",
+                lambda response: errors.append(f"HTTP {response.status}: {response.url}")
+                if response.status >= 500
+                else None,
+            )
+            page.on(
+                "request",
+                lambda browser_request: observed_bookmark_requests.append(
+                    browser_request.url
+                )
+                if browser_request.url in bookmark_urls
+                else None,
+            )
+
+            def assert_visible_saved_list(expected_clip_count: int) -> None:
+                cards = page.locator("#clipList .clip-card")
+                expect(cards).to_have_count(expected_clip_count)
+                clips = cards.evaluate_all(
+                    "cards => cards.map(card => ({"
+                    "title: card.querySelector('.clip-title')?.textContent.trim(),"
+                    "url: card.querySelector('.clip-source-link')?.getAttribute('href')"
+                    "}))"
+                )
+                clips_by_url = {clip["url"]: clip["title"] for clip in clips}
+                expected_clips = {
+                    **EXPECTED_CLIPS,
+                    SEED_URL: SEED_CLIP["title"],
+                    bookmark_target_url: "中文收藏：开发手册",
+                }
+                assert clips_by_url == expected_clips, (
+                    "the visible clip list should contain imported bookmarks; "
+                    f"got {clips_by_url}"
+                )
+
+            def preview() -> None:
+                page.locator("#bookmarkImportFile").set_input_files(
+                    str(html_path.resolve())
+                )
+                page.wait_for_function(
+                    "() => !document.querySelector('#previewBookmarkImport').disabled"
+                )
+                page.locator("#previewBookmarkImport").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#bookmarkImportStatus').textContent"
+                    ".startsWith('预览已完成；')"
+                )
+
+            if mode == "cancel":
+                page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
+                assert page.locator("#bookmarkImportFolderMode").input_value() == "tags"
+                assert page.locator("#bookmarkImportDuplicateMode").input_value() == "skip"
+                preview()
+                assert page.locator("#bookmarkImportSummary").text_content() == (
+                    "5 个书签 · 2 个可导入 · 2 个重复项（重复项将跳过） · "
+                    "1 个无效或不支持项"
+                )
+                duplicate = page.locator(".bookmark-import-item").filter(
+                    has_text="重复书签：中文收藏"
+                )
+                assert duplicate.locator(".bookmark-import-item-status").text_content() == (
+                    "重复，将跳过"
+                )
+                assert duplicate.locator(".bookmark-import-item-folders").text_content() == (
+                    "文件夹：归档"
+                )
+                nested = page.locator(".bookmark-import-item").filter(
+                    has_text="中文收藏：开发手册"
+                )
+                assert nested.locator(".bookmark-import-item-folders").text_content() == (
+                    "文件夹：工程 / 子目录"
+                )
+                unsupported = page.locator(".bookmark-import-item").filter(
+                    has_text="不支持的脚本书签"
+                )
+                assert unsupported.locator(
+                    ".bookmark-import-item-status"
+                ).text_content() == "无效或不支持，无法导入"
+
+                page.locator("#cancelBookmarkImport").click()
+                assert page.locator("#bookmarkImportStatus").text_content() == (
+                    "已取消预览；收藏库未发生更改。"
+                )
+                assert page.locator("#bookmarkImportPreview").is_hidden()
+                assert page.locator("#confirmBookmarkImport").is_disabled()
+                assert page.locator("#bookmarkImportFile").input_value() == ""
+                assert_imported_list(base_url, include_imported=False)
+            elif mode == "confirm":
+                page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
+                preview()
+                page.locator("#confirmBookmarkImport").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#bookmarkImportStatus').textContent"
+                    ".startsWith('导入完成：')"
+                )
+                assert page.locator("#bookmarkImportStatus").text_content().strip() == (
+                    "导入完成：新增 2 条，更新 0 条，跳过 3 条。"
+                )
+                page.locator("#bookmarkImportReturn").click()
+                page.locator("#homeView").wait_for(state="visible")
+                assert_visible_saved_list(3)
+
+                page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
+                preview()
+                assert page.locator("#bookmarkImportSummary").text_content() == (
+                    "5 个书签 · 0 个可导入 · 4 个重复项（重复项将跳过） · "
+                    "1 个无效或不支持项"
+                )
+                page.locator("#confirmBookmarkImport").click()
+                page.wait_for_function(
+                    "() => document.querySelector('#bookmarkImportStatus').textContent"
+                    ".startsWith('导入完成：')"
+                )
+                assert page.locator("#bookmarkImportStatus").text_content().strip() == (
+                    "导入完成：新增 0 条，更新 0 条，跳过 5 条。"
+                )
+                page.locator("#bookmarkImportReturn").click()
+                page.locator("#homeView").wait_for(state="visible")
+                assert_visible_saved_list(3)
+            elif mode == "list":
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#homeView").wait_for(state="visible")
+                assert_visible_saved_list(3)
+            else:
+                raise ValueError(f"Unknown browser smoke mode: {mode}")
+
+            assert not errors, f"browser errors detected: {'; '.join(errors)}"
+            return observed_bookmark_requests, browser.version
+        finally:
+            browser.close()
+
+
+def main() -> None:
+    temporary_path = Path(
+        tempfile.mkdtemp(prefix="clipnest-browser-bookmark-import-")
+    )
+    html_path = temporary_path / "真实浏览器导出书签.html"
+    database_path = temporary_path / "clipnest.sqlite3"
+    record_path = temporary_path / "browser-run-record.txt"
+    bookmark_target_server, bookmark_target_thread, bookmark_target_url = (
+        start_bookmark_target()
+    )
+    bookmark_urls = {bookmark_target_url, GUIDE_URL, SEED_URL}
+    bookmark_html = f"""<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>浏览器书签迁移实测</TITLE>
+<H1>书签</H1>
+<DL><p>
+  <DT><H3>工程</H3>
+  <DL><p>
+    <DT><H3>子目录</H3>
+    <DL><p>
+      <DT><A HREF="{bookmark_target_url}">中文收藏：开发手册</A>
+    </DL><p>
+    <DT><H3>参考资料</H3>
+    <DL><p>
+      <DT><A HREF="{GUIDE_URL}">迁移操作指南</A>
+    </DL><p>
+  </DL><p>
+  <DT><H3>归档</H3>
+  <DL><p>
+    <DT><A HREF="{bookmark_target_url}">重复书签：中文收藏</A>
+  </DL><p>
+  <DT><H3>已有收藏</H3>
+  <DL><p>
+    <DT><A HREF="{SEED_URL}">已有收藏的重复条目</A>
+  </DL><p>
+  <DT><H3>格式检查</H3>
+  <DL><p>
+    <DT><A HREF="javascript:alert('不支持')">不支持的脚本书签</A>
+  </DL><p>
+</DL><p>
+"""
+    html_path.write_text(bookmark_html, encoding="utf-8")
+    checks: list[str] = []
+    observed_requests: list[str] = []
+    browser_version = "unknown"
+    server: subprocess.Popen[str] | None = None
+
+    def save_record() -> None:
+        invocation = " ".join(
+            (
+                f"TMPDIR={os.environ.get('TMPDIR', tempfile.gettempdir())}",
+                sys.executable,
+                *sys.argv,
+            )
+        )
+        record_path.write_text(
+            "ClipNest 浏览器书签迁移实跑记录\n"
+            f"时间（UTC）：{datetime.now(timezone.utc).isoformat()}\n"
+            f"命令：{invocation}\n"
+            f"Chromium：{browser_version}\n"
+            f"书签文件：{html_path}\n"
+            f"SQLite：{database_path}\n"
+            f"已完成检查：{'；'.join(checks) or '尚无'}\n"
+            f"浏览器捕获的书签网址请求：{observed_requests!r}\n"
+            f"本地监测服务器收到的请求：{bookmark_target_server.bookmark_hits!r}\n",
+            encoding="utf-8",
+        )
+
+    try:
+        server, base_url = start_server(database_path)
+        request(
+            base_url,
+            "/api/clips",
+            {
+                "url": SEED_URL,
+                "title": SEED_CLIP["title"],
+                "tags": SEED_CLIP["tags"],
+                "source_type": "link",
+            },
+        )
+        before_cancel = database_snapshot(database_path)
+        cancel_requests, browser_version = run_browser_check(
+            base_url, html_path, bookmark_target_url, bookmark_urls, "cancel"
+        )
+        observed_requests.extend(cancel_requests)
+        after_cancel = database_snapshot(database_path)
+        assert after_cancel == before_cancel, "canceling preview changed the SQLite database"
+        assert_imported_list(base_url, include_imported=False)
+        checks.append("取消预览后 SQLite 完全不变，且仅保留预置收藏")
+        save_record()
+
+        import_requests, browser_version = run_browser_check(
+            base_url, html_path, bookmark_target_url, bookmark_urls, "confirm"
+        )
+        observed_requests.extend(import_requests)
+        assert_imported_list(base_url)
+        after_import = database_snapshot(database_path)
+        assert_sqlite_persistence(database_path)
+        checks.append("确认后新增收藏、文件夹标签及 SQLite 内容正确")
+        save_record()
+
+        repeat_requests, browser_version = run_browser_check(
+            base_url, html_path, bookmark_target_url, bookmark_urls, "confirm"
+        )
+        observed_requests.extend(repeat_requests)
+        assert_imported_list(base_url)
+        after_repeat = database_snapshot(database_path)
+        assert after_repeat == after_import, "re-import created or changed SQLite rows"
+        checks.append("重复导入未新增收藏且数据库内容完全不变")
+
+        details = stop_server(server)
+        server = None
+        if details.strip():
+            print(details, file=sys.stderr)
+        restarted_server, restarted_url = start_server(database_path)
+        try:
+            restart_requests, browser_version = run_browser_check(
+                restarted_url, html_path, bookmark_target_url, bookmark_urls, "list"
+            )
+            observed_requests.extend(restart_requests)
+            assert_imported_list(restarted_url)
+            checks.append("重启服务后收藏列表仍可见 3 条收藏")
+        finally:
+            details = stop_server(restarted_server)
+            if details.strip():
+                print(details, file=sys.stderr)
+
+        bookmark_target_server.shutdown()
+        bookmark_target_server.server_close()
+        bookmark_target_thread.join(timeout=5)
+        assert not observed_requests, (
+            "the browser requested an imported bookmark URL: "
+            f"{observed_requests}"
+        )
+        assert not bookmark_target_server.bookmark_hits, (
+            "the app or browser fetched an imported bookmark URL: "
+            f"{bookmark_target_server.bookmark_hits}"
+        )
+        checks.append("浏览器与本地网络监测均未访问任何书签网址")
+        save_record()
+    finally:
+        if server is not None:
+            details = stop_server(server)
+            if details.strip():
+                print(details, file=sys.stderr)
+        if bookmark_target_thread.is_alive():
+            bookmark_target_server.shutdown()
+            bookmark_target_server.server_close()
+            bookmark_target_thread.join(timeout=5)
+
+    print(
+        "真实 Chromium 书签迁移烟测通过："
+        f"{'；'.join(checks)}；书签文件={html_path}；SQLite={database_path}；"
+        f"运行记录={record_path}"
+    )
+
+
+if __name__ == "__main__":
+    main()

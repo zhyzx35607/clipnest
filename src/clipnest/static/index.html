@@ -741,6 +741,7 @@
             <div class="bookmark-import-actions">
               <button class="quiet-button" id="previewBookmarkImport" type="submit" disabled>预览书签</button>
               <button class="primary-button" id="confirmBookmarkImport" type="button" disabled>确认导入</button>
+              <button class="quiet-button" id="cancelBookmarkImport" type="button" disabled>取消预览</button>
             </div>
             <p class="bookmark-import-status" id="bookmarkImportStatus" role="status" aria-live="polite"></p>
             <div id="bookmarkImportPreview" hidden>
@@ -1980,6 +1981,7 @@
       document.querySelector("#bookmarkImportDuplicateMode").disabled = bookmarkImportBusy;
       document.querySelector("#previewBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportHtml;
       document.querySelector("#confirmBookmarkImport").disabled = bookmarkImportBusy || !bookmarkImportHtml || !bookmarkImportPreview;
+      document.querySelector("#cancelBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportHtml;
     }
 
     function clearBookmarkImportPreview() {
@@ -2016,7 +2018,7 @@
         : Math.max(0, reportedValidCount - duplicateCount);
       const duplicateMode = document.querySelector("#bookmarkImportDuplicateMode").value;
       const duplicateSummary = duplicateMode === "update" ? "重复项将更新" : "重复项将跳过";
-      document.querySelector("#bookmarkImportSummary").textContent = `${count} 个书签 · ${importableCount} 个可导入 · ${duplicateCount} 个重复项（${duplicateSummary}） · ${invalidCount} 个无效项`;
+      document.querySelector("#bookmarkImportSummary").textContent = `${count} 个书签 · ${importableCount} 个可导入 · ${duplicateCount} 个重复项（${duplicateSummary}） · ${invalidCount} 个无效或不支持项`;
 
       const list = document.querySelector("#bookmarkImportList");
       list.replaceChildren();
@@ -2025,7 +2027,7 @@
       if (!visibleBookmarks.length) {
         const emptyItem = document.createElement("li");
         emptyItem.className = "bookmark-import-item";
-        emptyItem.textContent = invalidCount ? `没有可导入的书签；检测到 ${invalidCount} 个无效项。` : "没有可预览的书签。";
+        emptyItem.textContent = invalidCount ? `没有可导入的书签；检测到 ${invalidCount} 个无效或不支持项。` : "没有可预览的书签。";
         list.append(emptyItem);
       }
       for (const bookmark of visibleBookmarks) {
@@ -2039,7 +2041,7 @@
         const isInvalid = bookmark.valid === false;
         status.className = `bookmark-import-item-status${bookmark.duplicate || isInvalid ? " is-duplicate" : ""}`;
         status.textContent = isInvalid
-          ? "无效，无法导入"
+          ? "无效或不支持，无法导入"
           : (bookmark.duplicate ? (duplicateMode === "update" ? "重复，将更新" : "重复，将跳过") : "可导入");
         heading.append(title, status);
         const url = document.createElement("div");
@@ -4890,6 +4892,17 @@
       if (bookmarkImportHtml) {
         document.querySelector("#bookmarkImportStatus").textContent = "重复项处理方式已更改，请重新预览。";
       }
+      updateBookmarkImportControls();
+    });
+
+    document.querySelector("#cancelBookmarkImport").addEventListener("click", () => {
+      bookmarkImportReadId += 1;
+      bookmarkImportHtml = "";
+      bookmarkImportReading = false;
+      document.querySelector("#bookmarkImportFile").value = "";
+      document.querySelector("#bookmarkImportStatus").textContent = "已取消预览；收藏库未发生更改。";
+      document.querySelector("#bookmarkImportReturn").hidden = true;
+      clearBookmarkImportPreview();
       updateBookmarkImportControls();
     });
 
