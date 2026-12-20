@@ -66,6 +66,151 @@ class SearchFilterApiTests(unittest.TestCase):
                         [clip["id"] for clip in response.json()], [expected_id]
                     )
 
+    def test_title_and_body_search_report_match_details_and_preserve_data(self) -> None:
+        with _client() as client:
+            collection_response = client.post(
+                "/api/collections", json={"name": "Search fixtures"}
+            )
+            self.assertEqual(
+                collection_response.status_code, 201, collection_response.text
+            )
+            collection_id = collection_response.json()["id"]
+
+            title_response = client.post(
+                "/api/clips",
+                json={
+                    "title": "The TitleNeedle planning note",
+                    "url": "https://titles.example.test/plan",
+                    "content": "The saved body uses unrelated wording.",
+                    "collection_id": collection_id,
+                },
+            )
+            self.assertEqual(title_response.status_code, 201, title_response.text)
+            title_clip = title_response.json()
+
+            body_text = (
+                "前言说明。" * 18
+                + "BodyNeedle appears here. "
+                + "正文背景。" * 15
+                + "bodyneedle returns near the end."
+            )
+            body_response = client.post(
+                "/api/clips",
+                json={
+                    "title": "Body search result",
+                    "url": "https://docs.example.test/body",
+                    "content": body_text,
+                    "collection_id": collection_id,
+                },
+            )
+            self.assertEqual(body_response.status_code, 201, body_response.text)
+            body_clip = body_response.json()
+
+            other_source_response = client.post(
+                "/api/clips",
+                json={
+                    "title": "Body result from another source",
+                    "url": "https://other.example.test/body",
+                    "content": "A bodyneedle result from another source.",
+                    "collection_id": collection_id,
+                },
+            )
+            self.assertEqual(
+                other_source_response.status_code, 201, other_source_response.text
+            )
+            other_source_clip = other_source_response.json()
+
+            combined_response = client.post(
+                "/api/clips",
+                json={
+                    "title": "Atlas reading plan",
+                    "url": "https://atlas.example.test/atlas-guide",
+                    "content": "The atlas article body is saved here.",
+                    "notes": "Review the atlas annotation.",
+                    "tags": ["atlas reference"],
+                    "collection_id": collection_id,
+                },
+            )
+            self.assertEqual(
+                combined_response.status_code, 201, combined_response.text
+            )
+            combined_clip = combined_response.json()
+
+            before_clips = client.get("/api/clips")
+            self.assertEqual(before_clips.status_code, 200, before_clips.text)
+            before_collections = client.get("/api/collections")
+            self.assertEqual(
+                before_collections.status_code, 200, before_collections.text
+            )
+
+            title_search = client.get(
+                "/api/clips", params={"q": "TitleNeedle"}
+            )
+            self.assertEqual(title_search.status_code, 200, title_search.text)
+            title_results = title_search.json()
+            self.assertEqual([clip["id"] for clip in title_results], [title_clip["id"]])
+            self.assertEqual(title_results[0]["match_sources"], ["title"])
+            self.assertIsNone(title_results[0]["match_target"])
+            self.assertIn("TitleNeedle", title_results[0]["match_excerpt"])
+
+            body_search = client.get(
+                "/api/clips",
+                params={"q": "bodyneedle", "source": "docs.example.test"},
+            )
+            self.assertEqual(body_search.status_code, 200, body_search.text)
+            body_results = body_search.json()
+            self.assertEqual([clip["id"] for clip in body_results], [body_clip["id"]])
+            body_match = body_results[0]
+            expected_offsets = [
+                body_text.index("BodyNeedle"),
+                body_text.index("bodyneedle"),
+            ]
+            self.assertEqual(body_match["match_sources"], ["content"])
+            self.assertEqual(body_match["match_target"], "content")
+            self.assertEqual(body_match["match_offset"], expected_offsets[0])
+            self.assertEqual(
+                [hit["offset"] for hit in body_match["match_hits"]], expected_offsets
+            )
+            self.assertEqual(
+                body_match["match_excerpt"], body_match["match_hits"][0]["excerpt"]
+            )
+            self.assertIn("BodyNeedle", body_match["match_excerpt"])
+            self.assertNotIn(other_source_clip["id"], [clip["id"] for clip in body_results])
+
+            combined_search = client.get("/api/clips", params={"q": "atlas"})
+            self.assertEqual(combined_search.status_code, 200, combined_search.text)
+            combined_results = combined_search.json()
+            self.assertEqual(
+                [clip["id"] for clip in combined_results], [combined_clip["id"]]
+            )
+            combined_match = combined_results[0]
+            self.assertEqual(
+                combined_match["match_sources"],
+                ["title", "url", "source_domain", "content", "notes", "tags"],
+            )
+            self.assertEqual(combined_match["match_target"], "content")
+            self.assertEqual(
+                combined_match["match_offset"],
+                combined_clip["content"].index("atlas"),
+            )
+            self.assertIn("atlas article body", combined_match["match_excerpt"])
+
+            no_results = client.get(
+                "/api/clips",
+                params={"q": "no-such-search-marker", "source": "docs.example.test"},
+            )
+            self.assertEqual(no_results.status_code, 200, no_results.text)
+            self.assertEqual(no_results.json(), [])
+
+            after_clips = client.get("/api/clips")
+            self.assertEqual(after_clips.status_code, 200, after_clips.text)
+            self.assertEqual(after_clips.json(), before_clips.json())
+            after_collections = client.get("/api/collections")
+            self.assertEqual(
+                after_collections.status_code, 200, after_collections.text
+            )
+            self.assertEqual(after_collections.json(), before_collections.json())
+
     def test_combined_filters_and_clearing_leave_saved_data_unchanged(self) -> None:
         with _client() as client:
             collection_ids = []

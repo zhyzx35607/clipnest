@@ -81,6 +81,8 @@ jobs:
         run: python scripts/smoke_clip_markdown_export.py
       - name: 验证剪藏来源网站筛选与恢复列表
         run: python scripts/smoke_clip_domain_filter.py
+      - name: 验证剪藏标题与正文搜索、来源组合及命中定位
+        run: python scripts/smoke_clip_content_search.py
       - name: 验证搜索结果中的正文命中定位
         run: python scripts/smoke_search_hit_navigation.py
       - name: 验证代码片段版本历史与重启持久化
