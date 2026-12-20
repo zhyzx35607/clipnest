@@ -1,0 +1,323 @@
+{
+  "before_cancel": {
+    "clip_collections": [],
+    "clip_images": [],
+    "clip_tags": [
+      [
+        1,
+        "预置标签"
+      ]
+    ],
+    "clip_versions": [],
+    "clips": [
+      [
+        1,
+        "https://already.example.test/guide",
+        "数据库已有收藏",
+        "already.example.test",
+        "2026-12-20T08:49:38.214210Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:49:38.214210Z",
+        0,
+        null,
+        0,
+        0,
+        "4caadf0c-4c42-4e96-8cfc-8ff116d5d728"
+      ]
+    ],
+    "collections": [],
+    "reading_highlights": [],
+    "shared_collection_clips": [],
+    "shared_collections": []
+  },
+  "after_cancel": {
+    "clip_collections": [],
+    "clip_images": [],
+    "clip_tags": [
+      [
+        1,
+        "预置标签"
+      ]
+    ],
+    "clip_versions": [],
+    "clips": [
+      [
+        1,
+        "https://already.example.test/guide",
+        "数据库已有收藏",
+        "already.example.test",
+        "2026-12-20T08:49:38.214210Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:49:38.214210Z",
+        0,
+        null,
+        0,
+        0,
+        "4caadf0c-4c42-4e96-8cfc-8ff116d5d728"
+      ]
+    ],
+    "collections": [],
+    "reading_highlights": [],
+    "shared_collection_clips": [],
+    "shared_collections": []
+  },
+  "after_import": {
+    "clip_collections": [],
+    "clip_images": [],
+    "clip_tags": [
+      [
+        1,
+        "预置标签"
+      ],
+      [
+        2,
+        "工程 / 子目录"
+      ],
+      [
+        3,
+        "工程 / 参考资料"
+      ]
+    ],
+    "clip_versions": [],
+    "clips": [
+      [
+        1,
+        "https://already.example.test/guide",
+        "数据库已有收藏",
+        "already.example.test",
+        "2026-12-20T08:49:38.214210Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:49:38.214210Z",
+        0,
+        null,
+        0,
+        0,
+        "4caadf0c-4c42-4e96-8cfc-8ff116d5d728"
+      ],
+      [
+        2,
+        "http://127.0.0.1:34237/bookmarks/must-not-fetch",
+        "中文收藏：开发手册",
+        "127.0.0.1",
+        "2026-12-20T08:50:02.692375Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:50:02.692375Z",
+        0,
+        null,
+        0,
+        0,
+        "70b08089-c3eb-45ec-bf7f-89e762f8a40b"
+      ],
+      [
+        3,
+        "https://docs.example.test/migration",
+        "迁移操作指南",
+        "docs.example.test",
+        "2026-12-20T08:50:02.699395Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:50:02.699395Z",
+        0,
+        null,
+        0,
+        0,
+        "394ea432-586e-4d53-8057-bf51591bd57a"
+      ]
+    ],
+    "collections": [],
+    "offline_snapshots": [],
+    "reading_highlights": [],
+    "shared_collection_clips": [],
+    "shared_collections": []
+  },
+  "after_repeat": {
+    "clip_collections": [],
+    "clip_images": [],
+    "clip_tags": [
+      [
+        1,
+        "预置标签"
+      ],
+      [
+        2,
+        "工程 / 子目录"
+      ],
+      [
+        3,
+        "工程 / 参考资料"
+      ]
+    ],
+    "clip_versions": [],
+    "clips": [
+      [
+        1,
+        "https://already.example.test/guide",
+        "数据库已有收藏",
+        "already.example.test",
+        "2026-12-20T08:49:38.214210Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:49:38.214210Z",
+        0,
+        null,
+        0,
+        0,
+        "4caadf0c-4c42-4e96-8cfc-8ff116d5d728"
+      ],
+      [
+        2,
+        "http://127.0.0.1:34237/bookmarks/must-not-fetch",
+        "中文收藏：开发手册",
+        "127.0.0.1",
+        "2026-12-20T08:50:02.692375Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:50:02.692375Z",
+        0,
+        null,
+        0,
+        0,
+        "70b08089-c3eb-45ec-bf7f-89e762f8a40b"
+      ],
+      [
+        3,
+        "https://docs.example.test/migration",
+        "迁移操作指南",
+        "docs.example.test",
+        "2026-12-20T08:50:02.699395Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:50:02.699395Z",
+        0,
+        null,
+        0,
+        0,
+        "394ea432-586e-4d53-8057-bf51591bd57a"
+      ]
+    ],
+    "collections": [],
+    "offline_snapshots": [],
+    "reading_highlights": [],
+    "shared_collection_clips": [],
+    "shared_collections": []
+  },
+  "after_restart": {
+    "clip_collections": [],
+    "clip_images": [],
+    "clip_tags": [
+      [
+        1,
+        "预置标签"
+      ],
+      [
+        2,
+        "工程 / 子目录"
+      ],
+      [
+        3,
+        "工程 / 参考资料"
+      ]
+    ],
+    "clip_versions": [],
+    "clips": [
+      [
+        1,
+        "https://already.example.test/guide",
+        "数据库已有收藏",
+        "already.example.test",
+        "2026-12-20T08:49:38.214210Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:49:38.214210Z",
+        0,
+        null,
+        0,
+        0,
+        "4caadf0c-4c42-4e96-8cfc-8ff116d5d728"
+      ],
+      [
+        2,
+        "http://127.0.0.1:34237/bookmarks/must-not-fetch",
+        "中文收藏：开发手册",
+        "127.0.0.1",
+        "2026-12-20T08:50:02.692375Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:50:02.692375Z",
+        0,
+        null,
+        0,
+        0,
+        "70b08089-c3eb-45ec-bf7f-89e762f8a40b"
+      ],
+      [
+        3,
+        "https://docs.example.test/migration",
+        "迁移操作指南",
+        "docs.example.test",
+        "2026-12-20T08:50:02.699395Z",
+        "",
+        null,
+        "link",
+        "",
+        "",
+        "",
+        "2026-12-20T08:50:02.699395Z",
+        0,
+        null,
+        0,
+        0,
+        "394ea432-586e-4d53-8057-bf51591bd57a"
+      ]
+    ],
+    "collections": [],
+    "offline_snapshots": [],
+    "reading_highlights": [],
+    "shared_collection_clips": [],
+    "shared_collections": []
+  }
+}

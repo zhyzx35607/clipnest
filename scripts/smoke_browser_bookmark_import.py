@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -25,11 +26,9 @@ SEED_URL = "https://already.example.test/guide"
 GUIDE_URL = "https://docs.example.test/migration"
 SEED_CLIP = {"url": SEED_URL, "title": "数据库已有收藏", "tags": ["预置标签"]}
 EXPECTED_CLIPS = {
-    SEED_URL: "数据库已有收藏",
     GUIDE_URL: "迁移操作指南",
 }
 EXPECTED_TAGS = {
-    SEED_URL: {"预置标签"},
     GUIDE_URL: {"工程 / 参考资料"},
 }
 
@@ -88,11 +87,50 @@ def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
     )
     environment["CLIPNEST_DB_PATH"] = str(database_path)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    network_attempts_path = database_path.with_name("network-attempts.log")
+    environment["CLIPNEST_NETWORK_AUDIT_PATH"] = str(network_attempts_path)
+    launcher = """
+import ipaddress
+import os
+import runpy
+import socket
+
+audit_path = os.environ["CLIPNEST_NETWORK_AUDIT_PATH"]
+loopback_names = {"localhost", "127.0.0.1", "::1"}
+original_getaddrinfo = socket.getaddrinfo
+
+def record_attempt(host):
+    with open(audit_path, "a", encoding="utf-8") as audit:
+        audit.write(f"{host}\\n")
+
+def is_loopback(host):
+    if host in loopback_names:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+def guarded_getaddrinfo(host, *args, **kwargs):
+    if not is_loopback(host):
+        record_attempt(host)
+        raise OSError("outbound network disabled during bookmark import smoke")
+    return original_getaddrinfo(host, *args, **kwargs)
+
+def guarded_connect(connection, address):
+    host = address[0] if isinstance(address, tuple) else address
+    record_attempt(host)
+    raise OSError("outbound network disabled during bookmark import smoke")
+
+socket.getaddrinfo = guarded_getaddrinfo
+socket.socket.connect = guarded_connect
+runpy.run_module("uvicorn", run_name="__main__")
+"""
     server = subprocess.Popen(
         [
             sys.executable,
-            "-m",
-            "uvicorn",
+            "-c",
+            launcher,
             "clipnest.app:app",
             "--host",
             "127.0.0.1",
@@ -142,7 +180,7 @@ def database_snapshot(database_path: Path) -> dict[str, tuple[tuple[Any, ...], .
             row[0]
             for row in connection.execute(
                 "SELECT name FROM sqlite_master "
-                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                "WHERE type = 'table' ORDER BY name"
             )
         ]
         snapshot = {}
@@ -153,28 +191,39 @@ def database_snapshot(database_path: Path) -> dict[str, tuple[tuple[Any, ...], .
         return snapshot
 
 
-def assert_imported_list(base_url: str, include_imported: bool = True) -> None:
+def assert_imported_list(
+    base_url: str, bookmark_target_url: str, include_imported: bool = True
+) -> None:
     clips = request(base_url, "/api/clips")
     by_url = {clip["url"]: clip["title"] for clip in clips}
     expected_clips = (
-        {**EXPECTED_CLIPS, SEED_URL: SEED_CLIP["title"]}
+        {
+            **EXPECTED_CLIPS,
+            SEED_URL: SEED_CLIP["title"],
+            bookmark_target_url: "中文收藏：开发手册",
+        }
         if include_imported
         else {SEED_URL: SEED_CLIP["title"]}
     )
+    assert len(clips) == len(expected_clips), f"unexpected saved clip count: {len(clips)}"
     assert by_url == expected_clips, f"unexpected saved clips: {by_url}"
 
     collections = request(base_url, "/api/collections")
     assert collections == [], f"tag-mode import should not create collections: {collections}"
     tags_by_url = {clip["url"]: set(clip["tags"]) for clip in clips}
     expected_tags = (
-        {**EXPECTED_TAGS, SEED_URL: set(SEED_CLIP["tags"])}
+        {
+            **EXPECTED_TAGS,
+            SEED_URL: set(SEED_CLIP["tags"]),
+            bookmark_target_url: {"工程 / 子目录"},
+        }
         if include_imported
         else {SEED_URL: set(SEED_CLIP["tags"])}
     )
     assert tags_by_url == expected_tags, f"unexpected saved tags: {tags_by_url}"
 
 
-def assert_sqlite_persistence(database_path: Path) -> None:
+def assert_sqlite_persistence(database_path: Path, bookmark_target_url: str) -> None:
     snapshot = database_snapshot(database_path)
     with sqlite3.connect(database_path) as connection:
         clips = dict(connection.execute("SELECT url, title FROM clips").fetchall())
@@ -185,19 +234,35 @@ def assert_sqlite_persistence(database_path: Path) -> None:
         ):
             tags[url].add(tag)
         collections = connection.execute("SELECT name FROM collections").fetchall()
-    expected_clips = {**EXPECTED_CLIPS, SEED_URL: SEED_CLIP["title"]}
-    expected_tags = {**EXPECTED_TAGS, SEED_URL: set(SEED_CLIP["tags"])}
+    expected_clips = {
+        **EXPECTED_CLIPS,
+        SEED_URL: SEED_CLIP["title"],
+        bookmark_target_url: "中文收藏：开发手册",
+    }
+    expected_tags = {
+        **EXPECTED_TAGS,
+        SEED_URL: set(SEED_CLIP["tags"]),
+        bookmark_target_url: {"工程 / 子目录"},
+    }
     assert clips == expected_clips, f"SQLite clips differ from expected: {clips}"
     assert tags == expected_tags, f"SQLite tags differ from expected: {tags}"
     assert collections == [], f"tag-mode import should not create collections: {collections}"
-    assert sum(len(rows) for table, rows in snapshot.items() if table == "clips") == 3
+    assert len(snapshot["clips"]) == 3
+
+
+def assert_no_outbound_network_attempts(audit_path: Path) -> None:
+    attempts = audit_path.read_text(encoding="utf-8") if audit_path.exists() else ""
+    assert not attempts.strip(), (
+        "bookmark import attempted outbound network access, including possible "
+        f"remote/model requests: {attempts.strip()}"
+    )
 
 
 def run_browser_check(
     base_url: str,
     html_path: Path,
+    database_path: Path,
     bookmark_target_url: str,
-    bookmark_urls: set[str],
     mode: str,
 ) -> tuple[list[str], str]:
     try:
@@ -243,7 +308,7 @@ def run_browser_check(
                 )
 
         errors: list[str] = []
-        observed_bookmark_requests: list[str] = []
+        observed_external_requests: list[str] = []
         browser = chromium.launch(
             headless=True,
             executable_path=str(executable_path),
@@ -251,6 +316,8 @@ def run_browser_check(
         )
         try:
             page = browser.new_page()
+            screenshots_path = html_path.parent / "screenshots"
+            screenshots_path.mkdir(exist_ok=True)
             page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
             page.on(
                 "console",
@@ -266,10 +333,10 @@ def run_browser_check(
             )
             page.on(
                 "request",
-                lambda browser_request: observed_bookmark_requests.append(
+                lambda browser_request: observed_external_requests.append(
                     browser_request.url
                 )
-                if browser_request.url in bookmark_urls
+                if urlsplit(browser_request.url).netloc != urlsplit(base_url).netloc
                 else None,
             )
 
@@ -293,7 +360,29 @@ def run_browser_check(
                     f"got {clips_by_url}"
                 )
 
+            def assert_preview_summary(
+                importable_count: int, duplicate_count: int
+            ) -> None:
+                summary = (
+                    "5 个书签 · "
+                    f"{importable_count} 个可导入 · "
+                    f"{duplicate_count} 个重复项（重复项将跳过） · "
+                    "1 个无效或不支持项"
+                )
+                assert page.locator("#bookmarkImportSummary").text_content() == summary
+                assert page.locator(".bookmark-import-item").count() == 5
+                assert page.locator(
+                    ".bookmark-import-item-status.is-duplicate"
+                ).count() == duplicate_count + 1
+                assert page.locator(
+                    ".bookmark-import-item-status"
+                ).filter(has_text="可导入").count() == importable_count
+                assert page.locator(
+                    ".bookmark-import-item-status"
+                ).filter(has_text="重复，将跳过").count() == duplicate_count
+
             def preview() -> None:
+                before_preview = database_snapshot(database_path)
                 page.locator("#bookmarkImportFile").set_input_files(
                     str(html_path.resolve())
                 )
@@ -305,16 +394,19 @@ def run_browser_check(
                     "() => document.querySelector('#bookmarkImportStatus').textContent"
                     ".startsWith('预览已完成；')"
                 )
+                assert database_snapshot(database_path) == before_preview, (
+                    "preview changed SQLite tables before confirmation"
+                )
+                assert_imported_list(
+                    base_url, bookmark_target_url, include_imported=mode == "repeat"
+                )
 
             if mode == "cancel":
                 page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
                 assert page.locator("#bookmarkImportFolderMode").input_value() == "tags"
                 assert page.locator("#bookmarkImportDuplicateMode").input_value() == "skip"
                 preview()
-                assert page.locator("#bookmarkImportSummary").text_content() == (
-                    "5 个书签 · 2 个可导入 · 2 个重复项（重复项将跳过） · "
-                    "1 个无效或不支持项"
-                )
+                assert_preview_summary(importable_count=2, duplicate_count=2)
                 duplicate = page.locator(".bookmark-import-item").filter(
                     has_text="重复书签：中文收藏"
                 )
@@ -330,12 +422,19 @@ def run_browser_check(
                 assert nested.locator(".bookmark-import-item-folders").text_content() == (
                     "文件夹：工程 / 子目录"
                 )
+                guide = page.locator(".bookmark-import-item").filter(
+                    has_text="迁移操作指南"
+                )
+                assert guide.locator(".bookmark-import-item-folders").text_content() == (
+                    "文件夹：工程 / 参考资料"
+                )
                 unsupported = page.locator(".bookmark-import-item").filter(
                     has_text="不支持的脚本书签"
                 )
                 assert unsupported.locator(
                     ".bookmark-import-item-status"
                 ).text_content() == "无效或不支持，无法导入"
+                page.screenshot(path=str(screenshots_path / "preview.png"), full_page=True)
 
                 page.locator("#cancelBookmarkImport").click()
                 assert page.locator("#bookmarkImportStatus").text_content() == (
@@ -344,10 +443,14 @@ def run_browser_check(
                 assert page.locator("#bookmarkImportPreview").is_hidden()
                 assert page.locator("#confirmBookmarkImport").is_disabled()
                 assert page.locator("#bookmarkImportFile").input_value() == ""
-                assert_imported_list(base_url, include_imported=False)
+                assert_imported_list(
+                    base_url, bookmark_target_url, include_imported=False
+                )
+                page.screenshot(path=str(screenshots_path / "cancel.png"), full_page=True)
             elif mode == "confirm":
                 page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
                 preview()
+                assert_preview_summary(importable_count=2, duplicate_count=2)
                 page.locator("#confirmBookmarkImport").click()
                 page.wait_for_function(
                     "() => document.querySelector('#bookmarkImportStatus').textContent"
@@ -359,13 +462,38 @@ def run_browser_check(
                 page.locator("#bookmarkImportReturn").click()
                 page.locator("#homeView").wait_for(state="visible")
                 assert_visible_saved_list(3)
-
+                page.screenshot(
+                    path=str(screenshots_path / "imported-list.png"), full_page=True
+                )
+                page.locator("#queryFilter").fill(bookmark_target_url)
+                page.locator("#filterForm").evaluate("form => form.requestSubmit()")
+                imported_title = page.locator("#clipList .clip-title").filter(
+                    has_text="中文收藏：开发手册"
+                )
+                expect(imported_title).to_be_visible()
+                expect(page.locator("#clipList .clip-card")).to_have_count(1)
+                imported_title.click()
+                page.locator('#detailDialog[open]').wait_for(state="visible")
+                assert page.locator("#detailTitle").text_content().strip() == (
+                    "中文收藏：开发手册"
+                )
+                assert page.locator("#detailBody a.detail-url").get_attribute("href") == (
+                    bookmark_target_url
+                )
+                page.screenshot(
+                    path=str(screenshots_path / "imported-detail.png"), full_page=True
+                )
+            elif mode == "list":
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.locator("#homeView").wait_for(state="visible")
+                assert_visible_saved_list(3)
+                page.screenshot(
+                    path=str(screenshots_path / "restarted-list.png"), full_page=True
+                )
+            elif mode == "repeat":
                 page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
                 preview()
-                assert page.locator("#bookmarkImportSummary").text_content() == (
-                    "5 个书签 · 0 个可导入 · 4 个重复项（重复项将跳过） · "
-                    "1 个无效或不支持项"
-                )
+                assert_preview_summary(importable_count=0, duplicate_count=4)
                 page.locator("#confirmBookmarkImport").click()
                 page.wait_for_function(
                     "() => document.querySelector('#bookmarkImportStatus').textContent"
@@ -377,30 +505,29 @@ def run_browser_check(
                 page.locator("#bookmarkImportReturn").click()
                 page.locator("#homeView").wait_for(state="visible")
                 assert_visible_saved_list(3)
-            elif mode == "list":
-                page.goto(base_url, wait_until="domcontentloaded")
-                page.locator("#homeView").wait_for(state="visible")
-                assert_visible_saved_list(3)
             else:
                 raise ValueError(f"Unknown browser smoke mode: {mode}")
 
             assert not errors, f"browser errors detected: {'; '.join(errors)}"
-            return observed_bookmark_requests, browser.version
+            return observed_external_requests, browser.version
         finally:
             browser.close()
 
 
 def main() -> None:
+    if not __debug__:
+        raise RuntimeError("Browser bookmark import smoke requires enabled assertions")
     temporary_path = Path(
         tempfile.mkdtemp(prefix="clipnest-browser-bookmark-import-")
     )
-    html_path = temporary_path / "真实浏览器导出书签.html"
+    html_path = temporary_path / "浏览器导出格式测试书签.html"
     database_path = temporary_path / "clipnest.sqlite3"
+    network_attempts_path = database_path.with_name("network-attempts.log")
     record_path = temporary_path / "browser-run-record.txt"
+    snapshots_path = temporary_path / "database-snapshots.json"
     bookmark_target_server, bookmark_target_thread, bookmark_target_url = (
         start_bookmark_target()
     )
-    bookmark_urls = {bookmark_target_url, GUIDE_URL, SEED_URL}
     bookmark_html = f"""<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
 <TITLE>浏览器书签迁移实测</TITLE>
@@ -433,28 +560,35 @@ def main() -> None:
 """
     html_path.write_text(bookmark_html, encoding="utf-8")
     checks: list[str] = []
+    snapshots: dict[str, dict[str, tuple[tuple[Any, ...], ...]]] = {}
     observed_requests: list[str] = []
     browser_version = "unknown"
     server: subprocess.Popen[str] | None = None
 
-    def save_record() -> None:
-        invocation = " ".join(
-            (
-                f"TMPDIR={os.environ.get('TMPDIR', tempfile.gettempdir())}",
-                sys.executable,
-                *sys.argv,
-            )
+    def record_check(message: str) -> None:
+        checks.append(message)
+        print(f"PASS: {message}", flush=True)
+        network_attempts = (
+            network_attempts_path.read_text(encoding="utf-8").strip()
+            if network_attempts_path.exists()
+            else "无"
         )
         record_path.write_text(
             "ClipNest 浏览器书签迁移实跑记录\n"
             f"时间（UTC）：{datetime.now(timezone.utc).isoformat()}\n"
-            f"命令：{invocation}\n"
+            "命令：TMPDIR=/tmp python scripts/smoke_browser_bookmark_import.py\n"
+            f"Python：{sys.version.split()[0]}；assertions_enabled={__debug__}\n"
             f"Chromium：{browser_version}\n"
-            f"书签文件：{html_path}\n"
-            f"SQLite：{database_path}\n"
+            f"书签文件：{html_path.name}\n"
+            f"SQLite：{database_path.name}\n"
             f"已完成检查：{'；'.join(checks) or '尚无'}\n"
-            f"浏览器捕获的书签网址请求：{observed_requests!r}\n"
-            f"本地监测服务器收到的请求：{bookmark_target_server.bookmark_hits!r}\n",
+            f"浏览器捕获的跨源请求：{observed_requests!r}\n"
+            f"本地监测服务器收到的请求：{bookmark_target_server.bookmark_hits!r}\n"
+            f"服务端出站连接或非回环解析尝试：{network_attempts}\n",
+            encoding="utf-8",
+        )
+        snapshots_path.write_text(
+            json.dumps(snapshots, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
 
@@ -471,34 +605,36 @@ def main() -> None:
             },
         )
         before_cancel = database_snapshot(database_path)
+        snapshots["before_cancel"] = before_cancel
         cancel_requests, browser_version = run_browser_check(
-            base_url, html_path, bookmark_target_url, bookmark_urls, "cancel"
+            base_url, html_path, database_path, bookmark_target_url, "cancel"
         )
         observed_requests.extend(cancel_requests)
         after_cancel = database_snapshot(database_path)
+        snapshots["after_cancel"] = after_cancel
         assert after_cancel == before_cancel, "canceling preview changed the SQLite database"
-        assert_imported_list(base_url, include_imported=False)
-        checks.append("取消预览后 SQLite 完全不变，且仅保留预置收藏")
-        save_record()
+        assert_imported_list(base_url, bookmark_target_url, include_imported=False)
+        record_check("预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏")
 
         import_requests, browser_version = run_browser_check(
-            base_url, html_path, bookmark_target_url, bookmark_urls, "confirm"
+            base_url, html_path, database_path, bookmark_target_url, "confirm"
         )
         observed_requests.extend(import_requests)
-        assert_imported_list(base_url)
+        assert_imported_list(base_url, bookmark_target_url)
         after_import = database_snapshot(database_path)
-        assert_sqlite_persistence(database_path)
-        checks.append("确认后新增收藏、文件夹标签及 SQLite 内容正确")
-        save_record()
+        snapshots["after_import"] = after_import
+        assert_sqlite_persistence(database_path, bookmark_target_url)
+        record_check("确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情")
 
         repeat_requests, browser_version = run_browser_check(
-            base_url, html_path, bookmark_target_url, bookmark_urls, "confirm"
+            base_url, html_path, database_path, bookmark_target_url, "repeat"
         )
         observed_requests.extend(repeat_requests)
-        assert_imported_list(base_url)
+        assert_imported_list(base_url, bookmark_target_url)
         after_repeat = database_snapshot(database_path)
+        snapshots["after_repeat"] = after_repeat
         assert after_repeat == after_import, "re-import created or changed SQLite rows"
-        checks.append("重复导入未新增收藏且数据库内容完全不变")
+        record_check("重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变")
 
         details = stop_server(server)
         server = None
@@ -507,11 +643,15 @@ def main() -> None:
         restarted_server, restarted_url = start_server(database_path)
         try:
             restart_requests, browser_version = run_browser_check(
-                restarted_url, html_path, bookmark_target_url, bookmark_urls, "list"
+                restarted_url, html_path, database_path, bookmark_target_url, "list"
             )
             observed_requests.extend(restart_requests)
-            assert_imported_list(restarted_url)
-            checks.append("重启服务后收藏列表仍可见 3 条收藏")
+            assert_imported_list(restarted_url, bookmark_target_url)
+            snapshots["after_restart"] = database_snapshot(database_path)
+            assert snapshots["after_restart"] == after_import, (
+                "server restart changed SQLite rows"
+            )
+            record_check("重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变")
         finally:
             details = stop_server(restarted_server)
             if details.strip():
@@ -528,8 +668,8 @@ def main() -> None:
             "the app or browser fetched an imported bookmark URL: "
             f"{bookmark_target_server.bookmark_hits}"
         )
-        checks.append("浏览器与本地网络监测均未访问任何书签网址")
-        save_record()
+        assert_no_outbound_network_attempts(network_attempts_path)
+        record_check("浏览器与服务端均未发起书签网址、远程抓取或模型请求")
     finally:
         if server is not None:
             details = stop_server(server)

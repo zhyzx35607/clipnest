@@ -1,0 +1,11 @@
+ClipNest 浏览器书签迁移实跑记录
+时间（UTC）：2026-12-20T08:50:42.708585+00:00
+命令：TMPDIR=/tmp python scripts/smoke_browser_bookmark_import.py
+Python：3.12.3；assertions_enabled=True
+Chromium：159.0.8154.6
+书签文件：浏览器导出格式测试书签.html
+SQLite：clipnest.sqlite3
+已完成检查：预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏；确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情；重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变；重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变；浏览器与服务端均未发起书签网址、远程抓取或模型请求
+浏览器捕获的跨源请求：[]
+本地监测服务器收到的请求：[]
+服务端出站连接或非回环解析尝试：无
