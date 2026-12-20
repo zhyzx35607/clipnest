@@ -1,0 +1,104 @@
+/usr/local/lib/python3.12/dist-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+................................................F......F......................................... [ 73%]
+...................................                           [100%]
+=================================== FAILURES ===================================
+_ DuplicateBookmarksAPITests.test_confirms_duplicate_merge_and_keeps_union_of_tags _
+
+self = <test_duplicate_bookmarks_api.DuplicateBookmarksAPITests testMethod=test_confirms_duplicate_merge_and_keeps_union_of_tags>
+
+    def test_confirms_duplicate_merge_and_keeps_union_of_tags(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "clipnest.sqlite3")
+            try:
+                with TestClient(app) as client:
+                    duplicate_url = "https://example.test/merge"
+                    first_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": duplicate_url,
+                            "title": "第一条",
+                            "notes": "第一条备注",
+                            "tags": ["共享标签", "来源标签甲"],
+                        },
+                    )
+                    second_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": duplicate_url,
+                            "title": "第二条",
+                            "notes": "第二条备注",
+                            "tags": ["共享标签", "来源标签乙"],
+                        },
+                    )
+                    unique_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": "https://example.test/unique",
+                            "title": "不重复的收藏",
+                            "notes": "唯一备注",
+                            "tags": ["唯一标签"],
+                        },
+                    )
+                    self.assertEqual(first_response.status_code, 201)
+                    self.assertEqual(second_response.status_code, 201)
+                    self.assertEqual(unique_response.status_code, 201)
+                    first = first_response.json()
+                    second = second_response.json()
+                    unique = unique_response.json()
+
+                    response = client.post(
+                        "/api/clips/duplicates/merge",
+                        json={
+                            "url": duplicate_url,
+                            "keep_id": second["id"],
+                            "clip_ids": [first["id"], second["id"]],
+                            "title": "合并后的标题",
+                            "notes": "合并后的备注",
+                        },
+                    )
+>                   self.assertEqual(response.status_code, 200, response.text)
+E                   AssertionError: 409 != 200 : {"detail":"重复收藏包含不同的正文、来源或状态资料，无法安全合并；请先分别整理后重试"}
+
+tests/test_duplicate_bookmarks_api.py:133: AssertionError
+_ DuplicateBookmarksStoreTests.test_merge_rejects_related_data_on_deleted_clip_without_changes _
+ValueError: 重复收藏包含不同的正文、来源或状态资料，无法安全合并；请先分别整理后重试
+
+During handling of the above exception, another exception occurred:
+
+self = <test_duplicate_bookmarks_store.DuplicateBookmarksStoreTests testMethod=test_merge_rejects_related_data_on_deleted_clip_without_changes>
+
+    def test_merge_rejects_related_data_on_deleted_clip_without_changes(self) -> None:
+        related_url = "https://example.test/related-merge"
+        keeper = self.store.create_clip(
+            url=related_url,
+            title="保留条目",
+            content="相同正文",
+            notes="保留备注",
+        )
+        related = self.store.create_clip(
+            url=related_url,
+            title="关联条目",
+            content="相同正文",
+            notes="来源备注",
+            collection_id=self.collection["id"],
+        )
+        with sqlite3.connect(self.database) as connection:
+            before = list(connection.iterdump())
+
+>       with self.assertRaisesRegex(ValueError, "收藏集"):
+E       AssertionError: "收藏集" does not match "重复收藏包含不同的正文、来源或状态资料，无法安全合并；请先分别整理后重试"
+
+tests/test_duplicate_bookmarks_store.py:146: AssertionError
+=============================== warnings summary ===============================
+../../../usr/local/lib/python3.12/dist-packages/starlette/testclient.py:37
+  /usr/local/lib/python3.12/dist-packages/starlette/testclient.py:37: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_duplicate_bookmarks_api.py::DuplicateBookmarksAPITests::test_confirms_duplicate_merge_and_keeps_union_of_tags
+FAILED tests/test_duplicate_bookmarks_store.py::DuplicateBookmarksStoreTests::test_merge_rejects_related_data_on_deleted_clip_without_changes
+2 failed, 130 passed, 1 warning, 58 subtests passed in 199.57s (0:03:19)

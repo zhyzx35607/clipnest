@@ -791,7 +791,6 @@ class CollectionStore:
                 "completed_at",
                 "archived",
                 "favorite",
-                "bundle_id",
             )
             if any(
                 any(row[field] != keeper[field] for field in preserved_fields)

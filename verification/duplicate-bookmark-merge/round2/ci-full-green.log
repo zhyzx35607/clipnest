@@ -1,0 +1,264 @@
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Requirement already satisfied: Pillow in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (13.0.0)
+Requirement already satisfied: httpx in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (0.29.0)
+Requirement already satisfied: pytest in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (9.2.0)
+Requirement already satisfied: ruff in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (0.17.8)
+Requirement already satisfied: fastapi>=0.110 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from -r requirements.txt (line 1)) (0.168.3)
+Requirement already satisfied: uvicorn>=0.27 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (0.58.0)
+Requirement already satisfied: playwright<2,>=1.65.2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from -r requirements.txt (line 3)) (1.66.1)
+Requirement already satisfied: anyio in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (4.16.0)
+Requirement already satisfied: certifi in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (2026.11.20)
+Requirement already satisfied: httpcore==1.* in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (1.0.9)
+Requirement already satisfied: idna in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpx) (3.22)
+Requirement already satisfied: h11>=0.16 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from httpcore==1.*->httpx) (0.16.0)
+Requirement already satisfied: iniconfig>=2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (2.3.1)
+Requirement already satisfied: packaging>=24 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (26.4)
+Requirement already satisfied: pluggy<2,>=1.6 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (1.7.0)
+Requirement already satisfied: pygments>=2.15 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pytest) (2.21.0)
+Requirement already satisfied: starlette>=1.6.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (1.11.2)
+Requirement already satisfied: pydantic>=2.9.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (2.14.4)
+Requirement already satisfied: typing-extensions>=4.13.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (4.16.0)
+Requirement already satisfied: typing-inspection>=0.4.2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (0.4.5)
+Requirement already satisfied: annotated-doc>=0.0.2 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (0.0.7)
+Requirement already satisfied: opentelemetry-api>=1.44.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from fastapi>=0.110->-r requirements.txt (line 1)) (1.46.2)
+Requirement already satisfied: click>=7.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn>=0.27->uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (8.5.1)
+Requirement already satisfied: greenlet<4.0.0,>=3.1.1 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from playwright<2,>=1.65.2->-r requirements.txt (line 3)) (3.5.6)
+Requirement already satisfied: httptools>=0.8.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (0.9.0)
+Requirement already satisfied: python-dotenv>=0.13 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (1.2.4)
+Requirement already satisfied: pyyaml>=5.1 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (6.0.5)
+Requirement already satisfied: uvloop>=0.15.1 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (0.24.0)
+Requirement already satisfied: watchfiles>=0.20 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (1.3.0)
+Requirement already satisfied: websockets>=13.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from uvicorn[standard]>=0.27->-r requirements.txt (line 2)) (17.4)
+Requirement already satisfied: annotated-types>=0.6.0 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pydantic>=2.9.0->fastapi>=0.110->-r requirements.txt (line 1)) (0.8.0)
+Requirement already satisfied: pydantic-core==2.50.5 in /tmp/clipnest-ci-venv/lib/python3.12/site-packages (from pydantic>=2.9.0->fastapi>=0.110->-r requirements.txt (line 1)) (2.50.5)
+Installing dependencies...
+Hit:1 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:6 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+................................................................................................. [ 73%]
+...................................                           [100%]
+=============================== warnings summary ===============================
+../../../tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /tmp/clipnest-ci-venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+132 passed, 1 warning, 58 subtests passed in 85.52s (0:01:25)
+All checks passed!
+Code snippet preview smoke passed: UI code clip 2, optional-language API clip 1, plain text clip 3.
+代码片段标签搜索烟测通过：网页保存与编辑、精确 API/CLI/界面筛选、详情标签和无结果搜索。
+ClipNest server output:
+INFO:     Started server process [3087653]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:42769 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3087653]
+
+Snippet content search smoke passed: API and web results show the matching code, title, language, and no-match message.
+ClipNest server output:
+INFO:     Started server process [3088226]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:43573 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3088226]
+
+Snippet quick search smoke passed: automatic API/UI matches, code previews, match context, exact result copy, and explicit no-match state.
+Snippet batch-copy smoke passed: empty-selection feedback, ordered merge preview, one clipboard write, and unchanged snippet/favorite state verified.
+Snippet library transfer smoke passed: ZIP export, preview, confirm, metadata preservation, and duplicate import skip
+Snippet collections smoke passed: snippets were grouped and filtered, search selection fed the merge preview and clipboard, and the other collection remained isolated.
+Collection Markdown export smoke passed: collection 1 downloaded without mutation and empty collection 2 showed its no-content notice.
+Selected-clip Markdown export smoke passed: 3 clips created, selected content downloaded without mutation, and empty selection made no export request.
+ClipNest API 与筛选 Markdown 导出烟测通过：已创建 3 条剪藏，筛选内容下载成功且数据未被修改；既有归档筛选及空导出 API 契约通过，UI 空结果未发起导出请求。
+PASS: browser bookmark preview did not modify SQLite
+PASS: UI confirmation imported one nested-folder bookmark and skipped three entries
+PASS: API and SQLite contain the expected clips and tags, with no collections
+Evidence: /data/factory-workspaces/auto-20261220-clipnest-duplicate-bookmark-merge/verification/browser-bookmark-import/recovery/real-browser
+PASS: 预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏
+PASS: 确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情
+PASS: 重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变
+PASS: 重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变
+PASS: 浏览器与服务端均未发起书签网址、远程抓取或模型请求
+真实 Chromium 书签迁移烟测通过：预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏；确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情；重复导入新增及更新均为 0、跳过 5 条，SQLite 全表快照不变；重启服务后收藏列表仍可见 3 条收藏，SQLite 全表快照不变；浏览器与服务端均未发起书签网址、远程抓取或模型请求；书签文件=/tmp/clipnest-browser-bookmark-import-hz99rcw3/浏览器导出格式测试书签.html；SQLite=/tmp/clipnest-browser-bookmark-import-hz99rcw3/clipnest.sqlite3；运行记录=/tmp/clipnest-browser-bookmark-import-hz99rcw3/browser-run-record.txt
+实际下载的书签 HTML：/tmp/clipnest-filtered-bookmarks-smoke.html
+往返导入验证通过：已将 2 条书签导入另一个 SQLite 数据库；源数据库内容保持不变。
+来源网站筛选烟测通过：活动条件提示、精确域名匹配、清除筛选及数据库只读均已验证。
+ClipNest server output:
+INFO:     Started server process [3103333]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:52825 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3103333]
+
+Clip content search smoke passed: title/body matching, source filtering, Chinese no-result UI, match excerpts and offsets, and read-only database snapshot.
+运行环境：原始 TMPDIR='/tmp'，Chromium TMPDIR='/tmp'，assertions_enabled=True。
+真实服务已就绪：http://127.0.0.1:34201，隔离数据库=/tmp/clipnest-search-hit-navigation-db-8tm7i4vq/clipnest.sqlite3
+PASS API 正文搜索：clip_id=1，关键词='多命中定位标记'，3 处 Unicode 码点偏移=[159, 295, 450]，全部摘要逐字一致。
+真实浏览器：Chromium 161.0.8219.4，可执行文件=/root/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome
+PASS 浏览器保存文章：POST /api/clips HTTP 201，clip_id=2，标题='搜索命中定位烟测样例'，正文 464 字逐字一致。
+PASS API 正文搜索：clip_id=2，关键词='多命中定位标记'，3 处 Unicode 码点偏移=[159, 295, 450]，全部摘要逐字一致。
+PASS 浏览器中文正文搜索：query='"多命中定位标记"'，3 处摘录的目标/偏移/短语正确，HTML 按纯文本渲染、无注入元素。
+PASS 详情命中 1/3：offset=159，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 398.015625, 'y': 297.953125, 'width': 112.015625, 'height': 24}，截图=detail-hit-1.png。
+PASS 从命中 1 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 详情命中 2/3：offset=295，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 430.015625, 'y': 379.515625, 'width': 112.015625, 'height': 24}，截图=detail-hit-2.png。
+PASS 从命中 2 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 详情命中 3/3：offset=450，单一高亮='多命中定位标记'，前缀逐字一致、完整正文未变、真实高亮在视口内={'x': 769.59375, 'y': 461.078125, 'width': 112.015625, 'height': 24}，截图=detail-hit-3.png。
+PASS 从命中 3 返回搜索：查询保留、3 处命中及其偏移保持不变。
+PASS 代码正文定位：3 处摘录、首处精确单一高亮、正文未变、真实高亮在视口内、返回搜索。
+PASS 无结果搜索：空态提示正确、无残留剪藏卡片。
+PASS 浏览器错误检查：console.error=0、pageerror=0、HTTP 5xx=0。
+PASS SQLite 原始正文检查：文章 2、代码 1 的 content 均逐字不变。
+ClipNest server output:
+INFO:     Started server process [3105188]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:34201 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3105188]
+
+搜索命中导航烟测通过：API 偏移/摘要、文字与代码多处定位、返回搜索、无结果、HTML 文本安全渲染及 SQLite 正文不变。
+截图证据目录：/tmp/clipnest-search-hit-navigation-evidence-ldp43e1c
+Snippet version history smoke passed: UI edits were diffed and restored, and restored content, favorites, collection membership, version history, and Markdown export survived a server restart.
+相似片段烟测通过：真实服务、API 精确/近似匹配、排除当前剪藏、网页结果和无匹配状态。
+[通过] 真实 ClipNest 服务已创建代码、重复代码和纯文本片段
+[截图] .smoke-temp/snippet-variables/01-code-detail.png
+[通过] 原有详情页显示代码正文和变量填写区
+[通过] 正文复制成功，剪贴板内容与原文一致
+[截图] .smoke-temp/snippet-variables/02-missing-field.png
+[通过] 待填项提示姓名已填、项目未填，复制按钮保持禁用
+[截图] .smoke-temp/snippet-variables/03-filled-result.png
+[通过] 同名变量同步替换，填充结果复制成功
+[通过] 填写变量未写回原文，历史版本也保持不变
+[截图] .smoke-temp/snippet-variables/04-manual-copy-selection.png
+[通过] 剪贴板不可用时自动选中结果并提示手动复制
+[截图] .smoke-temp/snippet-variables/05-history-view.png
+[通过] 版本历史可查看原始代码内容
+[截图] .smoke-temp/snippet-variables/06-history-restored.png
+[通过] 历史版本恢复成功，详情正文同步恢复
+[截图] .smoke-temp/snippet-variables/07-plain-text.png
+[通过] 纯文本片段也支持变量替换，服务端正文和历史不变
+[通过] 离开详情页后变量值已清空
+[截图] .smoke-temp/snippet-variables/08-switch-clears-values.png
+[通过] 切换到另一片段后变量值未被保留
+变量填充 Playwright 烟测通过；截图已保存到 .smoke-temp/snippet-variables
+CI_GREEN head_sha=14d22959a294ba6ae38881f4793d41ce16dc2aee

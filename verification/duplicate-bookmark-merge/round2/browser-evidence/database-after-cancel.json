@@ -1,0 +1,90 @@
+{
+  "clip_collections": [],
+  "clip_images": [],
+  "clip_tags": [
+    {
+      "clip_id": 1,
+      "tag": "共享合并标签"
+    },
+    {
+      "clip_id": 1,
+      "tag": "来源标签甲"
+    },
+    {
+      "clip_id": 2,
+      "tag": "共享合并标签"
+    },
+    {
+      "clip_id": 2,
+      "tag": "来源标签乙"
+    },
+    {
+      "clip_id": 3,
+      "tag": "唯一标签"
+    }
+  ],
+  "clip_versions": [],
+  "clips": [
+    {
+      "id": 2,
+      "url": "https://duplicates.example.test/articles/merge-contract",
+      "title": "合并候选标题乙",
+      "source_domain": "duplicates.example.test",
+      "created_at": "2026-12-20T18:08:59.369601Z",
+      "content": "",
+      "language": null,
+      "source_type": "web",
+      "notes": "第二条来源备注\n保留多行说明\n合并前存在",
+      "raw_ocr_text": "",
+      "corrected_ocr_text": "",
+      "updated_at": "2026-12-20T18:08:59.369601Z",
+      "in_inbox": 0,
+      "completed_at": null,
+      "archived": 0,
+      "favorite": 0,
+      "bundle_id": "5cb2333a-97fe-4579-a2a2-4a101e7699bb"
+    },
+    {
+      "id": 3,
+      "url": "https://duplicates.example.test/articles/merge-unique",
+      "title": "唯一收藏标题",
+      "source_domain": "duplicates.example.test",
+      "created_at": "2026-12-20T18:08:59.381941Z",
+      "content": "",
+      "language": null,
+      "source_type": "web",
+      "notes": "唯一收藏备注第一行\n第二行仍完整",
+      "raw_ocr_text": "",
+      "corrected_ocr_text": "",
+      "updated_at": "2026-12-20T18:08:59.381941Z",
+      "in_inbox": 0,
+      "completed_at": null,
+      "archived": 0,
+      "favorite": 0,
+      "bundle_id": "b601f645-f933-4379-a643-0feaa7ad6dc0"
+    },
+    {
+      "id": 1,
+      "url": "https://duplicates.example.test/articles/merge-contract",
+      "title": "合并候选标题甲",
+      "source_domain": "duplicates.example.test",
+      "created_at": "2026-12-20T18:08:59.356503Z",
+      "content": "",
+      "language": null,
+      "source_type": "web",
+      "notes": "第一条来源备注\n包含原始详情\n不可丢失",
+      "raw_ocr_text": "",
+      "corrected_ocr_text": "",
+      "updated_at": "2026-12-20T18:08:59.356503Z",
+      "in_inbox": 0,
+      "completed_at": null,
+      "archived": 0,
+      "favorite": 0,
+      "bundle_id": "f71b2b10-4397-4237-bf4c-b2c53e932f4a"
+    }
+  ],
+  "collections": [],
+  "reading_highlights": [],
+  "shared_collection_clips": [],
+  "shared_collections": []
+}
