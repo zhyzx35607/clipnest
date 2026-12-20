@@ -94,6 +94,9 @@
     .filter-row .search-field { width: min(280px, 100%); }
     .favorite-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); white-space: nowrap; }
     .filter-row .favorite-filter input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); }
+    .saved-search-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 14px; }
+    .saved-search-bar input, .saved-search-bar select { width: min(230px, 100%); }
+    .saved-search-status { flex-basis: 100%; min-height: 1.2em; margin: 0; color: var(--muted); font-size: 13px; }
     .results-heading { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 2px 12px; }
     .results-heading h2 { margin: 0; font-size: 18px; }
     .results-actions { display: flex; align-items: center; gap: 10px; }
@@ -547,6 +550,17 @@
           <button class="primary-button" type="submit">筛选</button>
           <button class="quiet-button" id="clearFilters" type="button">清除筛选</button>
         </form>
+        <div class="saved-search-bar" role="group" aria-label="专题">
+          <label class="sr-only" for="savedSearchName">专题名称</label>
+          <input id="savedSearchName" maxlength="80" placeholder="为当前筛选命名专题">
+          <button class="quiet-button" id="saveCurrentSearch" type="button">保存为专题</button>
+          <label class="sr-only" for="savedSearchSelect">选择专题</label>
+          <select id="savedSearchSelect" aria-label="选择专题">
+            <option value="">选择专题</option>
+          </select>
+          <button class="quiet-button" id="openSavedSearch" type="button" disabled>打开专题</button>
+          <p class="saved-search-status" id="savedSearchStatus" role="status" aria-live="polite"></p>
+        </div>
       </section>
 
       <div class="results-heading">
@@ -4362,6 +4376,103 @@
       return refresh();
     }
 
+    function currentSavedSearchFilters() {
+      const collection = document.querySelector("#collectionFilter").value;
+      return {
+        collection: collection ? Number(collection) : null,
+        q: document.querySelector("#queryFilter").value.trim(),
+        snippet_q: document.querySelector("#snippetQueryFilter").value.trim(),
+        tags: normalizedFilterTags(document.querySelector("#tagFilter").value),
+        source: document.querySelector("#sourceFilter").value.trim(),
+        archived: document.querySelector("#archivedFilter").value,
+        favorited_only: document.querySelector("#favoritedOnlyFilter").checked,
+        language: document.querySelector("#languageFilter").value.trim()
+      };
+    }
+
+    function renderSavedSearchOptions(savedSearches) {
+      const select = document.querySelector("#savedSearchSelect");
+      select.replaceChildren(new Option("选择专题", ""));
+      for (const savedSearch of savedSearches) {
+        select.append(new Option(savedSearch.name, String(savedSearch.id)));
+      }
+      document.querySelector("#openSavedSearch").disabled = !savedSearches.length;
+    }
+
+    async function loadSavedSearches() {
+      const status = document.querySelector("#savedSearchStatus");
+      try {
+        const savedSearches = await request("/api/saved-searches");
+        const items = Array.isArray(savedSearches) ? savedSearches : [];
+        renderSavedSearchOptions(items);
+        if (!items.length) status.textContent = "尚无专题。";
+        return items;
+      } catch (error) {
+        status.textContent = `专题载入失败：${error.message || "请稍后重试。"}`;
+        return null;
+      }
+    }
+
+    async function saveCurrentSearch() {
+      const nameInput = document.querySelector("#savedSearchName");
+      const name = nameInput.value.trim();
+      const status = document.querySelector("#savedSearchStatus");
+      if (!name) {
+        nameInput.focus();
+        status.textContent = "请先输入名称。";
+        return;
+      }
+      try {
+        const savedSearch = await request("/api/saved-searches", {
+          method: "POST",
+          body: JSON.stringify({ name, filters: currentSavedSearchFilters() })
+        });
+        await loadSavedSearches();
+        const select = document.querySelector("#savedSearchSelect");
+        const savedSearchId = String(savedSearch.id);
+        if (!Array.from(select.options).some(option => option.value === savedSearchId)) {
+          select.append(new Option(savedSearch.name, savedSearchId));
+          document.querySelector("#openSavedSearch").disabled = false;
+        }
+        select.value = savedSearchId;
+        nameInput.value = "";
+        status.textContent = `已保存专题「${savedSearch.name}」。`;
+      } catch (error) {
+        status.textContent = `保存失败：${error.message || "请稍后重试。"}`;
+      }
+    }
+
+    async function openSavedSearch() {
+      const savedSearchId = document.querySelector("#savedSearchSelect").value;
+      if (!savedSearchId) return;
+      const status = document.querySelector("#savedSearchStatus");
+      try {
+        const savedSearch = await request(`/api/saved-searches/${encodeURIComponent(savedSearchId)}`);
+        const filters = savedSearch?.filters && typeof savedSearch.filters === "object" ? savedSearch.filters : {};
+        document.querySelector("#collectionFilter").value = filters.collection == null ? "" : String(filters.collection);
+        document.querySelector("#queryFilter").value = String(filters.q || "");
+        document.querySelector("#snippetQueryFilter").value = String(filters.snippet_q || "");
+        document.querySelector("#tagFilter").value = Array.isArray(filters.tags) ? filters.tags.join(", ") : String(filters.tags || "");
+        document.querySelector("#sourceFilter").value = String(filters.source || "");
+        const archivedFilter = filters.archived === "true"
+          ? "archived"
+          : filters.archived === "false"
+            ? "unarchived"
+            : filters.archived;
+        document.querySelector("#archivedFilter").value = ["all", "unarchived", "archived"].includes(archivedFilter) ? archivedFilter : "all";
+        document.querySelector("#favoritedOnlyFilter").checked = Boolean(filters.favorited_only);
+        document.querySelector("#languageFilter").value = String(filters.language || "");
+        await applyFilters();
+        status.textContent = allClipsLoadFailed
+          ? `已打开专题「${savedSearch.name}」，但剪藏载入失败；请检查连接后重试。`
+          : state.clips.length
+            ? `已打开专题「${savedSearch.name}」，找到 ${state.clips.length} 条剪藏。`
+            : `已打开专题「${savedSearch.name}」；没有剪藏符合这些筛选条件。`;
+      } catch (error) {
+        status.textContent = `打开失败：${error.message || "请稍后重试。"}`;
+      }
+    }
+
     function scheduleFilterRefresh() {
       clearTimeout(filterTimeout);
       refreshRequestId += 1;
@@ -4432,6 +4543,17 @@
       document.querySelector("#filterForm").reset();
       applyFilters();
     });
+    document.querySelector("#saveCurrentSearch").addEventListener("click", saveCurrentSearch);
+    document.querySelector("#savedSearchName").addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        saveCurrentSearch();
+      }
+    });
+    document.querySelector("#savedSearchSelect").addEventListener("change", event => {
+      document.querySelector("#openSavedSearch").disabled = !event.currentTarget.value;
+    });
+    document.querySelector("#openSavedSearch").addEventListener("click", openSavedSearch);
 
     document.querySelector("#selectAllVisible").addEventListener("change", event => {
       setVisibleClipsSelected(event.currentTarget.checked);
@@ -5185,6 +5307,7 @@
     updateBundleImportControls();
     renderBookmarklet();
     renderCaptureFields();
+    loadSavedSearches();
     refresh();
     const directClipId = new URLSearchParams(window.location.search).get("clip");
     if (/^[1-9]\d*$/.test(directClipId || "")) openClip(Number(directClipId)).catch(showError);

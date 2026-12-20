@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
-import sqlite3
 import secrets
+import sqlite3
 import threading
 import uuid
 from datetime import UTC, datetime
@@ -1250,6 +1251,46 @@ class CollectionStore:
             self._require_collection(normalized_id)
             self._connection.execute("DELETE FROM collections WHERE id = ?", (normalized_id,))
 
+    def create_saved_search(
+        self, name: str, filters: dict[str, object]
+    ) -> dict[str, object]:
+        if not isinstance(name, str):
+            raise ValueError("保存的搜索名称必须是字符串")
+        normalized_name = name.strip()
+        if not normalized_name:
+            raise ValueError("保存的搜索名称不能为空")
+        if not isinstance(filters, dict):
+            raise ValueError("搜索条件必须是对象")
+        try:
+            serialized_filters = json.dumps(
+                filters, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            )
+        except (TypeError, ValueError) as error:
+            raise ValueError("搜索条件必须是 JSON 可序列化对象") from error
+
+        created_at = self._now()
+        with self._lock, self._connection:
+            cursor = self._connection.execute(
+                "INSERT INTO saved_searches (name, filters, created_at) VALUES (?, ?, ?)",
+                (normalized_name, serialized_filters, created_at),
+            )
+            return self._get_saved_search(cursor.lastrowid)
+
+    def list_saved_searches(self) -> list[dict[str, object]]:
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM saved_searches ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+            return [self._saved_search_dict(row) for row in rows]
+
+    def get_saved_search(self, saved_search_id: int) -> dict[str, object] | None:
+        normalized_id = self._normalize_id(saved_search_id)
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM saved_searches WHERE id = ?", (normalized_id,)
+            ).fetchone()
+            return self._saved_search_dict(row) if row is not None else None
+
     def add_clip(self, collection_id: int | str, clip_id: int | str) -> dict[str, object]:
         normalized_collection_id = self._normalize_id(collection_id)
         normalized_clip_id = self._normalize_id(clip_id)
@@ -1582,6 +1623,15 @@ class CollectionStore:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS saved_searches (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    filters TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS saved_searches_created_at_idx
+                    ON saved_searches(created_at DESC, id DESC);
+
                 CREATE TABLE IF NOT EXISTS clip_collections (
                     collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
                     clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
@@ -1706,6 +1756,14 @@ class CollectionStore:
             raise LookupError("找不到这条高亮")
         return self._highlight_dict(row)
 
+    def _get_saved_search(self, saved_search_id: int) -> dict[str, object]:
+        row = self._connection.execute(
+            "SELECT * FROM saved_searches WHERE id = ?", (saved_search_id,)
+        ).fetchone()
+        if row is None:
+            raise LookupError("找不到保存的搜索")
+        return self._saved_search_dict(row)
+
     @staticmethod
     def _highlight_dict(row: sqlite3.Row) -> dict[str, object]:
         highlight = {
@@ -1807,6 +1865,15 @@ class CollectionStore:
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "clip_count": row["clip_count"],
+        }
+
+    @staticmethod
+    def _saved_search_dict(row: sqlite3.Row) -> dict[str, object]:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "filters": json.loads(row["filters"]),
+            "created_at": row["created_at"],
         }
 
     def _require_collection(self, collection_id: int) -> None:
