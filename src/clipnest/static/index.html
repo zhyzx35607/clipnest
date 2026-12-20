@@ -555,11 +555,13 @@
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
+          <button class="quiet-button" id="downloadFilteredBookmarks" type="button" disabled>下载筛选结果书签 HTML</button>
           <button class="quiet-button" id="downloadFilteredMarkdown" type="button" disabled>导出筛选结果 Markdown</button>
           <button class="quiet-button" id="downloadSelectedCodeZip" type="button" disabled>下载已选代码 ZIP</button>
           <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
           <button class="quiet-button" id="downloadFilteredCodeHtml" type="button" disabled>下载当前结果代码离线 HTML</button>
           <span class="bulk-export-status" id="filteredMarkdownExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
+          <span class="bulk-export-status" id="filteredBookmarksExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
           <span class="bulk-export-status" id="filteredCodeExportStatus" role="status" aria-live="polite" aria-atomic="true"></span>
           <button class="primary-button" id="previewBundleExport" type="button" disabled>预览导出</button>
           <span class="bulk-export-status archive-action-status" id="archiveActionStatus" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -1017,6 +1019,7 @@
     let selectedMarkdownDownloadBusy = false;
     let filteredMarkdownDownloadBusy = false;
     let filteredMarkdownDownloadStatusMessage = "";
+    let filteredBookmarksDownloadBusy = false;
     let selectedCodeZipDownloadBusy = false;
     let filteredCodeMarkdownDownloadBusy = false;
     let filteredCodeHtmlDownloadBusy = false;
@@ -2494,6 +2497,17 @@
       collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
       document.querySelector("#downloadSelectedMarkdown").disabled = selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
       const filteredClipCount = state.clips.length;
+      const filteredBookmarksButton = document.querySelector("#downloadFilteredBookmarks");
+      filteredBookmarksButton.disabled = !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredBookmarksDownloadBusy;
+      document.querySelector("#filteredBookmarksExportStatus").textContent = filteredBookmarksDownloadBusy
+        ? "正在准备当前完整筛选结果的书签 HTML…"
+        : allClipsLoadFailed
+          ? "筛选结果载入失败，暂时无法导出书签 HTML。"
+          : !allClipsLoaded
+            ? ""
+            : filteredClipCount === 0
+              ? "导出范围：当前完整筛选结果，共 0 条剪藏；暂无可导出内容。"
+              : `导出范围：${currentClipFilterScope()}；当前完整筛选结果共 ${filteredClipCount} 条剪藏。`;
       const filteredMarkdownButton = document.querySelector("#downloadFilteredMarkdown");
       filteredMarkdownButton.disabled = !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredMarkdownDownloadBusy;
       document.querySelector("#filteredMarkdownExportStatus").textContent = filteredMarkdownDownloadBusy
@@ -3507,6 +3521,35 @@
       updateBulkExportControls();
     }
 
+    function currentClipFilterParams() {
+      const params = new URLSearchParams();
+      if (state.selectedCollection !== null) params.set("collection", state.selectedCollection);
+      for (const tag of state.tags) params.append("tags", tag);
+      if (state.source) params.set("source", state.source);
+      if (state.query) params.set("q", state.query);
+      if (state.snippetQuery) params.set("snippet_q", state.snippetQuery);
+      if (state.language) params.set("language", state.language);
+      if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
+      if (state.favoritedOnly) params.set("favorited_only", "true");
+      return params;
+    }
+
+    function currentClipFilterScope() {
+      const scope = [];
+      if (state.selectedCollection !== null) {
+        const collection = state.collections.find(item => Number(item.id) === state.selectedCollection);
+        scope.push(`收藏集：${collection?.name || state.selectedCollection}`);
+      }
+      if (state.archivedFilter !== "all") scope.push(state.archivedFilter === "archived" ? "已归档" : "未归档");
+      if (state.favoritedOnly) scope.push("仅已收藏代码片段");
+      if (state.query) scope.push(`搜索：${state.query}`);
+      if (state.snippetQuery) scope.push(`代码正文：${state.snippetQuery}`);
+      if (state.language) scope.push(`语言：${state.language}`);
+      if (state.tags.length) scope.push(`标签：${state.tags.join("、")}`);
+      if (state.source) scope.push(`来源：${state.source}`);
+      return scope.length ? scope.join("；") : "全部剪藏";
+    }
+
     async function refresh() {
       const requestId = ++refreshRequestId;
       clearError();
@@ -3522,15 +3565,7 @@
       clipList.setAttribute("aria-busy", "true");
       clipList.innerHTML = '<div class="loading">正在载入剪藏…</div>';
       try {
-        const params = new URLSearchParams();
-        if (state.selectedCollection !== null) params.set("collection", state.selectedCollection);
-        for (const tag of state.tags) params.append("tags", tag);
-        if (state.source) params.set("source", state.source);
-        if (state.query) params.set("q", state.query);
-        if (state.snippetQuery) params.set("snippet_q", state.snippetQuery);
-        if (state.language) params.set("language", state.language);
-        if (state.archivedFilter !== "all") params.set("archived", state.archivedFilter);
-        if (state.favoritedOnly) params.set("favorited_only", "true");
+        const params = currentClipFilterParams();
         const duplicateGroupsPromise = request("/api/clips/duplicates")
           .then(data => ({ data }))
           .catch(error => ({ error }));
@@ -4569,7 +4604,11 @@
         showError(error);
       } finally {
         button.disabled = false;
-        button.textContent = button.id === "exportSelectedBookmarks" ? "下载已选书签 HTML" : "下载书签 HTML";
+        button.textContent = button.id === "exportSelectedBookmarks"
+          ? "下载已选书签 HTML"
+          : button.id === "downloadFilteredBookmarks"
+            ? "下载筛选结果书签 HTML"
+            : "下载书签 HTML";
       }
     }
 
@@ -4641,6 +4680,20 @@
           event.currentTarget,
           "bookmarks-selected.html"
         );
+      }
+    });
+
+    document.querySelector("#downloadFilteredBookmarks").addEventListener("click", async event => {
+      if (!allClipsLoaded || allClipsLoadFailed || !state.clips.length) return;
+      const params = currentClipFilterParams();
+      const path = params.size ? `/api/clips/bookmarks.html?${params.toString()}` : "/api/clips/bookmarks.html";
+      filteredBookmarksDownloadBusy = true;
+      updateBulkExportControls();
+      try {
+        await downloadBookmarkHtml(path, event.currentTarget, "bookmarks-filtered.html");
+      } finally {
+        filteredBookmarksDownloadBusy = false;
+        updateBulkExportControls();
       }
     });
 

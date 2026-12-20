@@ -336,6 +336,58 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             in {"code", "code_snippet"}
         ]
 
+    def list_filtered_clips(
+        store: CollectionStore,
+        *,
+        collection: int | None = None,
+        tag: str | None = None,
+        tags: list[str] | None = None,
+        source: str | None = None,
+        q: str | None = None,
+        snippet_q: str | None = None,
+        language: str | None = None,
+        archived: str = "all",
+        favorited_only: bool = False,
+    ) -> list[dict]:
+        parsed_tags = [
+            value.strip()
+            for raw_value in (tags or [])
+            for value in raw_value.split(",")
+            if value.strip()
+        ]
+        return store.list_clips(
+            collection_id=collection,
+            tag=tag,
+            tags=parsed_tags or None,
+            source=source,
+            query=q,
+            snippet_query=snippet_q,
+            language=language,
+            archived=archived,
+            favorited_only=favorited_only,
+        )
+
+    def group_bookmarks_by_collection(
+        clips: list[dict], store: CollectionStore
+    ) -> list[tuple[str, list[dict]]]:
+        collection_names = {
+            int(collection["id"]): str(collection["name"])
+            for collection in store.list_collections()
+        }
+        folders: dict[str, list[dict]] = {}
+        for clip in clips:
+            collection_ids = clip.get("collection_ids", [])
+            folder_names = [
+                collection_names[int(collection_id)]
+                for collection_id in collection_ids
+                if int(collection_id) in collection_names
+            ]
+            if not folder_names:
+                folder_names = ["未分类"]
+            for folder_name in folder_names:
+                folders.setdefault(folder_name, []).append(clip)
+        return list(folders.items())
+
     @app.post("/api/bundle-export/preview")
     def preview_bundle_export(
         payload: BundleExportInput,
@@ -687,22 +739,64 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         archived: str = "all",
         favorited_only: bool = False,
     ) -> list[dict]:
-        parsed_tags = [
-            value.strip()
-            for raw_value in (tags or [])
-            for value in raw_value.split(",")
-            if value.strip()
-        ]
-        return store.list_clips(
-            collection_id=collection,
+        return list_filtered_clips(
+            store,
+            collection=collection,
             tag=tag,
-            tags=parsed_tags or None,
+            tags=tags,
             source=source,
-            query=q,
-            snippet_query=snippet_q,
+            q=q,
+            snippet_q=snippet_q,
             language=language,
             archived=archived,
             favorited_only=favorited_only,
+        )
+
+    @app.get("/api/clips/bookmarks.html")
+    def export_filtered_bookmarks(
+        store: CollectionStore = Depends(get_store),
+        collection: int | None = None,
+        tag: str | None = None,
+        tags: list[str] | None = Query(default=None),
+        source: str | None = None,
+        q: str | None = None,
+        snippet_q: str | None = None,
+        language: str | None = None,
+        archived: str = "all",
+        favorited_only: bool = False,
+    ) -> Response:
+        clips = list_filtered_clips(
+            store,
+            collection=collection,
+            tag=tag,
+            tags=tags,
+            source=source,
+            q=q,
+            snippet_q=snippet_q,
+            language=language,
+            archived=archived,
+            favorited_only=favorited_only,
+        )
+        folders = group_bookmarks_by_collection(clips, store)
+        html, invalid_count = export_bookmark_folders(folders)
+        folder_entry_count = sum(len(folder_clips) for _, folder_clips in folders)
+        if invalid_count >= folder_entry_count:
+            raise HTTPException(
+                status_code=422,
+                detail="当前筛选结果中没有可导出的有效网页链接",
+            )
+
+        filename = "当前筛选结果.html"
+        return Response(
+            content=html,
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    f"{quote(filename, safe='')}"
+                ),
+                "X-ClipNest-Invalid-URL-Count": str(invalid_count),
+            },
         )
 
     @app.get("/api/clips/duplicates")
@@ -1176,26 +1270,11 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         if any(clip_id not in clips_by_id for clip_id in selected_ids):
             raise ValueError("所选剪藏不存在")
 
-        collection_names = {
-            int(collection["id"]): str(collection["name"])
-            for collection in store.list_collections()
-        }
-        folders: dict[str, list[dict[str, object]]] = {}
-        for clip_id in selected_ids:
-            clip = clips_by_id[clip_id]
-            collection_ids = clip.get("collection_ids", [])
-            folder_names = [
-                collection_names[int(collection_id)]
-                for collection_id in collection_ids
-                if int(collection_id) in collection_names
-            ]
-            if not folder_names:
-                folder_names = ["未分类"]
-            for folder_name in folder_names:
-                folders.setdefault(folder_name, []).append(clip)
-
-        html, invalid_count = export_bookmark_folders(list(folders.items()))
-        if invalid_count >= sum(len(clips) for clips in folders.values()):
+        clips = [clips_by_id[clip_id] for clip_id in selected_ids]
+        folders = group_bookmarks_by_collection(clips, store)
+        html, invalid_count = export_bookmark_folders(folders)
+        folder_entry_count = sum(len(folder_clips) for _, folder_clips in folders)
+        if invalid_count >= folder_entry_count:
             raise HTTPException(
                 status_code=422,
                 detail="所选剪藏中没有可导出的有效网页链接",

@@ -1,5 +1,5 @@
 {
-  "started_at_utc": "2026-12-20T13:57:49.104376+00:00",
+  "started_at_utc": "2026-12-20T15:31:34.448241+00:00",
   "database": "temporary SQLite database",
   "bookmark_fixture": "bookmarks.html",
   "checks": [
@@ -78,25 +78,25 @@
     "collections": []
   },
   "browser_requests": [
-    "http://127.0.0.1:42255/?settings=1",
-    "http://127.0.0.1:42255/api/clips/duplicates",
-    "http://127.0.0.1:42255/api/collections",
-    "http://127.0.0.1:42255/api/clips?archived=all",
-    "http://127.0.0.1:42255/api/clips",
-    "http://127.0.0.1:42255/api/inbox",
-    "http://127.0.0.1:42255/api/bookmark-import/preview",
-    "http://127.0.0.1:42255/api/bookmark-import/confirm",
-    "http://127.0.0.1:42255/api/clips/duplicates",
-    "http://127.0.0.1:42255/api/collections",
-    "http://127.0.0.1:42255/api/clips?archived=all",
-    "http://127.0.0.1:42255/api/clips",
-    "http://127.0.0.1:42255/api/inbox",
-    "http://127.0.0.1:42255/",
-    "http://127.0.0.1:42255/api/clips/duplicates",
-    "http://127.0.0.1:42255/api/collections",
-    "http://127.0.0.1:42255/api/clips?archived=all",
-    "http://127.0.0.1:42255/api/clips",
-    "http://127.0.0.1:42255/api/inbox"
+    "http://127.0.0.1:40709/?settings=1",
+    "http://127.0.0.1:40709/api/clips/duplicates",
+    "http://127.0.0.1:40709/api/collections",
+    "http://127.0.0.1:40709/api/clips?archived=all",
+    "http://127.0.0.1:40709/api/clips",
+    "http://127.0.0.1:40709/api/inbox",
+    "http://127.0.0.1:40709/api/bookmark-import/preview",
+    "http://127.0.0.1:40709/api/bookmark-import/confirm",
+    "http://127.0.0.1:40709/api/clips/duplicates",
+    "http://127.0.0.1:40709/api/collections",
+    "http://127.0.0.1:40709/api/clips?archived=all",
+    "http://127.0.0.1:40709/api/clips",
+    "http://127.0.0.1:40709/api/inbox",
+    "http://127.0.0.1:40709/",
+    "http://127.0.0.1:40709/api/clips/duplicates",
+    "http://127.0.0.1:40709/api/collections",
+    "http://127.0.0.1:40709/api/clips?archived=all",
+    "http://127.0.0.1:40709/api/clips",
+    "http://127.0.0.1:40709/api/inbox"
   ],
   "database_rows": {
     "clips": [
@@ -122,5 +122,5 @@
     "collections": [],
     "collection_memberships": []
   },
-  "finished_at_utc": "2026-12-20T13:57:56.905913+00:00"
+  "finished_at_utc": "2026-12-20T15:31:52.761457+00:00"
 }
