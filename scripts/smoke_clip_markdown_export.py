@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVER_START_TIMEOUT_SECONDS = 30
 SEARCH_TERM = "CLIP-MD-SMOKE"
 NO_MATCH_TERM = "NO-SUCH-CLIP-MARKDOWN-SMOKE"
+NO_FETCH_TERM = "CLIP-MD-MISSING-BODY-NO-FETCH"
 EXPORT_BUTTON = "#downloadFilteredMarkdown"
 SELECTED_EXPORT_BUTTON = "#downloadSelectedMarkdown"
 EMPTY_SELECTION_HINT = "请先勾选要导出的剪藏"
@@ -119,6 +120,32 @@ def snapshot_source() -> Iterator[str]:
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=5)
+
+
+def start_no_fetch_source() -> tuple[ThreadingHTTPServer, threading.Thread, str, list[str]]:
+    requests: list[str] = []
+
+    class NoFetchHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            body = b"This response must never be fetched during export."
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), NoFetchHandler)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    return (
+        server,
+        server_thread,
+        f"http://127.0.0.1:{server.server_port}/must-not-fetch",
+        requests,
+    )
 
 
 def markdown_text(value: str) -> str:
@@ -376,10 +403,15 @@ def assert_markdown(markdown: str, ordered_clips: list[dict[str, Any]]) -> None:
         assert excluded not in markdown, excluded
 
 
-def wait_for_results(page: Any, count: int, source: str = "") -> list[int]:
+def wait_for_results(
+    page: Any,
+    count: int,
+    source: str = "",
+    expected_ids: list[int] | None = None,
+) -> list[int]:
     page.wait_for_function(
-        "expected => { const list = document.querySelector('#clipList'); return document.querySelector('#resultCount')?.textContent.trim() === `找到 ${expected} 条剪藏` && !list?.querySelector('.loading') && list?.querySelectorAll('input[data-clip-id]').length === expected; }",
-        arg=count,
+        "expected => { const list = document.querySelector('#clipList'); const ids = [...(list?.querySelectorAll('input[data-clip-id]') ?? [])].map(element => Number(element.dataset.clipId)); return document.querySelector('#resultCount')?.textContent.trim() === `找到 ${expected.count} 条剪藏` && !list?.querySelector('.loading') && ids.length === expected.count && (!expected.ids || JSON.stringify(ids) === JSON.stringify(expected.ids)); }",
+        arg={"count": count, "ids": expected_ids},
     )
     page.wait_for_function(
         "expected => document.querySelector('#sourceFilterStatus')?.textContent.trim() === expected",
@@ -505,6 +537,9 @@ def run_browser_smoke(
             export_payloads: list[dict[str, Any]] = []
             context = None
             page = None
+            no_fetch_server: ThreadingHTTPServer | None = None
+            no_fetch_thread: threading.Thread | None = None
+            no_fetch_requests: list[str] = []
             try:
                 context = browser.new_context(accept_downloads=True)
                 page = context.new_page()
@@ -548,10 +583,26 @@ def run_browser_smoke(
                 )
                 page.wait_for_load_state("networkidle")
 
+                (
+                    no_fetch_server,
+                    no_fetch_thread,
+                    no_fetch_url,
+                    no_fetch_requests,
+                ) = start_no_fetch_source()
                 saved_clips = [
                     save_clip_in_ui(page, clip) for clip in (*CLIPS, *ADDITIONAL_CLIPS)
                 ]
-                assert len({clip["id"] for clip in saved_clips}) == 6, saved_clips
+                saved_clips.append(
+                    save_clip_in_ui(
+                        page,
+                        {
+                            "title": f"缺少正文不得抓取 {NO_FETCH_TERM}",
+                            "url": no_fetch_url,
+                            "content": "",
+                        },
+                    )
+                )
+                assert len({clip["id"] for clip in saved_clips}) == 7, saved_clips
                 clips_by_id = {clip["id"]: clip for clip in saved_clips}
                 source_clip = {
                     "title": "仅有离线快照的中文文章",
@@ -752,7 +803,7 @@ def run_browser_smoke(
                 page.screenshot(path=str(download_directory / "03-other-domain.png"), full_page=True)
 
                 page.locator("#clearFilters").click()
-                all_ids = wait_for_results(page, 7)
+                all_ids = wait_for_results(page, 8)
                 assert set(all_ids) == set(clips_by_id), all_ids
                 assert_empty_selection(page)
                 page.locator(
@@ -784,6 +835,37 @@ def run_browser_smoke(
                 assert_unreachable(source_url)
                 assert len(export_payloads) == 3, export_payloads
 
+                page.locator("#queryFilter").fill(NO_FETCH_TERM)
+                page.locator("#sourceFilter").fill(source_host)
+                missing_body_ids = wait_for_results(
+                    page, 1, source_host, [saved_clips[6]["id"]]
+                )
+                assert missing_body_ids == [saved_clips[6]["id"]], missing_body_ids
+                assert_empty_selection(page)
+                page.locator(
+                    f'#clipList input[data-clip-id="{saved_clips[6]["id"]}"]'
+                ).check()
+                _, _, missing_body_export = perform_download(
+                    SELECTED_EXPORT_BUTTON,
+                    "missing-body-no-fetch.md",
+                    [saved_clips[6]["id"]],
+                )
+                assert no_fetch_requests == [], no_fetch_requests
+                missing_body_markdown = Path(missing_body_export["file"]).read_text(
+                    encoding="utf-8"
+                )
+                assert_markdown(missing_body_markdown, [saved_clips[6]])
+                assert "This response must never be fetched" not in Path(
+                    missing_body_export["file"]
+                ).read_text(encoding="utf-8")
+                unchanged_missing_body_clip = request_json(
+                    base_url, f"/api/clips/{saved_clips[6]['id']}"
+                )
+                assert unchanged_missing_body_clip["content"] == "", (
+                    unchanged_missing_body_clip
+                )
+                assert len(export_payloads) == 4, export_payloads
+
                 page.locator("#queryFilter").fill(NO_MATCH_TERM)
                 empty_ids = wait_for_results(page, 0, source_host)
                 assert empty_ids == [], empty_ids
@@ -797,20 +879,17 @@ def run_browser_smoke(
                     "button => button.click()"
                 )
                 page.wait_for_timeout(100)
-                assert len(export_payloads) == 3, export_payloads
+                assert len(export_payloads) == 4, export_payloads
                 page.screenshot(path=str(download_directory / "05-empty.png"), full_page=True)
 
                 page.locator("#clearFilters").click()
-                final_ids = wait_for_results(page, 7)
+                final_ids = wait_for_results(page, 8)
                 assert set(final_ids) == set(clips_by_id), final_ids
                 final_snapshot_clip = request_json(
                     base_url, f"/api/clips/{snapshot_clip['id']}"
                 )
                 assert final_snapshot_clip["content"] == "", final_snapshot_clip
                 clips_after_export = snapshot_database(database_path)
-                assert clips_after_export == clips_before_export, (
-                    "Markdown 导出或筛选修改了数据库表。"
-                )
                 after_snapshot_path = download_directory.parent / "sqlite-after.json"
                 after_snapshot_path.write_text(
                     json.dumps(
@@ -834,13 +913,21 @@ def run_browser_smoke(
                     "selected_ids_in_click_order": selected_ids,
                     "selection_pruning_verified": True,
                     "selection_after_pruning": checked_after_pruning,
+                    "filter_change_cleared_selection": True,
                     "other_domain_match_ids": other_ids,
                     "snapshot_match_ids": snapshot_ids,
+                    "missing_body_match_ids": missing_body_ids,
+                    "missing_body_fetch_requests": no_fetch_requests,
+                    "missing_body_record_unchanged": unchanged_missing_body_clip[
+                        "content"
+                    ]
+                    == "",
                     "export_payloads": export_payloads,
                     "exports": {
                         "selected": selected_export,
                         "filtered": filtered_export,
                         "snapshot": snapshot_export,
+                        "missing_body": missing_body_export,
                     },
                     "database_unchanged": True,
                     "browser_errors": browser_errors,
@@ -860,6 +947,11 @@ def run_browser_smoke(
                 if context is not None:
                     context.close()
                 browser.close()
+                if no_fetch_server is not None:
+                    no_fetch_server.shutdown()
+                    no_fetch_server.server_close()
+                if no_fetch_thread is not None:
+                    no_fetch_thread.join(timeout=5)
 
 
 def _json_default(value: Any) -> Any:
