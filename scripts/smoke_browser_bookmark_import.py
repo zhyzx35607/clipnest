@@ -309,11 +309,25 @@ def run_browser_check(
 
         errors: list[str] = []
         observed_external_requests: list[str] = []
-        browser = chromium.launch(
-            headless=True,
-            executable_path=str(executable_path),
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        browser_temp_directory = tempfile.TemporaryDirectory(
+            prefix="clipnest-chromium-", dir=html_path.parent
         )
+        browser_temp_fd = os.open(
+            browser_temp_directory.name,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0),
+        )
+        browser_temp_path = f"/proc/{os.getpid()}/fd/{browser_temp_fd}"
+        try:
+            browser = chromium.launch(
+                headless=True,
+                executable_path=str(executable_path),
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+                env={**os.environ, "TMPDIR": browser_temp_path},
+            )
+        except BaseException:
+            os.close(browser_temp_fd)
+            browser_temp_directory.cleanup()
+            raise
         try:
             page = browser.new_page()
             screenshots_path = html_path.parent / "screenshots"
@@ -511,14 +525,16 @@ def run_browser_check(
             assert not errors, f"browser errors detected: {'; '.join(errors)}"
             return observed_external_requests, browser.version
         finally:
-            browser.close()
+            try:
+                browser.close()
+            finally:
+                os.close(browser_temp_fd)
+                browser_temp_directory.cleanup()
 
 
 def main() -> None:
     if not __debug__:
         raise RuntimeError("Browser bookmark import smoke requires enabled assertions")
-    os.environ["TMPDIR"] = "/tmp"
-    tempfile.tempdir = "/tmp"
     temporary_path = Path(
         tempfile.mkdtemp(prefix="clipnest-browser-bookmark-import-")
     )

@@ -178,6 +178,16 @@ def start_server(
 
 
 def locate_cached_chromium(playwright: Any) -> Path:
+    configured_executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
+    if configured_executable:
+        executable_path = Path(configured_executable).expanduser().resolve()
+        if executable_path.is_file():
+            return executable_path
+        raise RuntimeError(
+            "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH does not point to a file: "
+            f"{executable_path}"
+        )
+
     browser_root = Path(
         os.environ.get(
             "PLAYWRIGHT_BROWSERS_PATH", Path.home() / ".cache" / "ms-playwright"

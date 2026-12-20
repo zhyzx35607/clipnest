@@ -689,7 +689,15 @@ export PIP_CACHE_DIR="$CLIPNEST_CI_DIR/pip-cache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx pytest ruff
-"$CLIPNEST_CI_DIR/venv/bin/python" -m playwright install --with-deps chromium
+if { [ -f "${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-}" ] \
+  && [ -x "${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-}" ]; } \
+  || find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 3 -type f \
+    \( -path '*/chrome-linux/chrome' -o -path '*/chrome-linux64/chrome' \) \
+    -print -quit | grep -q .; then
+  echo "复用已安装的 Playwright Chromium"
+else
+  "$CLIPNEST_CI_DIR/venv/bin/python" -m playwright install --with-deps chromium
+fi
 "$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pytest -q
 "$CLIPNEST_CI_DIR/venv/bin/python" -m ruff check .
@@ -701,6 +709,15 @@ python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_library_transfer.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_collections.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_collection_markdown_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_collection_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_markdown_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_ci_recovery.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_browser_bookmark_import.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_filtered_bookmark_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_domain_filter.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clip_content_search.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_search_hit_navigation.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_saved_search_views.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_version_history.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_similar_snippets.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_variables.py
