@@ -30,20 +30,20 @@ ClipNest 是一款在本机运行的网页剪藏与整理工具。你可以保�
 
 ## 安装与运行
 
-需要 Python 3.11 或更高版本。以下命令在项目根目录的 macOS、Linux 或其他 POSIX shell 中运行。虚拟环境和 pip 缓存放在临时目录中：
+需要 Python 3.11 或更高版本。以下命令在项目根目录的 macOS、Linux 或其他 POSIX shell 中运行。虚拟环境与 pip 缓存放在临时目录中：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
+export PIP_CACHE_DIR="$TMPDIR/pip-cache"
 python3 -m venv "$TMPDIR/venv"
-PIP_CACHE_DIR="$TMPDIR/pip-cache" "$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
+"$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
 ```
 
-依赖安装后，在项目根目录设置源码路径和虚拟环境，再运行启动命令：
+安装后，在项目根目录启动应用：
 
 ```sh
-export PYTHONPATH=src
-export PATH="$TMPDIR/venv/bin:$PATH"
-python -m clipnest --db-path ./clipnest.sqlite3
+export TMPDIR="${TMPDIR:-/tmp}"
+PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --db-path ./clipnest.sqlite3
 ```
 
 然后打开 <http://127.0.0.1:8000> 使用网页界面。开发时如需代码变更后自动重启，可在启动命令末尾添加 `--reload`；查看命令行选项可添加 `--help`。数据库保存在启动目录的 `clipnest.sqlite3` 文件中；也可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
@@ -374,17 +374,18 @@ python -m clipnest import-markdown "代码片段.md" --db-path ./data/clipnest.s
 
 可识别的代码围栏会作为代码片段导入，Markdown 标题和代码围栏上的语言标记会保留。导入结果会显示导入数量；文件为空或没有可识别代码围栏时，会提示未识别到可导入的代码片段。命令默认使用当前目录下的 `clipnest.sqlite3`，也可用 `--db-path` 指定数据库文件。
 
-在搜索框中用直引号（`"离线阅读"`）或弯引号（`“离线阅读”`）括住文字，即可搜索完整短语。结果会标出匹配来源，并在摘要中高亮短语。正文或已保存网页正文快照中有多处命中时，搜索结果会分别显示各处摘录；点击要查看的摘录即可打开剪藏详情并跳到原文对应位置。详情页提供返回搜索结果的入口，可回到原搜索列表继续查看其他命中。只命中标题、标签等收藏信息，或没有已保存正文时，可点击“打开剪藏”；详情会说明无法定位原文。
+在首页“筛选剪藏”的搜索框输入关键词即可查找长篇文字或网页剪藏；需要匹配连续词组时，用直引号（`"离线阅读"`）或弯引号（`“离线阅读”`）括住完整短语。结果会标出匹配来源并高亮关键词；正文或已保存网页正文快照中有多处命中时，每处都会显示独立摘录。点击想查看的摘录，会打开剪藏详情并滚动到原文对应位置、高亮该处文字；点击详情中的“返回搜索结果”可回到原列表继续检查其他命中。打开详情后，也可在“查找正文关键词”中输入关键词（包括标点），查看命中总数并用“上一处”或“下一处”逐处浏览；切换已展开的离线正文时，命中会按当前可见内容重新计算。若只命中标题、标签等收藏信息，或剪藏没有已保存正文，则只能打开剪藏，不能定位到正文。
 
-### 实跑验证搜索命中定位
+### 实跑验证详情关键词定位
 
-在项目根目录运行以下命令。脚本会启动真实 ClipNest 服务，通过浏览器表单保存文字文章，再搜索中文正文关键词并逐处打开详情、返回结果列表；同时覆盖代码片段、无结果状态、HTML 文本安全渲染和 SQLite 正文不变，并保存浏览器截图作为运行证据：
+先完成上文“安装与运行”中的依赖安装，并在项目根目录运行烟测。脚本复用已有 Playwright Chromium 缓存，不会重复下载浏览器；如果缓存不在默认目录，可先设置 `PLAYWRIGHT_BROWSERS_PATH`，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机已有的 Chromium 可执行文件。
 
 ```sh
-python scripts/smoke_search_hit_navigation.py
+export TMPDIR="${TMPDIR:-/tmp}"
+"$TMPDIR/venv/bin/python" scripts/smoke_clipnest_detail_keyword_navigation.py
 ```
 
-该脚本会在启动 Chromium 前自动将临时目录切换到 `/tmp`，因此工作区使用较深的 `TMPDIR` 路径时也能避免 Chromium 的 `SingletonSocket` 路径超长。运行结束时会打印每组未裁剪断言的通过信息和截图证据目录；截图保存在该目录中，临时数据库和服务会在烟测结束后清理。烟测拒绝通过 `python -O` 运行，以确保断言始终启用。
+烟测会启动真实 ClipNest 服务和 Chromium，在 `$TMPDIR` 中创建隔离数据库、日志和截图，保存中文长文与代码片段，并验证详情中的关键词前后导航、多处命中高亮、无结果与清空状态、跨剪藏详情切换和收藏筛选，最后确认刷新后正文未被改写。Chromium 使用 `$TMPDIR` 内的独立短路径临时目录；烟测完成后会清理临时数据库与服务，并打印逐项通过信息和证据目录。烟测必须启用断言，不能使用 `python -O`。
 
 验证网页剪藏标题和正文搜索、来源域名组合筛选及命中定位，可运行：
 

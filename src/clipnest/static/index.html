@@ -204,7 +204,15 @@
     .detail-reading-navigation[hidden] { display: none; }
     .detail-reading-position, .detail-reading-boundary { margin: 0; color: var(--muted); font-size: 13px; }
     .detail-reading-boundary { flex-basis: 100%; }
+    .detail-keyword-search { display: grid; gap: 8px; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8faf8; }
+    .detail-keyword-search label { color: var(--muted); font-size: 13px; font-weight: 650; }
+    .detail-keyword-search input { width: 100%; color: var(--ink); }
+    .detail-keyword-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .detail-keyword-position { margin: 0; color: var(--muted); font-size: 13px; }
+    .detail-keyword-hit { border-radius: 2px; background: #fff0a9; color: var(--ink); }
+    .detail-keyword-hit.is-current { outline: 2px solid #cb8d20; outline-offset: 1px; background: #ffe082; }
     .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
+    .dialog-body [data-detail-content] { white-space: pre-wrap; }
     .match-location-status { margin: 14px 0 0; padding: 9px 12px; border-radius: 8px; background: #fff8dc; color: #594b17; font-size: 13px; }
     .match-location-status[hidden] { display: none; }
     .detail-content-editor { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -865,6 +873,16 @@
         <button class="quiet-button" id="readingNext" type="button" data-testid="reading-next">下一条</button>
         <p class="detail-reading-boundary" id="readingBoundary" data-testid="reading-boundary" role="status" aria-live="polite" hidden></p>
       </div>
+      <section class="detail-keyword-search" id="detailKeywordSearch" aria-label="正文关键词查找">
+        <label for="detailKeywordInput">查找正文关键词</label>
+        <input id="detailKeywordInput" type="search" autocomplete="off" placeholder="输入关键词或包含标点的短语">
+        <div class="detail-keyword-actions">
+          <button class="quiet-button" id="detailKeywordPrevious" type="button" disabled>上一处</button>
+          <span class="detail-keyword-position" id="detailKeywordPosition" role="status" aria-live="polite">输入关键词查找正文</span>
+          <button class="quiet-button" id="detailKeywordNext" type="button" disabled>下一处</button>
+          <button class="quiet-button" id="detailKeywordClear" type="button" disabled>清空查找</button>
+        </div>
+      </section>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
       <section class="code-detail" id="codeDetailSection" hidden aria-label="代码片段">
@@ -1043,6 +1061,10 @@
     let detailReturnClipId = null;
     let detailReadingIds = null;
     let activeDetailLoadId = 0;
+    let detailKeywordTargets = [];
+    let detailKeywordHits = [];
+    let detailKeywordCurrentIndex = -1;
+    let detailKeywordSnapshotAvailable = false;
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
@@ -1143,6 +1165,8 @@
     }
 
     function setSnapshotView(snapshot) {
+      resetDetailKeywordTargets();
+      detailKeywordSnapshotAvailable = Boolean(snapshot);
       const offlineSnapshot = document.querySelector("#offlineSnapshot");
       const toggle = document.querySelector("#toggleOfflineSnapshot");
       const reader = document.querySelector("#openHighlightReader");
@@ -1153,6 +1177,7 @@
         toggle.hidden = true;
         reader.hidden = true;
         offlineSnapshot.hidden = true;
+        refreshDetailKeywordSearch();
         return;
       }
       document.querySelector("#snapshotStatus").textContent = `已保存 · ${snapshot.content.length} 字 · ${clipDate(snapshot.saved_at)}`;
@@ -1166,6 +1191,7 @@
       toggle.hidden = false;
       reader.hidden = false;
       toggle.textContent = offlineSnapshot.hidden ? "阅读离线正文" : "收起离线正文";
+      refreshDetailKeywordSearch();
     }
 
     async function loadClipSnapshot(clipId) {
@@ -1203,6 +1229,158 @@
       mark.textContent = value.slice(index, index + needle.length);
       target.append(mark, document.createTextNode(value.slice(index + needle.length)));
       return mark;
+    }
+
+    function resetDetailKeywordTargets() {
+      for (const target of detailKeywordTargets) {
+        if (!target.root.isConnected) continue;
+        target.root.replaceChildren(...Array.from(target.original.childNodes, node => node.cloneNode(true)));
+      }
+      detailKeywordTargets = [];
+    }
+
+    function currentDetailKeywordRoots() {
+      const roots = [];
+      const content = document.querySelector("#detailBody [data-detail-content]");
+      const code = document.querySelector("#codeDetailSection:not([hidden]) #codePreview code");
+      const snapshotSection = document.querySelector("#snapshotSection");
+      const offlineSnapshot = document.querySelector("#offlineSnapshot");
+      const snapshot = detailKeywordSnapshotAvailable
+        && !snapshotSection.hidden
+        && !offlineSnapshot.hidden
+        ? document.querySelector("#offlineSnapshotContent")
+        : null;
+      for (const root of [content, code, snapshot]) {
+        if (root && root.textContent) roots.push(root);
+      }
+      return roots;
+    }
+
+    function findDetailKeywordRanges(text, phrase) {
+      const value = String(text || "");
+      const needle = String(phrase || "").toLowerCase();
+      if (!needle) return [];
+      const normalized = value.toLowerCase();
+      const ranges = [];
+      let offset = 0;
+      while (offset <= normalized.length - needle.length) {
+        const index = normalized.indexOf(needle, offset);
+        if (index < 0) break;
+        ranges.push({ start: index, end: index + needle.length });
+        offset = index + needle.length;
+      }
+      return ranges;
+    }
+
+    function renderDetailKeywordTarget(target, phrase, firstHitIndex) {
+      const walker = document.createTreeWalker(target.root, NodeFilter.SHOW_TEXT);
+      const segments = [];
+      let text = "";
+      let textNode;
+      while ((textNode = walker.nextNode())) {
+        const start = text.length;
+        text += textNode.textContent || "";
+        segments.push({ node: textNode, start, end: text.length });
+      }
+      const ranges = findDetailKeywordRanges(text, phrase);
+      for (let rangeIndex = 0; rangeIndex < ranges.length; rangeIndex += 1) {
+        ranges[rangeIndex].hitIndex = firstHitIndex + rangeIndex;
+      }
+      for (const segment of segments) {
+        const overlaps = ranges
+          .map(range => ({
+            start: Math.max(segment.start, range.start),
+            end: Math.min(segment.end, range.end),
+            hitIndex: range.hitIndex
+          }))
+          .filter(range => range.start < range.end);
+        if (!overlaps.length) continue;
+        const fragment = document.createDocumentFragment();
+        let offset = 0;
+        const value = segment.node.textContent || "";
+        for (const range of overlaps) {
+          const start = range.start - segment.start;
+          const end = range.end - segment.start;
+          fragment.append(document.createTextNode(value.slice(offset, start)));
+          const mark = document.createElement("mark");
+          mark.className = "detail-keyword-hit";
+          mark.dataset.keywordIndex = String(range.hitIndex);
+          mark.textContent = value.slice(start, end);
+          fragment.append(mark);
+          if (!detailKeywordHits[range.hitIndex]) {
+            detailKeywordHits[range.hitIndex] = { root: target.root, mark, marks: [] };
+          }
+          detailKeywordHits[range.hitIndex].marks.push(mark);
+          offset = end;
+        }
+        fragment.append(document.createTextNode(value.slice(offset)));
+        segment.node.replaceWith(fragment);
+      }
+      return ranges.length;
+    }
+
+    function setDetailKeywordCurrent(index, scroll = true) {
+      if (!detailKeywordHits.length) return;
+      detailKeywordCurrentIndex = (index + detailKeywordHits.length) % detailKeywordHits.length;
+      for (const hit of detailKeywordHits) {
+        for (const mark of hit.marks) mark.classList.remove("is-current");
+      }
+      const current = detailKeywordHits[detailKeywordCurrentIndex];
+      for (const mark of current.marks) mark.classList.add("is-current");
+      document.querySelector("#detailKeywordPosition").textContent =
+        `第 ${detailKeywordCurrentIndex + 1} / ${detailKeywordHits.length} 处`;
+      if (scroll) current.mark.scrollIntoView({ block: "center", behavior: "auto" });
+    }
+
+    function refreshDetailKeywordSearch() {
+      resetDetailKeywordTargets();
+      detailKeywordHits = [];
+      detailKeywordCurrentIndex = -1;
+      detailKeywordTargets = currentDetailKeywordRoots().map(root => ({
+        root,
+        original: root.cloneNode(true)
+      }));
+      const phrase = document.querySelector("#detailKeywordInput").value.trim();
+      const previous = document.querySelector("#detailKeywordPrevious");
+      const next = document.querySelector("#detailKeywordNext");
+      const clear = document.querySelector("#detailKeywordClear");
+      const position = document.querySelector("#detailKeywordPosition");
+      clear.disabled = !phrase;
+      if (!phrase) {
+        previous.disabled = true;
+        next.disabled = true;
+        position.textContent = "输入关键词查找正文";
+        return;
+      }
+      for (const target of detailKeywordTargets) {
+        renderDetailKeywordTarget(target, phrase, detailKeywordHits.length);
+      }
+      previous.disabled = detailKeywordHits.length < 2;
+      next.disabled = detailKeywordHits.length < 2;
+      if (!detailKeywordHits.length) {
+        position.textContent = detailKeywordTargets.length
+          ? "未找到匹配结果"
+          : "当前收藏没有可查找的正文";
+        return;
+      }
+      setDetailKeywordCurrent(0);
+    }
+
+    function navigateDetailKeyword(offset) {
+      if (detailKeywordHits.length < 2) return;
+      setDetailKeywordCurrent(detailKeywordCurrentIndex + offset);
+    }
+
+    function prepareDetailKeywordSearch(preserveQuery) {
+      resetDetailKeywordTargets();
+      detailKeywordSnapshotAvailable = false;
+      detailKeywordHits = [];
+      detailKeywordCurrentIndex = -1;
+      if (!preserveQuery) document.querySelector("#detailKeywordInput").value = "";
+      document.querySelector("#detailKeywordPosition").textContent = "正在读取正文…";
+      document.querySelector("#detailKeywordPrevious").disabled = true;
+      document.querySelector("#detailKeywordNext").disabled = true;
+      document.querySelector("#detailKeywordClear").disabled = !preserveQuery;
     }
 
     function showMatchLocation(message) {
@@ -1499,6 +1677,7 @@
 
     async function openClip(id, match = null, readingIds = null) {
       const loadId = ++activeDetailLoadId;
+      prepareDetailKeywordSearch(detailDialog.open && Array.isArray(readingIds));
       if (!detailDialog.open) {
         detailReturnScrollY = window.scrollY;
         const activeElement = document.activeElement;
@@ -4915,6 +5094,7 @@
         offlineSnapshot.hidden = false;
         document.querySelector("#toggleOfflineSnapshot").textContent = "收起离线正文";
         document.querySelector("#toggleOfflineSnapshot").setAttribute("aria-expanded", "true");
+        refreshDetailKeywordSearch();
         showSuccess(snapshotSummary(snapshot));
       } catch (error) {
         if (state.activeClipId === clipId) document.querySelector("#snapshotStatus").textContent = `抓取正文快照失败：${error.message}`;
@@ -4928,6 +5108,7 @@
       offlineSnapshot.hidden = !offlineSnapshot.hidden;
       event.currentTarget.textContent = offlineSnapshot.hidden ? "阅读离线正文" : "收起离线正文";
       event.currentTarget.setAttribute("aria-expanded", String(!offlineSnapshot.hidden));
+      refreshDetailKeywordSearch();
     });
 
     document.querySelector("#openHighlightReader").addEventListener("click", () => {
@@ -5068,6 +5249,14 @@
     document.querySelector("#returnToSearchResults").addEventListener("click", () => detailDialog.close());
     document.querySelector("#readingPrevious").addEventListener("click", () => navigateDetailReading(-1));
     document.querySelector("#readingNext").addEventListener("click", () => navigateDetailReading(1));
+    document.querySelector("#detailKeywordInput").addEventListener("input", refreshDetailKeywordSearch);
+    document.querySelector("#detailKeywordPrevious").addEventListener("click", () => navigateDetailKeyword(-1));
+    document.querySelector("#detailKeywordNext").addEventListener("click", () => navigateDetailKeyword(1));
+    document.querySelector("#detailKeywordClear").addEventListener("click", () => {
+      document.querySelector("#detailKeywordInput").value = "";
+      refreshDetailKeywordSearch();
+      document.querySelector("#detailKeywordInput").focus();
+    });
     detailDialog.addEventListener("close", () => {
       resetCodeDetailFill();
       if (!detailReturnFocusTarget?.isConnected && detailReturnClipId !== null) {
