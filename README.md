@@ -558,10 +558,10 @@ python scripts/smoke_duplicate_bookmark_merge.py
 
 ### 实跑验证所选收藏导出
 
-在项目根目录运行以下命令，启动隔离的 ClipNest 服务和临时数据库，实跑验证所选收藏的 Markdown 导出：
+在项目根目录运行以下命令，启动隔离的 ClipNest 服务和临时数据库，并通过真实浏览器依次创建、勾选和调整剪藏顺序，实跑验证下载文件中的顺序、正文、来源链接、未选条目排除及空选择提示：
 
 ```sh
-python scripts/smoke_clip_collection_export.py
+python scripts/smoke_clipnest_markdown_export.py
 ```
 
 ## 整理收件箱

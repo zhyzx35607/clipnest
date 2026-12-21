@@ -76,7 +76,7 @@ jobs:
       - name: 验证收藏集 Markdown 导出
         run: python scripts/smoke_collection_markdown_export.py
       - name: 验证所选剪藏 Markdown 导出
-        run: python scripts/smoke_clip_collection_export.py
+        run: python scripts/smoke_clipnest_markdown_export.py
       - name: 验证筛选结果 Markdown 导出
         run: python scripts/smoke_clip_markdown_export.py
       - name: 验证真实应用中的浏览器书签预览与迁入
