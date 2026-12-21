@@ -231,7 +231,7 @@ python scripts/smoke_browser_bookmark_import.py
 python scripts/smoke_clip_domain_filter.py
 ```
 
-在项目根目录按前面的“安装与运行”完成依赖安装后，可运行保存搜索主题烟测，验收主题保存及后续匹配结果更新：
+在项目根目录按前面的“安装与运行”完成依赖安装后，可运行保存搜索主题烟测。脚本会使用隔离 SQLite 数据库启动真实应用，通过网页保存专题，停止并重启应用后重开；随后经网页新增匹配和不匹配收藏，确认结果实时更新且排除不匹配项，并验证空结果专题也可重新打开：
 
 ```sh
 python scripts/smoke_saved_search_views.py

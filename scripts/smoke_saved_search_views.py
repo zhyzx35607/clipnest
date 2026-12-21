@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SEARCH_NAME = "saved-view-persistence-smoke"
+EMPTY_SEARCH_NAME = "saved-view-empty-results-smoke"
 QUERY = "view-pivot-token"
 SNIPPET_QUERY = "snippet-needle"
 TAG = "view-pivot"
@@ -214,6 +215,39 @@ def create_clips_through_ui(
             browser.close()
 
 
+def favorite_clips_through_ui(base_url: str, clip_ids: list[int]) -> list[str]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as error:
+        raise RuntimeError("Python Playwright is required to run this smoke test") from error
+
+    browser_errors: list[str] = []
+    with sync_playwright() as playwright:
+        browser = launch_browser(playwright)
+        try:
+            page = browser.new_page()
+            page.on("console", lambda message: browser_errors.append(message.text) if message.type == "error" else None)
+            page.on("pageerror", lambda error: browser_errors.append(str(error)))
+            page.on("response", lambda response: browser_errors.append(f"HTTP {response.status}: {response.url}") if response.status >= 500 else None)
+            page.goto(base_url, wait_until="domcontentloaded")
+            page.locator("#clipForm").wait_for(state="visible")
+            for clip_id in clip_ids:
+                favorite_button = page.locator(
+                    f'#clipList button[data-action="toggle-favorite"][data-id="{clip_id}"]'
+                )
+                favorite_button.wait_for(state="visible")
+                assert favorite_button.get_attribute("aria-pressed") == "false", clip_id
+                favorite_button.click()
+                page.wait_for_function(
+                    "id => document.querySelector(`#clipList button[data-action=\\\"toggle-favorite\\\"][data-id=\\\"${id}\\\"]`)?.getAttribute('aria-pressed') === 'true'",
+                    arg=clip_id,
+                )
+            assert not browser_errors, "浏览器错误：\n" + "\n".join(browser_errors)
+            return browser_errors
+        finally:
+            browser.close()
+
+
 def configure_clip(
     base_url: str,
     clip_id: int,
@@ -365,7 +399,7 @@ def run_open_browser_flow(
     expected_filters: dict[str, Any],
     empty_screenshot_path: Path,
     screenshot_path: Path,
-) -> list[str]:
+) -> tuple[list[str], int]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as error:
@@ -402,11 +436,29 @@ def run_open_browser_flow(
             }
             assert actual_filters == expected_filters, (actual_filters, expected_filters)
 
-            set_filters(page, {**expected_filters, "q": f"{QUERY}-no-match"})
+            empty_filters = {**expected_filters, "q": f"{QUERY}-no-match"}
+            set_filters(page, empty_filters)
             empty_message = "没有已收藏的代码片段符合筛选条件。请调整或清除筛选条件。"
             page.locator("#clipList .empty").get_by_text(empty_message, exact=True).wait_for()
             assert page.locator("#clipList .clip-title").count() == 0
             assert page.locator("#resultCount").inner_text() == "找到 0 条剪藏"
+            page.locator("#savedSearchName").fill(EMPTY_SEARCH_NAME)
+            page.locator("#saveCurrentSearch").click()
+            page.locator("#savedSearchStatus").get_by_text("已保存专题", exact=False).wait_for()
+            empty_search_id = int(page.locator("#savedSearchSelect").input_value())
+            assert empty_search_id > saved_search_id
+
+            page.reload(wait_until="domcontentloaded")
+            page.locator("#clipForm").wait_for(state="visible")
+            page.locator(f'#savedSearchSelect option[value="{empty_search_id}"]').wait_for(state="attached")
+            page.locator("#savedSearchSelect").select_option(str(empty_search_id))
+            page.locator("#openSavedSearch").click()
+            page.locator("#clipList .empty").get_by_text(empty_message, exact=True).wait_for()
+            assert page.locator("#clipList .clip-title").count() == 0
+            assert page.locator("#resultCount").inner_text() == "找到 0 条剪藏"
+            status = page.locator("#savedSearchStatus").inner_text()
+            assert f"已打开专题「{EMPTY_SEARCH_NAME}」" in status, status
+            assert page.locator("#queryFilter").input_value() == empty_filters["q"]
             page.screenshot(path=str(empty_screenshot_path), full_page=True)
 
             page.reload(wait_until="domcontentloaded")
@@ -420,7 +472,7 @@ def run_open_browser_flow(
             )
             status = page.locator("#savedSearchStatus").inner_text()
             assert f"已打开专题「{SEARCH_NAME}」" in status, status
-            refreshed_filters = {
+            reopened_filters = {
                 "collection": int(page.locator("#collectionFilter").input_value()),
                 "q": page.locator("#queryFilter").input_value(),
                 "snippet_q": page.locator("#snippetQueryFilter").input_value(),
@@ -430,10 +482,10 @@ def run_open_browser_flow(
                 "archived": page.locator("#archivedFilter").input_value(),
                 "favorited_only": page.locator("#favoritedOnlyFilter").is_checked(),
             }
-            assert refreshed_filters == expected_filters, (refreshed_filters, expected_filters)
+            assert reopened_filters == expected_filters, (reopened_filters, expected_filters)
             page.screenshot(path=str(screenshot_path), full_page=True)
             assert not browser_errors, "浏览器错误：\n" + "\n".join(browser_errors)
-            return browser_errors
+            return browser_errors, empty_search_id
         except BaseException:
             try:
                 page.screenshot(path=str(screenshot_path), full_page=True)
@@ -644,16 +696,21 @@ def main() -> None:
                         "key": "late-favorite",
                         "slug": "late-favorite",
                         "title": f"Late matching favorite {QUERY}",
-                    }
+                    },
+                    {
+                        "key": "late-nonmatching-favorite",
+                        "slug": "late-nonmatching-favorite",
+                        "title": "Late nonmatching favorite",
+                        "include_query": False,
+                    },
                 ],
             )
             late_clip_id = late_clip_ids["late-favorite"]
-            configure_clip(
-                base_url,
-                late_clip_id,
-                collection_id=collection_id,
-                archived=False,
-                favorited=True,
+            late_nonmatching_clip_id = late_clip_ids["late-nonmatching-favorite"]
+            for clip_id in late_clip_ids.values():
+                configure_clip(base_url, clip_id, collection_id=collection_id, archived=False, favorited=False)
+            favorite_browser_errors = favorite_clips_through_ui(
+                base_url, list(late_clip_ids.values())
             )
             query = urlencode(
                 {
@@ -670,7 +727,8 @@ def main() -> None:
             filtered = request_json(base_url, f"/api/clips?{query}")
             filtered_ids = {int(clip["id"]) for clip in filtered}
             assert filtered_ids == {target_clip_id, late_clip_id}, filtered_ids
-            run_open_browser_flow(
+            assert late_nonmatching_clip_id not in filtered_ids, filtered_ids
+            browser_errors, empty_search_id = run_open_browser_flow(
                 base_url,
                 collection_id,
                 saved_search_id,
@@ -679,6 +737,10 @@ def main() -> None:
                 artifact_dir / "saved-search-empty-results.png",
                 artifact_dir / "saved-search-after-restart.png",
             )
+            empty_filters = {**expected_filters, "q": f"{QUERY}-no-match"}
+            empty_search_api = request_json(base_url, f"/api/saved-searches/{empty_search_id}")
+            assert empty_search_api["name"] == EMPTY_SEARCH_NAME, empty_search_api
+            assert empty_search_api["filters"] == empty_filters, empty_search_api
             late_clip_state = verify_clip_database(
                 database_path,
                 late_clip_id,
@@ -686,12 +748,20 @@ def main() -> None:
                 expected_favorited=True,
                 expected_archived=False,
             )
+            late_nonmatching_clip_state = verify_clip_database(
+                database_path,
+                late_nonmatching_clip_id,
+                collection_id,
+                expected_favorited=True,
+                expected_archived=False,
+            )
             clip_state_delta = compare_clip_states(
                 read_clip_state(before_restart_database), read_clip_state(database_path)
             )
-            assert [clip["id"] for clip in clip_state_delta["added"]] == [late_clip_id], (
-                clip_state_delta
-            )
+            assert {clip["id"] for clip in clip_state_delta["added"]} == {
+                late_clip_id,
+                late_nonmatching_clip_id,
+            }, clip_state_delta
             assert not clip_state_delta["removed"] and not clip_state_delta["changed"], (
                 clip_state_delta
             )
@@ -705,18 +775,23 @@ def main() -> None:
             verification = {
                 "database": str(database_path),
                 "saved_search": database_saved_search,
+                "empty_saved_search": empty_search_api,
                 "target_clip_id": target_clip_id,
                 "near_match_clip_ids": decoys,
                 "late_matching_favorite_clip_id": late_clip_id,
+                "late_nonmatching_favorite_clip_id": late_nonmatching_clip_id,
                 "late_clip_state": late_clip_state,
+                "late_nonmatching_clip_state": late_nonmatching_clip_state,
                 "clip_state_delta_after_restart": clip_state_delta,
                 "matching_result_ids_after_restart": sorted(filtered_ids),
                 "browser_checks": {
                     "save_via_ui": True,
                     "reopen_after_server_restart": True,
-                    "empty_results_message": "没有已收藏的代码片段符合筛选条件。请调整或清除筛选条件。",
-                    "reopen_after_page_refresh": True,
-                    "new_favorite_appears": late_clip_id in filtered_ids,
+                    "empty_saved_search_reopens_after_page_refresh": True,
+                    "matching_favorite_appears": late_clip_id in filtered_ids,
+                    "nonmatching_favorite_is_excluded": late_nonmatching_clip_id not in filtered_ids,
+                    "favorites_added_via_ui": True,
+                    "browser_errors": browser_errors + favorite_browser_errors,
                 },
             }
             (artifact_dir / "database-verification.json").write_text(
@@ -724,8 +799,8 @@ def main() -> None:
                 encoding="utf-8",
             )
             message = (
-                "Saved-search smoke passed: UI save, SQLite persistence across Uvicorn restart, "
-                "empty results, refresh, and newly added favorited match all verified."
+                "专题烟测通过：网页保存、SQLite 重启持久化、匹配与不匹配收藏、"
+                "空结果专题重开及刷新均已验证。"
             )
             print(message, file=run_log, flush=True)
             print(message)
