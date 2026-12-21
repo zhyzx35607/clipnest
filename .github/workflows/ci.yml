@@ -75,7 +75,9 @@ jobs:
         run: python scripts/smoke_snippet_collections.py
       - name: 验证收藏集 Markdown 导出
         run: python scripts/smoke_collection_markdown_export.py
-      - name: 验证所选剪藏 Markdown 导出
+      - name: 验证所选剪藏 Markdown 导出基础烟测
+        run: python scripts/smoke_clip_collection_export.py
+      - name: 验证正式入口所选剪藏 Markdown 导出
         run: python scripts/smoke_clipnest_markdown_export.py
       - name: 验证筛选结果 Markdown 导出
         run: python scripts/smoke_clip_markdown_export.py
