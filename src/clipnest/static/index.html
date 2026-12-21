@@ -200,6 +200,10 @@
     .dialog-content { max-height: 85vh; padding: 25px; overflow-y: auto; }
     .dialog-head { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
     .dialog-head h2 { margin: 0; font-size: 22px; line-height: 1.4; }
+    .detail-reading-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+    .detail-reading-navigation[hidden] { display: none; }
+    .detail-reading-position, .detail-reading-boundary { margin: 0; color: var(--muted); font-size: 13px; }
+    .detail-reading-boundary { flex-basis: 100%; }
     .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
     .match-location-status { margin: 14px 0 0; padding: 9px 12px; border-radius: 8px; background: #fff8dc; color: #594b17; font-size: 13px; }
     .match-location-status[hidden] { display: none; }
@@ -855,6 +859,12 @@
           <button class="quiet-button" id="closeDialog" type="button">关闭</button>
         </div>
       </div>
+      <div class="detail-reading-navigation" id="detailReadingNavigation" aria-label="筛选结果阅读导航" hidden>
+        <button class="quiet-button" id="readingPrevious" type="button" data-testid="reading-prev">上一条</button>
+        <span class="detail-reading-position" id="readingPosition" data-testid="reading-position"></span>
+        <button class="quiet-button" id="readingNext" type="button" data-testid="reading-next">下一条</button>
+        <p class="detail-reading-boundary" id="readingBoundary" data-testid="reading-boundary" role="status" aria-live="polite" hidden></p>
+      </div>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
       <section class="code-detail" id="codeDetailSection" hidden aria-label="代码片段">
@@ -1030,6 +1040,9 @@
     };
     let detailReturnScrollY = 0;
     let detailReturnFocusTarget = null;
+    let detailReturnClipId = null;
+    let detailReadingIds = null;
+    let activeDetailLoadId = 0;
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
@@ -1424,16 +1437,82 @@
       }
     }
 
-    async function openClip(id, match = null) {
+    function updateDetailReadingNavigation() {
+      const navigation = document.querySelector("#detailReadingNavigation");
+      const previousButton = document.querySelector("#readingPrevious");
+      const nextButton = document.querySelector("#readingNext");
+      const position = document.querySelector("#readingPosition");
+      const boundary = document.querySelector("#readingBoundary");
+      const index = detailReadingIds?.indexOf(Number(state.activeClipId)) ?? -1;
+      navigation.hidden = index < 0;
+      if (index < 0) {
+        boundary.hidden = true;
+        boundary.textContent = "";
+        return;
+      }
+      previousButton.disabled = index === 0;
+      nextButton.disabled = index === detailReadingIds.length - 1;
+      position.textContent = `当前位置：第 ${index + 1} 条，共 ${detailReadingIds.length} 条`;
+      boundary.hidden = index !== 0 && index !== detailReadingIds.length - 1;
+      boundary.textContent = detailReadingIds.length === 1
+        ? "当前收藏是本次筛选结果中的唯一一条。"
+        : index === 0
+          ? "已经是本次筛选结果中的第一条收藏。"
+          : "已经是本次筛选结果中的最后一条收藏。";
+    }
+
+    function readingIdsFromCurrentList(clipId) {
+      const ids = state.clips.map(clip => Number(clip.id)).filter(Number.isSafeInteger);
+      return ids.includes(clipId) ? ids : null;
+    }
+
+    function findDetailReadingReturnTarget(clipId) {
+      return document.querySelector(
+        `#clipList button[data-id="${clipId}"][data-action="open-clip"], ` +
+        `#clipList button[data-id="${clipId}"][data-action="open-match"], ` +
+        `#clipList button[data-id="${clipId}"][data-action="open-duplicate-clip"]`
+      );
+    }
+
+    function rememberDetailReadingReturnTarget(clipId) {
+      const normalizedClipId = Number(clipId);
+      if (!Number.isSafeInteger(normalizedClipId) || normalizedClipId <= 0) return;
+      detailReturnClipId = normalizedClipId;
+      const target = findDetailReadingReturnTarget(normalizedClipId);
+      if (!(target instanceof HTMLElement)) return;
+      detailReturnFocusTarget = target;
+      const anchor = target.closest(".clip-card") || target;
+      detailReturnScrollY = Math.max(
+        0,
+        anchor.getBoundingClientRect().top + window.scrollY - 24
+      );
+    }
+
+    function navigateDetailReading(offset) {
+      const index = detailReadingIds?.indexOf(Number(state.activeClipId)) ?? -1;
+      const nextIndex = index + offset;
+      if (index < 0 || nextIndex < 0 || nextIndex >= detailReadingIds.length) return;
+      const nextId = detailReadingIds[nextIndex];
+      rememberDetailReadingReturnTarget(nextId);
+      openClip(nextId, null, detailReadingIds).catch(showError);
+    }
+
+    async function openClip(id, match = null, readingIds = null) {
+      const loadId = ++activeDetailLoadId;
       if (!detailDialog.open) {
         detailReturnScrollY = window.scrollY;
         const activeElement = document.activeElement;
         detailReturnFocusTarget = activeElement instanceof HTMLElement && activeElement !== document.body
           ? activeElement
           : null;
+        detailReturnClipId = null;
       }
       document.querySelector("#returnToSearchResults").hidden = !match;
       state.activeClipId = id;
+      const normalizedId = Number(id);
+      detailReadingIds = Array.isArray(readingIds) && readingIds.includes(normalizedId) ? [...readingIds] : null;
+      if (!detailDialog.open && detailReadingIds) detailReturnClipId = normalizedId;
+      updateDetailReadingNavigation();
       resetCodeDetailFill();
       resetSimilarClips();
       document.querySelector("#findSimilarClipsButton").hidden = true;
@@ -1452,7 +1531,7 @@
       contentSaveButton.disabled = false;
       contentStatus.textContent = "";
       const clip = await request(`/api/clips/${id}`);
-      if (state.activeClipId !== id) return;
+      if (state.activeClipId !== id || activeDetailLoadId !== loadId) return;
       renderDetailCollections(clip);
       document.querySelector("#detailTitle").textContent = clip.title || clip.url;
       document.querySelector("#exportClipEpub").href = `/api/clips/${id}/epub`;
@@ -1560,7 +1639,7 @@
       if (isImage) {
         try {
           const imageText = await request(`/api/clips/${id}/image-text`);
-          if (state.activeClipId !== id) return;
+          if (state.activeClipId !== id || activeDetailLoadId !== loadId) return;
           document.querySelector("#rawImageText").value = imageText.raw_ocr_text || "";
           document.querySelector("#correctedImageText").value = imageText.corrected_ocr_text || "";
           const hasRawText = Boolean(String(imageText.raw_ocr_text || "").trim());
@@ -1571,14 +1650,14 @@
               ? "已载入已保存的修订文字，可通过上方搜索查找截图；原始识别结果为空。"
               : "尚无识别结果。可在本机识别，或手动填写修订文字并保存后搜索。";
         } catch (error) {
-          if (state.activeClipId === id) document.querySelector("#imageTextStatus").textContent = `读取识别文字失败：${error.message}`;
+          if (state.activeClipId === id && activeDetailLoadId === loadId) document.querySelector("#imageTextStatus").textContent = `读取识别文字失败：${error.message}`;
         }
       }
       try {
         const highlights = await request(`/api/clips/${id}/highlights`);
-        if (state.activeClipId === id) renderHighlightSummary(document.querySelector("#detailHighlights"), highlights);
+        if (state.activeClipId === id && activeDetailLoadId === loadId) renderHighlightSummary(document.querySelector("#detailHighlights"), highlights);
       } catch (error) {
-        if (state.activeClipId === id) renderHighlightMessage(document.querySelector("#detailHighlights"), `读取摘录失败：${error.message}`);
+        if (state.activeClipId === id && activeDetailLoadId === loadId) renderHighlightMessage(document.querySelector("#detailHighlights"), `读取摘录失败：${error.message}`);
       }
       if (clip.url) {
         document.querySelector("#snapshotStatus").textContent = "正在读取已保存的快照…";
@@ -1586,10 +1665,10 @@
         try {
           snapshot = await loadClipSnapshot(id);
         } catch (error) {
-          if (state.activeClipId === id) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
+          if (state.activeClipId === id && activeDetailLoadId === loadId) document.querySelector("#snapshotStatus").textContent = `读取正文快照失败：${error.message}`;
         }
-        if (match && state.activeClipId === id) locateClipMatch(match, isCode ? codePreview : contentBody, snapshot);
-      } else if (match && state.activeClipId === id) {
+        if (match && state.activeClipId === id && activeDetailLoadId === loadId) locateClipMatch(match, isCode ? codePreview : contentBody, snapshot);
+      } else if (match && state.activeClipId === id && activeDetailLoadId === loadId) {
         locateClipMatch(match, isCode ? codePreview : contentBody, null);
       }
     }
@@ -4751,7 +4830,7 @@
             }
           }
         } else if (control.dataset.action === "open-clip" || control.dataset.action === "open-duplicate-clip") {
-          await openClip(id);
+          await openClip(id, null, readingIdsFromCurrentList(id));
         } else if (control.dataset.action === "open-match") {
           const matchOffset = control.dataset.matchOffset;
           const bodyAvailability = control.dataset.matchBodyAvailable;
@@ -4760,7 +4839,7 @@
             match_phrase: control.dataset.matchPhrase || "",
             match_offset: matchOffset === "" ? null : Number(matchOffset),
             match_body_available: bodyAvailability === "" ? null : bodyAvailability === "true"
-          });
+          }, readingIdsFromCurrentList(id));
         }
       } catch (error) { showError(error); }
     });
@@ -4987,8 +5066,23 @@
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
     document.querySelector("#returnToSearchResults").addEventListener("click", () => detailDialog.close());
+    document.querySelector("#readingPrevious").addEventListener("click", () => navigateDetailReading(-1));
+    document.querySelector("#readingNext").addEventListener("click", () => navigateDetailReading(1));
     detailDialog.addEventListener("close", () => {
       resetCodeDetailFill();
+      if (!detailReturnFocusTarget?.isConnected && detailReturnClipId !== null) {
+        const currentTarget = findDetailReadingReturnTarget(detailReturnClipId);
+        if (currentTarget instanceof HTMLElement) {
+          detailReturnFocusTarget = currentTarget;
+          const anchor = currentTarget.closest(".clip-card") || currentTarget;
+          detailReturnScrollY = Math.max(
+            0,
+            anchor.getBoundingClientRect().top + window.scrollY - 24
+          );
+        }
+      }
+      detailReadingIds = null;
+      updateDetailReadingNavigation();
       window.scrollTo(0, detailReturnScrollY);
       if (detailReturnFocusTarget?.isConnected) detailReturnFocusTarget.focus({ preventScroll: true });
     });

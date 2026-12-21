@@ -100,6 +100,8 @@ jobs:
         run: python scripts/smoke_clip_content_search.py
       - name: 验证搜索结果中的正文命中定位
         run: python scripts/smoke_search_hit_navigation.py
+      - name: 验证筛选结果中的剪藏详情连续阅读
+        run: python scripts/smoke_clipnest_filtered_reading.py
       - name: 验证已保存专题持久化与实时结果
         run: python scripts/smoke_saved_search_views.py
         env:
