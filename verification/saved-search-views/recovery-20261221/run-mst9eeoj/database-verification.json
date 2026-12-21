@@ -1,0 +1,134 @@
+{
+  "database": "/tmp/clipnest-ci-saved-search-views/run-mst9eeoj/clipnest.sqlite3",
+  "saved_search": {
+    "id": 1,
+    "name": "saved-view-persistence-smoke",
+    "filters": {
+      "collection": 1,
+      "q": "view-pivot-token",
+      "snippet_q": "snippet-needle",
+      "tags": [
+        "view-pivot"
+      ],
+      "source": "saved-view.example.test",
+      "archived": "unarchived",
+      "favorited_only": true,
+      "language": "python"
+    }
+  },
+  "empty_saved_search": {
+    "id": 2,
+    "name": "saved-view-empty-results-smoke",
+    "filters": {
+      "collection": 1,
+      "q": "view-pivot-token-no-match",
+      "snippet_q": "snippet-needle",
+      "tags": [
+        "view-pivot"
+      ],
+      "source": "saved-view.example.test",
+      "archived": "unarchived",
+      "favorited_only": true,
+      "language": "python"
+    },
+    "created_at": "2026-12-21T03:25:12.858156Z"
+  },
+  "target_clip_id": 1,
+  "near_match_clip_ids": {
+    "collection": 2,
+    "q": 3,
+    "snippet_q": 4,
+    "tags": 5,
+    "source": 6,
+    "language": 7,
+    "archived": 8,
+    "favorited_only": 9
+  },
+  "late_matching_favorite_clip_id": 10,
+  "late_nonmatching_favorite_clip_id": 11,
+  "late_clip_state": {
+    "id": 10,
+    "favorited": true,
+    "archived": false,
+    "collection_ids": [
+      1
+    ]
+  },
+  "late_nonmatching_clip_state": {
+    "id": 11,
+    "favorited": true,
+    "archived": false,
+    "collection_ids": [
+      1
+    ]
+  },
+  "clip_state_delta_after_restart": {
+    "added": [
+      {
+        "id": 10,
+        "clip": {
+          "id": 10,
+          "url": "https://saved-view.example.test/late-favorite",
+          "title": "Late matching favorite view-pivot-token",
+          "source_domain": "saved-view.example.test",
+          "created_at": "2026-12-21T03:25:02.277816Z",
+          "content": "def saved_view_smoke():\n    marker = 'view-pivot-token'\n    needle = 'snippet-needle'\n    return None\n",
+          "language": "python",
+          "source_type": "code",
+          "notes": "",
+          "raw_ocr_text": "",
+          "corrected_ocr_text": "",
+          "updated_at": "2026-12-21T03:25:06.345418Z",
+          "in_inbox": 0,
+          "completed_at": null,
+          "archived": 0,
+          "favorite": 1,
+          "bundle_id": "ea9533df-6e88-4921-b342-7ffedb5aace7"
+        },
+        "tags": [
+          "view-pivot"
+        ]
+      },
+      {
+        "id": 11,
+        "clip": {
+          "id": 11,
+          "url": "https://saved-view.example.test/late-nonmatching-favorite",
+          "title": "Late nonmatching favorite",
+          "source_domain": "saved-view.example.test",
+          "created_at": "2026-12-21T03:25:02.917402Z",
+          "content": "def saved_view_smoke():\n    needle = 'snippet-needle'\n    return None\n",
+          "language": "python",
+          "source_type": "code",
+          "notes": "",
+          "raw_ocr_text": "",
+          "corrected_ocr_text": "",
+          "updated_at": "2026-12-21T03:25:06.563822Z",
+          "in_inbox": 0,
+          "completed_at": null,
+          "archived": 0,
+          "favorite": 1,
+          "bundle_id": "47d97e56-b26f-4645-83ec-37841157bb48"
+        },
+        "tags": [
+          "view-pivot"
+        ]
+      }
+    ],
+    "removed": [],
+    "changed": []
+  },
+  "matching_result_ids_after_restart": [
+    1,
+    10
+  ],
+  "browser_checks": {
+    "save_via_ui": true,
+    "reopen_after_server_restart": true,
+    "empty_saved_search_reopens_after_page_refresh": true,
+    "matching_favorite_appears": true,
+    "nonmatching_favorite_is_excluded": true,
+    "favorites_added_via_ui": true,
+    "browser_errors": []
+  }
+}

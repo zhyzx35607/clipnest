@@ -422,6 +422,9 @@ def run_open_browser_flow(
                 "expected => { const ids = [...document.querySelectorAll('#clipList .clip-title')].map(item => Number(item.dataset.id)); return ids.length === expected.length && expected.every(id => ids.includes(id)); }",
                 arg=sorted(expected_ids),
             )
+            page.locator("#savedSearchStatus").get_by_text(
+                f"已打开专题「{SEARCH_NAME}」", exact=False
+            ).wait_for()
             status = page.locator("#savedSearchStatus").inner_text()
             assert f"已打开专题「{SEARCH_NAME}」" in status, status
             actual_filters = {
@@ -456,6 +459,9 @@ def run_open_browser_flow(
             page.locator("#clipList .empty").get_by_text(empty_message, exact=True).wait_for()
             assert page.locator("#clipList .clip-title").count() == 0
             assert page.locator("#resultCount").inner_text() == "找到 0 条剪藏"
+            page.locator("#savedSearchStatus").get_by_text(
+                f"已打开专题「{EMPTY_SEARCH_NAME}」", exact=False
+            ).wait_for()
             status = page.locator("#savedSearchStatus").inner_text()
             assert f"已打开专题「{EMPTY_SEARCH_NAME}」" in status, status
             assert page.locator("#queryFilter").input_value() == empty_filters["q"]
@@ -470,6 +476,9 @@ def run_open_browser_flow(
                 "expected => { const ids = [...document.querySelectorAll('#clipList .clip-title')].map(item => Number(item.dataset.id)); return ids.length === expected.length && expected.every(id => ids.includes(id)); }",
                 arg=sorted(expected_ids),
             )
+            page.locator("#savedSearchStatus").get_by_text(
+                f"已打开专题「{SEARCH_NAME}」", exact=False
+            ).wait_for()
             status = page.locator("#savedSearchStatus").inner_text()
             assert f"已打开专题「{SEARCH_NAME}」" in status, status
             reopened_filters = {
