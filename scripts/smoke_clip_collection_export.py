@@ -68,8 +68,8 @@ def save_clip_in_ui(page: Any, clip: dict[str, str]) -> int:
 def assert_markdown(markdown: str) -> None:
     assert markdown.startswith("# 收藏内容导出\n\n共 2 条内容\n"), markdown
     assert "共 2 条内容" in markdown, markdown
-    first_title = "## 1. Selected \\[one\\] \\*draft\\*"
-    second_title = "## 2. Selected note two"
+    first_title = "## 1. Selected note two"
+    second_title = "## 2. Selected \\[one\\] \\*draft\\*"
     assert sum(line.startswith("## ") for line in markdown.splitlines()) == 2, markdown
     assert first_title in markdown, markdown
     assert second_title in markdown, markdown
@@ -82,8 +82,8 @@ def assert_markdown(markdown: str) -> None:
         "(<https://docs.example.test/clip-two?ref=smoke>)"
     ) in markdown, markdown
     assert markdown.count("### 已保存正文") == 2, markdown
-    first_body = "### 已保存正文\n\n" + CLIPS[0]["content"]
-    second_body = "### 已保存正文\n\n" + CLIPS[1]["content"]
+    first_body = "### 已保存正文\n\n" + CLIPS[1]["content"]
+    second_body = "### 已保存正文\n\n" + CLIPS[0]["content"]
     assert first_body in markdown, markdown
     assert second_body in markdown, markdown
     assert "**body Markdown**" in markdown, markdown
@@ -162,6 +162,15 @@ def run_browser_smoke(base_url: str, download_path: Path) -> int:
             ).is_checked() is False
             download_button = page.locator("#downloadSelectedMarkdown")
             assert download_button.is_enabled(), "Selected Markdown download is disabled."
+            page.locator(
+                f'#selectedClipOrder button[data-id="{clip_ids[1]}"][data-direction="up"]'
+            ).click()
+            selected_order = page.locator(
+                "#selectedClipOrder .selected-clip-title"
+            ).all_text_contents()
+            assert selected_order == [CLIPS[1]["title"], CLIPS[0]["title"]], (
+                selected_order
+            )
 
             clips_before_export = request_json(base_url, "/api/clips")
             assert isinstance(clips_before_export, list), clips_before_export
