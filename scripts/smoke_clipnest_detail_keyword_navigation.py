@@ -28,6 +28,12 @@ ARTICLE_URL = "https://example.test/detail-keyword-navigation"
 CODE_CONTENT = "def detail_keyword_navigation_smoke():\n    return 'favorite filter'\n"
 
 
+def use_short_temp_directory() -> None:
+    """Keep Chromium's profile/socket paths short in deep CI workspaces."""
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 def article_content() -> str:
     return (
         "🧭 详情关键词导航烟测开始。\n"
@@ -96,7 +102,8 @@ def save_clip(
     assert isinstance(created, dict) and isinstance(created.get("id"), int), created
     assert created.get("title") == title, created
     assert created.get("content") == content, created
-    assert created.get("source_type") == ("code" if as_code else "text"), created
+    expected_source_type = "code" if as_code else ("web" if url else "text")
+    assert created.get("source_type") == expected_source_type, created
     if url:
         assert created.get("url") == url, created
     wait_for_clip(page, created["id"])
@@ -470,7 +477,9 @@ def run_smoke(evidence_dir: Path) -> None:
             server, base_url = start_server(database_path)
             print(f"真实服务已就绪：{base_url}，隔离数据库={database_path}", flush=True)
             try:
-                article_id, code_id = run_browser_smoke(base_url, content, evidence_dir)
+                article_id, code_id = run_browser_smoke(
+                    base_url, content, evidence_dir, str(temp_parent)
+                )
                 assert_clip_contents(
                     database_path,
                     {article_id: content, code_id: CODE_CONTENT},
