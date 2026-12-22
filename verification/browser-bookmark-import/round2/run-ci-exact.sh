@@ -41,12 +41,18 @@ python scripts/smoke_snippet_library_transfer.py
 python scripts/smoke_snippet_collections.py
 python scripts/smoke_collection_markdown_export.py
 python scripts/smoke_clip_collection_export.py
+python scripts/smoke_clipnest_markdown_export.py
 python scripts/smoke_clip_markdown_export.py
 python scripts/smoke_clipnest_bookmark_ci_recovery.py
 python scripts/smoke_browser_bookmark_import.py
+python scripts/smoke_filtered_bookmark_export.py
 python scripts/smoke_clip_domain_filter.py
 python scripts/smoke_clip_content_search.py
 python scripts/smoke_search_hit_navigation.py
+python scripts/smoke_clipnest_filtered_reading.py
+python scripts/smoke_clipnest_detail_keyword_navigation.py --artifacts-dir /tmp/clipnest-detail-keyword-navigation
+python scripts/smoke_clipnest_quote_copy.py --launch
+python scripts/smoke_saved_search_views.py
 python scripts/smoke_snippet_version_history.py
 python scripts/smoke_similar_snippets.py
 python scripts/smoke_snippet_variables.py
