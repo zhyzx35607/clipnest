@@ -62,5 +62,7 @@ jobs:
         run: python scripts/smoke_filtered_bookmark_export.py
       - name: 验证主题收藏集创建、归类与浏览
         run: python scripts/smoke_clipnest_bookmark_collections.py
+      - name: 验证所选链接可访问性与失败 CSV
+        run: python scripts/smoke_clipnest_link_health.py
       - name: 报告通过的提交 SHA
         run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"

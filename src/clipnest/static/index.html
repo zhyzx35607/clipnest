@@ -116,6 +116,15 @@
     .selected-clip-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
     .selected-clip-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .selected-clip-actions button { padding: 6px 9px; font-size: 12px; }
+    .link-health-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+    .link-health-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    .link-health-results { max-width: 100%; overflow-x: auto; }
+    .link-health-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .link-health-table th, .link-health-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .link-health-table th { color: var(--muted); font-weight: 650; white-space: nowrap; }
+    .link-health-table td { overflow-wrap: anywhere; }
+    .link-health-result-label { font-weight: 700; white-space: nowrap; }
+    .link-health-result-label[data-accessible="false"] { color: var(--danger); }
     .code-merge-section { display: grid; gap: 12px; }
     .code-merge-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
     .code-merge-heading h2 { margin: 0; font-size: 16px; }
@@ -640,6 +649,17 @@
         </div>
         <p class="selected-review-help">此处列出全部已选剪藏；Markdown 将按此顺序导出，可用上移或下移调整。</p>
         <ol class="selected-clip-order" id="selectedClipOrder"></ol>
+        <div class="link-health-actions">
+          <button class="quiet-button" id="checkSelectedLinks" type="button" disabled>检查已选链接</button>
+          <button class="quiet-button" id="downloadFailedLinkHealthCsv" type="button" disabled>下载失败链接 CSV</button>
+          <p class="link-health-status" id="selectedLinkHealthStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+        </div>
+        <div class="link-health-results" id="selectedLinkHealthResults" hidden>
+          <table class="link-health-table">
+            <thead><tr><th scope="col">标题</th><th scope="col">网址</th><th scope="col">结果</th><th scope="col">状态 / 错误</th></tr></thead>
+            <tbody id="selectedLinkHealthRows"></tbody>
+          </table>
+        </div>
       </section>
       <section class="section" id="collectionHighlightsSection" hidden aria-labelledby="collectionHighlightsHeading">
         <div class="results-heading" style="margin: 0 0 12px">
@@ -1129,6 +1149,9 @@
     let selectedCodeHistoryVersion = null;
     let filterTimeout = null;
     let archiveActionBusy = false;
+    let selectedLinkHealthBusy = false;
+    let selectedLinkHealthResponse = null;
+    let selectedLinkHealthClipIds = [];
     let codeSnippetMergeCopyBusy = false;
     let selectedMarkdownDownloadBusy = false;
     let filteredMarkdownDownloadBusy = false;
@@ -2736,6 +2759,84 @@
       return [...state.selectedClipIds].map(id => clipsById.get(id)).filter(Boolean);
     }
 
+    function sortedSelectedClipIds() {
+      return [...state.selectedClipIds].map(Number).sort((left, right) => left - right);
+    }
+
+    function renderSelectedLinkHealth() {
+      const results = document.querySelector("#selectedLinkHealthResults");
+      const rows = document.querySelector("#selectedLinkHealthRows");
+      const response = selectedLinkHealthResponse;
+      rows.replaceChildren();
+      results.hidden = !response || !Array.isArray(response.results) || response.results.length === 0;
+      for (const result of response?.results || []) {
+        const row = document.createElement("tr");
+        const title = document.createElement("td");
+        title.textContent = result.title || "未命名剪藏";
+        const url = document.createElement("td");
+        url.textContent = result.url || "";
+        const outcome = document.createElement("td");
+        outcome.className = "link-health-result-label";
+        outcome.dataset.accessible = String(Boolean(result.accessible));
+        outcome.textContent = result.accessible ? "可访问" : "失败";
+        const detail = document.createElement("td");
+        const details = [];
+        if (result.status_code !== null && result.status_code !== undefined) details.push(`HTTP ${result.status_code}`);
+        if (result.error) details.push(result.error);
+        detail.textContent = details.join(" · ") || "—";
+        row.append(title, url, outcome, detail);
+        rows.append(row);
+      }
+      const downloadButton = document.querySelector("#downloadFailedLinkHealthCsv");
+      downloadButton.disabled = selectedLinkHealthBusy
+        || !response
+        || Number(response.failed_count) <= 0
+        || typeof response.failed_csv !== "string";
+      document.querySelector("#checkSelectedLinks").disabled = selectedLinkHealthBusy || state.selectedClipIds.size === 0;
+    }
+
+    async function checkSelectedLinks() {
+      const clipIds = sortedSelectedClipIds();
+      if (!clipIds.length || selectedLinkHealthBusy) return;
+      selectedLinkHealthBusy = true;
+      selectedLinkHealthResponse = null;
+      selectedLinkHealthClipIds = clipIds;
+      document.querySelector("#selectedLinkHealthStatus").textContent = "正在检查已选链接…";
+      renderSelectedLinkHealth();
+      try {
+        const response = await request("/api/clips/link-health", {
+          method: "POST",
+          body: JSON.stringify({ clip_ids: clipIds })
+        });
+        const currentIds = sortedSelectedClipIds();
+        if (currentIds.length !== clipIds.length || currentIds.some((id, index) => id !== clipIds[index])) {
+          document.querySelector("#selectedLinkHealthStatus").textContent = "检查期间已选剪藏发生变化，结果已丢弃；请重新检查。";
+          return;
+        }
+        selectedLinkHealthResponse = response;
+        const checkedCount = Number(response.checked_count) || 0;
+        const failedCount = Number(response.failed_count) || 0;
+        document.querySelector("#selectedLinkHealthStatus").textContent = `链接检查完成：检查 ${checkedCount} 条，失败 ${failedCount} 条。`;
+      } catch (error) {
+        document.querySelector("#selectedLinkHealthStatus").textContent = `链接检查失败：${error.message || "请稍后重试。"}`;
+      } finally {
+        selectedLinkHealthBusy = false;
+        renderSelectedLinkHealth();
+      }
+    }
+
+    function downloadFailedLinkHealthCsv() {
+      const csv = selectedLinkHealthResponse?.failed_csv;
+      if (typeof csv !== "string" || Number(selectedLinkHealthResponse.failed_count) <= 0) return;
+      const content = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const objectUrl = URL.createObjectURL(content);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = "clip-link-health-failures.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+
     function selectedCodeClips() {
       return selectedClips().filter(isCodeClip);
     }
@@ -2899,8 +3000,16 @@
     function updateBulkExportControls() {
       const selectedCount = state.selectedClipIds.size;
       const selectedCodeCount = selectedCodeClips().length;
+      const selectedIds = sortedSelectedClipIds();
+      if (selectedLinkHealthResponse && (selectedIds.length !== selectedLinkHealthClipIds.length
+        || selectedIds.some((id, index) => id !== selectedLinkHealthClipIds[index]))) {
+        selectedLinkHealthResponse = null;
+        selectedLinkHealthClipIds = [];
+        document.querySelector("#selectedLinkHealthStatus").textContent = "已选剪藏已变化，请重新检查链接。";
+      }
       renderSelectedClipReview();
       renderCodeSnippetMerge();
+      renderSelectedLinkHealth();
       document.querySelector("#bulkExportStatus").textContent = selectedCount === 0
         ? "已选 0 条，请先勾选要导出的剪藏。更换筛选后已选内容会保留，可跨标签与搜索结果累积。"
         : `已选 ${selectedCount} 条，其中代码片段 ${selectedCodeCount} 条可导出 ZIP。更换筛选后已选内容会保留，可跨标签与搜索结果累积。`;
@@ -4940,6 +5049,8 @@
       state.selectedCodeSnippetOrder = [];
       renderClips();
     });
+    document.querySelector("#checkSelectedLinks").addEventListener("click", () => checkSelectedLinks());
+    document.querySelector("#downloadFailedLinkHealthCsv").addEventListener("click", () => downloadFailedLinkHealthCsv());
     async function setSelectedClipsArchived(archived) {
       const status = document.querySelector("#archiveActionStatus");
       const clipIds = [...state.selectedClipIds];
