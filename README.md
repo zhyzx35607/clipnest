@@ -251,6 +251,16 @@ python scripts/smoke_browser_bookmark_import.py
 python scripts/smoke_clipnest_bookmark_json_restore.py
 ```
 
+## 创建主题收藏集并浏览
+
+在首页左侧“新建收藏集”区域输入项目或主题名称并创建收藏集。已有剪藏可在卡片的“加入收藏集”菜单中选择目标并确认，也可打开详情后在“收藏集”区域归类；原剪藏不会被复制或删除。点击左侧收藏集名称，或在“筛选剪藏”的“分类（收藏集）”下拉菜单中选择它，即可只浏览该清单中的剪藏。打开剪藏详情后点击原文链接，可在新标签页打开保存的网址。
+
+也可通过 API 完成同一流程：`POST /api/collections` 创建收藏集，`PUT /api/collections/{collection_id}/clips/{clip_id}` 将已有剪藏加入收藏集，`GET /api/clips?collection={collection_id}` 浏览其中的剪藏。完整请求示例见 [`examples/bookmark_collections/README.md`](examples/bookmark_collections/README.md)。依赖安装并准备好 Playwright 缓存浏览器后，可运行真实浏览器烟测，验证创建剪藏与收藏集、归类、浏览和打开原链接：
+
+```sh
+python scripts/smoke_clipnest_bookmark_collections.py
+```
+
 ## 搜索、筛选与归档剪藏
 
 启动服务后打开首页，在下方“剪藏”列表中点击标题即可打开收藏详情。在“筛选剪藏”区域组合查找条件，列表会在输入或选择后自动更新，也可以点击“筛选”立即提交。
