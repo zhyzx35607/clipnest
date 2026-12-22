@@ -211,6 +211,11 @@
     .detail-keyword-position { margin: 0; color: var(--muted); font-size: 13px; }
     .detail-keyword-hit { border-radius: 2px; background: #fff0a9; color: var(--ink); }
     .detail-keyword-hit.is-current { outline: 2px solid #cb8d20; outline-offset: 1px; background: #ffe082; }
+    .detail-selection-copy { display: grid; gap: 8px; margin-top: 12px; }
+    .detail-selection-copy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .detail-selection-copy-status { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }
+    .detail-selection-copy-status.is-warning { color: #8a5300; }
+    .detail-selection-copy textarea { width: 100%; min-height: 120px; color: var(--ink); font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
     .dialog-body { margin-top: 20px; line-height: 1.7; overflow-wrap: anywhere; }
     .dialog-body [data-detail-content] { white-space: pre-wrap; }
     .match-location-status { margin: 14px 0 0; padding: 9px 12px; border-radius: 8px; background: #fff8dc; color: #594b17; font-size: 13px; }
@@ -883,6 +888,13 @@
           <button class="quiet-button" id="detailKeywordClear" type="button" disabled>清空查找</button>
         </div>
       </section>
+      <section class="detail-selection-copy" aria-label="复制选中摘录">
+        <div class="detail-selection-copy-actions">
+          <button class="quiet-button" id="copySelectedQuote" type="button">复制选中内容为引用</button>
+          <p class="detail-selection-copy-status" id="selectedQuoteCopyStatus" role="status" aria-live="polite"></p>
+        </div>
+        <textarea id="selectedQuoteManualCopy" rows="5" readonly hidden aria-label="手动复制的 Markdown 摘录"></textarea>
+      </section>
       <p class="subtitle" id="epubContentHint" hidden>没有已保存的正文时，EPUB 仍会保留标题、摘要和原文链接。</p>
       <div class="dialog-body" id="detailBody"></div>
       <section class="code-detail" id="codeDetailSection" hidden aria-label="代码片段">
@@ -1065,6 +1077,7 @@
     let detailKeywordHits = [];
     let detailKeywordCurrentIndex = -1;
     let detailKeywordSnapshotAvailable = false;
+    let activeDetailQuoteClip = null;
     const collectionList = document.querySelector("#collectionList");
     const clipList = document.querySelector("#clipList");
     const notice = document.querySelector("#notice");
@@ -1254,6 +1267,72 @@
         if (root && root.textContent) roots.push(root);
       }
       return roots;
+    }
+
+    function resetSelectedQuoteCopy() {
+      activeDetailQuoteClip = null;
+      const status = document.querySelector("#selectedQuoteCopyStatus");
+      status.classList.remove("is-warning");
+      status.textContent = "";
+      const manualCopy = document.querySelector("#selectedQuoteManualCopy");
+      manualCopy.value = "";
+      manualCopy.hidden = true;
+    }
+
+    function selectedDetailQuoteText() {
+      const selection = window.getSelection();
+      const selectedText = selection?.toString() || "";
+      if (!selectedText.trim() || !selection?.anchorNode || !selection?.focusNode) return "";
+      const root = document.querySelector("#detailBody [data-detail-content]");
+      const isWithinContent = root
+        && root.contains(selection.anchorNode)
+        && root.contains(selection.focusNode);
+      return isWithinContent ? selectedText : "";
+    }
+
+    function formatSelectedMarkdownQuote(selectedText, clip) {
+      const quote = selectedText
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map(line => line ? `> ${line}` : ">")
+        .join("\n");
+      const title = String(clip.title || clip.url || "未命名剪藏")
+        .replace(/\s+/g, " ")
+        .trim();
+      const source = String(clip.url || "").trim();
+      const sourceLine = source
+        ? `> 来源：<${source}>`
+        : "> 来源：未记录来源";
+      return `${quote}\n\n> — 《${title}》\n${sourceLine}`;
+    }
+
+    async function copySelectedQuote() {
+      const status = document.querySelector("#selectedQuoteCopyStatus");
+      const manualCopy = document.querySelector("#selectedQuoteManualCopy");
+      const selectedText = selectedDetailQuoteText();
+      if (!activeDetailQuoteClip || !selectedText) {
+        status.classList.remove("is-warning");
+        status.textContent = "请先选中正文中的文字。";
+        manualCopy.value = "";
+        manualCopy.hidden = true;
+        return;
+      }
+      const markdown = formatSelectedMarkdownQuote(selectedText, activeDetailQuoteClip);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+        await navigator.clipboard.writeText(markdown);
+        status.classList.remove("is-warning");
+        status.textContent = "已复制所选摘录。";
+        manualCopy.value = "";
+        manualCopy.hidden = true;
+      } catch {
+        manualCopy.value = markdown;
+        manualCopy.hidden = false;
+        manualCopy.focus();
+        manualCopy.select();
+        status.classList.add("is-warning");
+        status.textContent = "自动复制失败，已选中下方内容，请按 Ctrl/Cmd+C 手动复制。";
+      }
     }
 
     function findDetailKeywordRanges(text, phrase) {
@@ -1677,6 +1756,7 @@
 
     async function openClip(id, match = null, readingIds = null) {
       const loadId = ++activeDetailLoadId;
+      resetSelectedQuoteCopy();
       prepareDetailKeywordSearch(detailDialog.open && Array.isArray(readingIds));
       if (!detailDialog.open) {
         detailReturnScrollY = window.scrollY;
@@ -1711,6 +1791,7 @@
       contentStatus.textContent = "";
       const clip = await request(`/api/clips/${id}`);
       if (state.activeClipId !== id || activeDetailLoadId !== loadId) return;
+      activeDetailQuoteClip = clip;
       renderDetailCollections(clip);
       document.querySelector("#detailTitle").textContent = clip.title || clip.url;
       document.querySelector("#exportClipEpub").href = `/api/clips/${id}/epub`;
@@ -5247,6 +5328,9 @@
 
     document.querySelector("#closeDialog").addEventListener("click", () => detailDialog.close());
     document.querySelector("#returnToSearchResults").addEventListener("click", () => detailDialog.close());
+    const copySelectedQuoteButton = document.querySelector("#copySelectedQuote");
+    copySelectedQuoteButton.addEventListener("pointerdown", event => event.preventDefault());
+    copySelectedQuoteButton.addEventListener("click", copySelectedQuote);
     document.querySelector("#readingPrevious").addEventListener("click", () => navigateDetailReading(-1));
     document.querySelector("#readingNext").addEventListener("click", () => navigateDetailReading(1));
     document.querySelector("#detailKeywordInput").addEventListener("input", refreshDetailKeywordSearch);

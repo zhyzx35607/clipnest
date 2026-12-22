@@ -111,6 +111,15 @@ jobs:
           name: clipnest-detail-keyword-navigation-evidence
           path: /tmp/clipnest-detail-keyword-navigation
           if-no-files-found: warn
+      - name: 验证收藏详情选中文本引用复制
+        run: python scripts/smoke_clipnest_quote_copy.py --launch
+      - name: 上传引用复制烟测截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipnest-selected-source-quote-evidence
+          path: verification/selected-source-quote/quote-copy
+          if-no-files-found: warn
       - name: 验证已保存专题持久化与实时结果
         run: python scripts/smoke_saved_search_views.py
         env:
