@@ -576,7 +576,7 @@ def main() -> None:
         record_path.write_text(
             "ClipNest 浏览器书签迁移实跑记录\n"
             f"时间（UTC）：{datetime.now(timezone.utc).isoformat()}\n"
-            "命令：python scripts/smoke_browser_bookmark_import.py\n"
+            f"命令：python scripts/{Path(sys.argv[0]).name}\n"
             f"Python：{sys.version.split()[0]}；assertions_enabled={__debug__}\n"
             f"Chromium：{browser_version}\n"
             f"书签文件：{html_path.name}\n"

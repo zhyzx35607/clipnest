@@ -197,7 +197,7 @@ ClipNest 提供适用于 Chrome 和 Chromium 系浏览器的本地扩展。先�
 
 ## 导入浏览器书签与恢复书签 JSON
 
-1. 在浏览器书签管理器中使用“导出书签”功能，将书签保存为本机 `.html` 或 `.htm` 文件。Chrome、Edge、Firefox 等浏览器的菜单位置可能不同，请使用浏览器原生导出的 HTML 文件。若要恢复 ClipNest 书签 JSON 备份，可使用前文的 JSON 下载按钮或导出 API 生成的 `.json` 文件。
+1. 在浏览器书签管理器中使用“导出书签”功能，将书签保存为本机 `.html` 或 `.htm` 文件。Chrome、Edge、Firefox 等浏览器的菜单位置可能不同，请使用浏览器原生导出的 HTML 文件。仓库提供脱敏示例 `examples/bookmark_import/bookmarks.html`，包含嵌套文件夹和重复网址，可用于熟悉导入格式。若要恢复 ClipNest 书签 JSON 备份，可使用前文的 JSON 下载按钮或导出 API 生成的 `.json` 文件。
 2. 启动 ClipNest，打开“设置”页的“导入浏览器书签”区域，选择 HTML、HTM 或 JSON 文件。文件只会在当前页面暂存；不需要连接原浏览器账号，预览前也不会写入收藏库。
 3. 选择文件夹和重复项处理方式。重复项按完全相同的网址识别，包括导入文件内和收藏库中已有的网址。默认跳过重复项；选择更新时，会保留已有剪藏的 ID 和正文，用导入的标题、备注及标签替换对应字段。HTML 会把完整文件夹路径（如“父文件夹 / 子文件夹”）作为标签；选择“收藏集”时还会按完整路径创建或复用收藏集（不会逐层创建嵌套收藏集），且不会移除已有剪藏原先所属的其他收藏集。JSON 会保留备份中的标签和备注；选择“标签”时还会把文件夹名作为一个标签，选择“收藏集”时则将文件夹名作为收藏集并保留备份中的标签。
 4. 点击“预览书签”检查标题、网址、文件夹、标签、重复或无效项目。预览不会写入数据；此时可以取消、不点击“确认导入”，收藏库不会改变。超过 100 条时列表仅显示前 100 条，统计仍包含全部书签。
@@ -248,7 +248,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/bookmark-import/confirm \
 确认响应包含 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。HTML API 请求可用 `html` 字段替代 `json_backup`，两者不能同时提供。导入仅接受格式有效且不含账号密码的 `http` 和 `https` 地址，不会访问书签指向的网页或抓取正文；书签 JSON 只恢复标题、网址、标签、备注和文件夹归属，不包含剪藏正文、快照或其他未写入 JSON 的数据。导入后可按标题、网址或文件夹路径标签搜索剪藏。要运行浏览器 HTML 导入烟测或 JSON API 导入烟测，可分别执行：
 
 ```sh
-python scripts/smoke_browser_bookmark_import.py
+python scripts/smoke_clipnest_bookmark_import.py
 python scripts/smoke_clipnest_bookmark_json_restore.py
 ```
 

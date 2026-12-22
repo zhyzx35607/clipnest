@@ -57,7 +57,7 @@ jobs:
       - name: 验证收藏 JSON 备份恢复
         run: python scripts/smoke_clipnest_bookmark_json_restore.py
       - name: 验证浏览器书签迁入与无外联
-        run: python scripts/smoke_browser_bookmark_import.py
+        run: python scripts/smoke_clipnest_bookmark_import.py
       - name: 验证筛选收藏书签往返迁移
         run: python scripts/smoke_filtered_bookmark_export.py
       - name: 验证主题收藏集创建、归类与浏览
