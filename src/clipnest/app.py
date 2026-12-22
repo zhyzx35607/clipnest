@@ -25,7 +25,10 @@ from clipnest.bookmark_export import (
     export_bookmarks_html,
     export_bookmarks_json,
 )
-from clipnest.bookmark_import import parse_bookmark_entries
+from clipnest.bookmark_import import (
+    parse_bookmark_entries,
+    parse_bookmark_json_entries,
+)
 from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
 from clipnest.epub_export.router import create_router as create_epub_router
@@ -164,9 +167,42 @@ class SnippetGalleryInput(BaseModel):
 
 
 class BookmarkImportInput(BaseModel):
-    html: str
+    html: str | None = None
+    json_backup: dict[str, object] | None = None
     folder_mode: Literal["collections", "tags"] = "tags"
     duplicate_mode: Literal["skip", "update"] = "skip"
+
+
+def parse_bookmark_import_source(payload: BookmarkImportInput):
+    if payload.html is not None and payload.json_backup is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide either html or json_backup, not both",
+        )
+    if payload.json_backup is not None:
+        source = json.dumps(payload.json_backup, ensure_ascii=False)
+        try:
+            return parse_bookmark_json_entries(source)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+    if payload.html is not None:
+        return parse_bookmark_entries(payload.html)
+    raise HTTPException(
+        status_code=422,
+        detail="Either html or json_backup is required",
+    )
+
+
+def bookmark_import_tags(bookmark, payload: BookmarkImportInput) -> list[str]:
+    folder_name = " / ".join(bookmark.folder_path)
+    if payload.json_backup is None:
+        return [folder_name] if folder_name else []
+    if payload.folder_mode == "collections":
+        return list(bookmark.tags)
+    tags = list(bookmark.tags)
+    if folder_name and folder_name not in tags:
+        tags.append(folder_name)
+    return tags
 
 
 class SnippetMarkdownImportInput(BaseModel):
@@ -625,7 +661,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         payload: BookmarkImportInput,
         store: CollectionStore = Depends(get_store),
     ) -> dict:
-        bookmarks = parse_bookmark_entries(payload.html)
+        bookmarks = parse_bookmark_import_source(payload)
         existing_urls = {str(clip["url"]) for clip in store.list_clips()}
         seen_urls: set[str] = set()
         preview_bookmarks = []
@@ -639,6 +675,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                         "url": bookmark.url,
                         "description": bookmark.description,
                         "folders": list(bookmark.folder_path),
+                        "tags": bookmark_import_tags(bookmark, payload),
                         "valid": False,
                         "duplicate": False,
                     }
@@ -653,6 +690,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
                     "url": bookmark.url,
                     "description": bookmark.description,
                     "folders": list(bookmark.folder_path),
+                    "tags": bookmark_import_tags(bookmark, payload),
                     "valid": True,
                     "duplicate": duplicate,
                 }
@@ -683,7 +721,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         store: CollectionStore = Depends(get_store),
     ) -> dict:
         with bookmark_import_lock:
-            bookmarks = parse_bookmark_entries(payload.html)
+            bookmarks = parse_bookmark_import_source(payload)
             existing_by_url: dict[str, dict[str, object]] = {}
             for clip in store.list_clips():
                 existing_by_url.setdefault(str(clip["url"]), clip)
@@ -710,7 +748,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
 
                 folder_name = " / ".join(bookmark.folder_path)
                 collection_id = None
-                tags = [folder_name] if folder_name else []
+                tags = bookmark_import_tags(bookmark, payload)
                 if payload.folder_mode == "collections" and folder_name:
                     collection = collection_by_name.get(folder_name.casefold())
                     if collection is None:

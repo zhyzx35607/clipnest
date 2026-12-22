@@ -457,7 +457,7 @@ def run_browser_check(
                     ".startsWith('导入完成：')"
                 )
                 assert page.locator("#bookmarkImportStatus").text_content().strip() == (
-                    "导入完成：新增 2 条，更新 0 条，跳过 3 条。"
+                    "导入完成：新增 2 条，更新 0 条，跳过 3 条，其中无效或不支持 1 条。"
                 )
                 page.locator("#bookmarkImportReturn").click()
                 page.locator("#homeView").wait_for(state="visible")
@@ -500,7 +500,7 @@ def run_browser_check(
                     ".startsWith('导入完成：')"
                 )
                 assert page.locator("#bookmarkImportStatus").text_content().strip() == (
-                    "导入完成：新增 0 条，更新 0 条，跳过 5 条。"
+                    "导入完成：新增 0 条，更新 0 条，跳过 5 条，其中无效或不支持 1 条。"
                 )
                 page.locator("#bookmarkImportReturn").click()
                 page.locator("#homeView").wait_for(state="visible")
@@ -517,8 +517,6 @@ def run_browser_check(
 def main() -> None:
     if not __debug__:
         raise RuntimeError("Browser bookmark import smoke requires enabled assertions")
-    os.environ["TMPDIR"] = "/tmp"
-    tempfile.tempdir = "/tmp"
     temporary_path = Path(
         tempfile.mkdtemp(prefix="clipnest-browser-bookmark-import-")
     )

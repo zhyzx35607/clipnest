@@ -12,6 +12,7 @@ from clipnest.app import create_app
 from clipnest.bookmark_import import (
     BookmarkRecord,
     parse_bookmark_entries,
+    parse_bookmark_json_entries,
     parse_bookmarks,
 )
 
@@ -51,6 +52,48 @@ TAG_BOOKMARK_HTML = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 
 
 class BookmarkImportParserTests(unittest.TestCase):
+    def test_parses_folder_grouped_json_bookmarks_and_preserves_metadata(self) -> None:
+        source = b'''{"folders":[{"name":"Reading & Notes","bookmarks":[{"title":"A guide","url":"https://docs.example.test/guide","tags":["reading","reference"],"notes":"Keep this note."},{"title":"Unsafe","url":"javascript:alert(1)","tags":[],"notes":""}]}]}'''
+
+        self.assertEqual(
+            parse_bookmark_json_entries(source),
+            [
+                BookmarkRecord(
+                    "A guide",
+                    "https://docs.example.test/guide",
+                    ("Reading & Notes",),
+                    "Keep this note.",
+                    True,
+                    ("reading", "reference"),
+                ),
+                BookmarkRecord(
+                    "Unsafe",
+                    "javascript:alert(1)",
+                    ("Reading & Notes",),
+                    tags=(),
+                    valid=False,
+                ),
+            ],
+        )
+
+    def test_json_bookmark_metadata_defaults_when_optional_fields_are_missing(
+        self,
+    ) -> None:
+        records = parse_bookmark_json_entries(
+            '{"folders":[{"name":"Links","bookmarks":[{"title":"Example","url":"https://example.test"}]}]}'
+        )
+
+        self.assertEqual(
+            records,
+            [BookmarkRecord("Example", "https://example.test", ("Links",))],
+        )
+
+    def test_json_bookmark_parser_reports_malformed_json_and_root_shapes(self) -> None:
+        for source in ("{", "[]", '{"bookmarks":[]}'):
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(ValueError, "Bookmark JSON"):
+                    parse_bookmark_json_entries(source)
+
     def test_parses_nested_folders_and_normalizes_bookmark_text(self) -> None:
         source = b"\xef\xbb\xbf" + b"""<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p>

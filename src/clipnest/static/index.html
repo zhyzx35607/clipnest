@@ -771,10 +771,10 @@
         </section>
         <section class="section" aria-labelledby="bookmarkImportHeading">
           <h2 id="bookmarkImportHeading">导入浏览器书签</h2>
-          <p class="bookmark-import-help" id="bookmarkImportHelp">选择浏览器导出的 HTML 书签文件。文件只在此页面内暂存；预览会检查内容但不会写入剪藏，点击确认后才会导入。</p>
+          <p class="bookmark-import-help" id="bookmarkImportHelp">选择浏览器导出的 HTML 书签文件或 ClipNest JSON 书签备份。文件只在此页面内暂存；预览会检查内容但不会写入剪藏，点击确认后才会导入。</p>
           <form class="bookmark-import-form" id="bookmarkImportForm">
-            <label for="bookmarkImportFile">书签 HTML 文件
-              <input id="bookmarkImportFile" type="file" accept=".html,.htm,text/html" aria-describedby="bookmarkImportHelp" required>
+            <label for="bookmarkImportFile">书签 HTML 或 JSON 文件
+              <input id="bookmarkImportFile" type="file" accept=".html,.htm,.json,text/html,application/json" aria-describedby="bookmarkImportHelp" required>
             </label>
             <label for="bookmarkImportFolderMode">文件夹处理方式
               <select id="bookmarkImportFolderMode" name="folder_mode">
@@ -1105,7 +1105,8 @@
     let activeCodeDetailValues = {};
     let activeCodeDetailFieldNames = [];
     let activeCodeDetailSource = null;
-    let bookmarkImportHtml = "";
+    let bookmarkImportData = null;
+    let bookmarkImportFormat = "";
     let bookmarkImportPreview = null;
     let bookmarkImportReadId = 0;
     let bookmarkImportBusy = false;
@@ -2388,9 +2389,19 @@
       document.querySelector("#bookmarkImportFile").disabled = bookmarkImportBusy;
       document.querySelector("#bookmarkImportFolderMode").disabled = bookmarkImportBusy;
       document.querySelector("#bookmarkImportDuplicateMode").disabled = bookmarkImportBusy;
-      document.querySelector("#previewBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportHtml;
-      document.querySelector("#confirmBookmarkImport").disabled = bookmarkImportBusy || !bookmarkImportHtml || !bookmarkImportPreview;
-      document.querySelector("#cancelBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportHtml;
+      document.querySelector("#previewBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportData;
+      document.querySelector("#confirmBookmarkImport").disabled = bookmarkImportBusy || !bookmarkImportData || !bookmarkImportPreview;
+      document.querySelector("#cancelBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportData;
+    }
+
+    function bookmarkImportRequestBody() {
+      return {
+        ...(bookmarkImportFormat === "json_backup"
+          ? { json_backup: bookmarkImportData }
+          : { html: bookmarkImportData }),
+        folder_mode: document.querySelector("#bookmarkImportFolderMode").value,
+        duplicate_mode: document.querySelector("#bookmarkImportDuplicateMode").value
+      };
     }
 
     function clearBookmarkImportPreview() {
@@ -2415,7 +2426,7 @@
         invalidBookmarks.length,
         Number.isFinite(Number(preview.invalid_count))
           ? Number(preview.invalid_count)
-          : countBookmarkHtmlAnchors(bookmarkImportHtml) - reportedValidCount,
+          : (bookmarkImportFormat === "html" ? countBookmarkHtmlAnchors(bookmarkImportData) - reportedValidCount : 0),
         0
       );
       const count = Number.isFinite(Number(preview.total_count))
@@ -5550,12 +5561,13 @@
     document.querySelector("#bookmarkImportFile").addEventListener("change", async event => {
       const file = event.currentTarget.files[0];
       const readId = ++bookmarkImportReadId;
-      bookmarkImportHtml = "";
       bookmarkImportReading = false;
       clearBookmarkImportPreview();
       document.querySelector("#bookmarkImportReturn").hidden = true;
       const status = document.querySelector("#bookmarkImportStatus");
       status.textContent = "";
+      bookmarkImportData = null;
+      bookmarkImportFormat = "";
       if (!file) {
         updateBookmarkImportControls();
         return;
@@ -5565,12 +5577,29 @@
       status.textContent = "正在读取书签文件…";
       updateBookmarkImportControls();
       try {
-        const html = await file.text();
+        const content = await file.text();
         if (readId !== bookmarkImportReadId) return;
-        bookmarkImportHtml = html;
+        const extension = file.name.toLowerCase().split(".").pop();
+        if (extension === "json" || file.type === "application/json") {
+          const backup = JSON.parse(content);
+          if (!backup || typeof backup !== "object" || Array.isArray(backup)) {
+            throw new Error("JSON 书签备份必须是对象格式。");
+          }
+          bookmarkImportData = backup;
+          bookmarkImportFormat = "json_backup";
+        } else if (extension === "html" || extension === "htm" || file.type === "text/html") {
+          bookmarkImportData = content;
+          bookmarkImportFormat = "html";
+        } else {
+          throw new Error("请选择 HTML 书签文件或 JSON 书签备份。");
+        }
         status.textContent = `“${file.name}”已载入，请先预览内容。`;
       } catch (error) {
-        if (readId === bookmarkImportReadId) status.textContent = `读取文件失败：${error.message}`;
+        if (readId === bookmarkImportReadId) {
+          bookmarkImportData = null;
+          bookmarkImportFormat = "";
+          status.textContent = `读取文件失败：${error.message}`;
+        }
       } finally {
         if (readId === bookmarkImportReadId) {
           bookmarkImportReading = false;
@@ -5642,7 +5671,7 @@
 
     document.querySelector("#bookmarkImportFolderMode").addEventListener("change", () => {
       clearBookmarkImportPreview();
-      if (bookmarkImportHtml) {
+      if (bookmarkImportData) {
         document.querySelector("#bookmarkImportStatus").textContent = "文件夹处理方式已更改，请重新预览。";
       }
       updateBookmarkImportControls();
@@ -5650,7 +5679,7 @@
 
     document.querySelector("#bookmarkImportDuplicateMode").addEventListener("change", () => {
       clearBookmarkImportPreview();
-      if (bookmarkImportHtml) {
+      if (bookmarkImportData) {
         document.querySelector("#bookmarkImportStatus").textContent = "重复项处理方式已更改，请重新预览。";
       }
       updateBookmarkImportControls();
@@ -5658,7 +5687,8 @@
 
     document.querySelector("#cancelBookmarkImport").addEventListener("click", () => {
       bookmarkImportReadId += 1;
-      bookmarkImportHtml = "";
+      bookmarkImportData = null;
+      bookmarkImportFormat = "";
       bookmarkImportReading = false;
       document.querySelector("#bookmarkImportFile").value = "";
       document.querySelector("#bookmarkImportStatus").textContent = "已取消预览；收藏库未发生更改。";
@@ -5669,7 +5699,7 @@
 
     document.querySelector("#bookmarkImportForm").addEventListener("submit", async event => {
       event.preventDefault();
-      if (!bookmarkImportHtml || bookmarkImportBusy || bookmarkImportReading) return;
+      if (!bookmarkImportData || bookmarkImportBusy || bookmarkImportReading) return;
       bookmarkImportBusy = true;
       clearBookmarkImportPreview();
       document.querySelector("#bookmarkImportReturn").hidden = true;
@@ -5678,11 +5708,7 @@
       try {
         const preview = await request("/api/bookmark-import/preview", {
           method: "POST",
-          body: JSON.stringify({
-            html: bookmarkImportHtml,
-            folder_mode: document.querySelector("#bookmarkImportFolderMode").value,
-            duplicate_mode: document.querySelector("#bookmarkImportDuplicateMode").value
-          })
+          body: JSON.stringify(bookmarkImportRequestBody())
         });
         renderBookmarkImportPreview(preview);
         document.querySelector("#bookmarkImportStatus").textContent = "预览已完成；确认前不会写入剪藏。";
@@ -5695,7 +5721,7 @@
     });
 
     document.querySelector("#confirmBookmarkImport").addEventListener("click", async () => {
-      if (!bookmarkImportHtml || !bookmarkImportPreview || bookmarkImportBusy) return;
+      if (!bookmarkImportData || !bookmarkImportPreview || bookmarkImportBusy) return;
       bookmarkImportBusy = true;
       document.querySelector("#bookmarkImportStatus").textContent = "正在导入书签…";
       document.querySelector("#bookmarkImportReturn").hidden = true;
@@ -5703,17 +5729,15 @@
       try {
         const result = await request("/api/bookmark-import/confirm", {
           method: "POST",
-          body: JSON.stringify({
-            html: bookmarkImportHtml,
-            folder_mode: document.querySelector("#bookmarkImportFolderMode").value,
-            duplicate_mode: document.querySelector("#bookmarkImportDuplicateMode").value
-          })
+          body: JSON.stringify(bookmarkImportRequestBody())
         });
-        bookmarkImportHtml = "";
+        bookmarkImportData = null;
+        bookmarkImportFormat = "";
         document.querySelector("#bookmarkImportFile").value = "";
         const updatedCount = Number(result.updated_count) || 0;
         const skippedCount = Number(result.skipped_count) || 0;
-        document.querySelector("#bookmarkImportStatus").textContent = `导入完成：新增 ${Number(result.imported_count) || 0} 条，更新 ${updatedCount} 条，跳过 ${skippedCount} 条。`;
+        const invalidCount = Number(result.invalid_count) || 0;
+        document.querySelector("#bookmarkImportStatus").textContent = `导入完成：新增 ${Number(result.imported_count) || 0} 条，更新 ${updatedCount} 条，跳过 ${skippedCount} 条，其中无效或不支持 ${invalidCount} 条。`;
         document.querySelector("#bookmarkImportReturn").hidden = false;
         await refresh();
       } catch (error) {
