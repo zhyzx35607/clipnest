@@ -1,5 +1,5 @@
 {
-  "started_at_utc": "2026-12-22T05:28:13.336439+00:00",
+  "started_at_utc": "2026-12-22T13:57:27.885966+00:00",
   "database": "temporary SQLite database",
   "bookmark_fixture": "bookmarks.html",
   "checks": [
@@ -9,8 +9,8 @@
     "nested folder path persisted as a tag without creating collections",
     "UI, API, and SQLite records agree after confirmation"
   ],
-  "browser_version": "159.0.8154.6",
-  "chromium_executable": "/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome",
+  "browser_version": "161.0.8219.4",
+  "chromium_executable": "/root/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome",
   "preview_response": {
     "bookmarks": [
       {
@@ -78,27 +78,27 @@
     "collections": []
   },
   "browser_requests": [
-    "http://127.0.0.1:59721/?settings=1",
-    "http://127.0.0.1:59721/api/saved-searches",
-    "http://127.0.0.1:59721/api/clips/duplicates",
-    "http://127.0.0.1:59721/api/collections",
-    "http://127.0.0.1:59721/api/clips?archived=all",
-    "http://127.0.0.1:59721/api/clips",
-    "http://127.0.0.1:59721/api/inbox",
-    "http://127.0.0.1:59721/api/bookmark-import/preview",
-    "http://127.0.0.1:59721/api/bookmark-import/confirm",
-    "http://127.0.0.1:59721/api/clips/duplicates",
-    "http://127.0.0.1:59721/api/collections",
-    "http://127.0.0.1:59721/api/clips?archived=all",
-    "http://127.0.0.1:59721/api/clips",
-    "http://127.0.0.1:59721/api/inbox",
-    "http://127.0.0.1:59721/",
-    "http://127.0.0.1:59721/api/saved-searches",
-    "http://127.0.0.1:59721/api/clips/duplicates",
-    "http://127.0.0.1:59721/api/collections",
-    "http://127.0.0.1:59721/api/clips?archived=all",
-    "http://127.0.0.1:59721/api/clips",
-    "http://127.0.0.1:59721/api/inbox"
+    "http://127.0.0.1:48341/?settings=1",
+    "http://127.0.0.1:48341/api/saved-searches",
+    "http://127.0.0.1:48341/api/clips/duplicates",
+    "http://127.0.0.1:48341/api/collections",
+    "http://127.0.0.1:48341/api/clips?archived=all",
+    "http://127.0.0.1:48341/api/clips",
+    "http://127.0.0.1:48341/api/inbox",
+    "http://127.0.0.1:48341/api/bookmark-import/preview",
+    "http://127.0.0.1:48341/api/bookmark-import/confirm",
+    "http://127.0.0.1:48341/api/clips/duplicates",
+    "http://127.0.0.1:48341/api/collections",
+    "http://127.0.0.1:48341/api/clips?archived=all",
+    "http://127.0.0.1:48341/api/clips",
+    "http://127.0.0.1:48341/api/inbox",
+    "http://127.0.0.1:48341/",
+    "http://127.0.0.1:48341/api/saved-searches",
+    "http://127.0.0.1:48341/api/clips/duplicates",
+    "http://127.0.0.1:48341/api/collections",
+    "http://127.0.0.1:48341/api/clips?archived=all",
+    "http://127.0.0.1:48341/api/clips",
+    "http://127.0.0.1:48341/api/inbox"
   ],
   "database_rows": {
     "clips": [
@@ -124,5 +124,5 @@
     "collections": [],
     "collection_memberships": []
   },
-  "finished_at_utc": "2026-12-22T05:28:23.742211+00:00"
+  "finished_at_utc": "2026-12-22T13:57:33.203899+00:00"
 }
