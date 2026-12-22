@@ -1,0 +1,33 @@
+Ruff comparison — command: ruff check .
+Ruff version: ruff 0.14.6
+Preparing worktree (detached HEAD 252208a)
+Updating files:  97% (204/209)Updating files:  98% (205/209)Updating files:  99% (207/209)Updating files: 100% (209/209)Updating files: 100% (209/209), done.
+HEAD is now at 252208a feat(standalone_products): 在长篇收藏中查找关键词，直接跳到命中位置
+
+===== original-failure 252208a2c5d4e835213a88613754662c53c32e40 =====
+$ ruff check .
+F821 Undefined name `use_short_temp_directory`
+   --> scripts/smoke_clipnest_detail_keyword_navigation.py:505:5
+    |
+503 |         raise RuntimeError("烟测必须启用全部 assert，不能使用 python -O 或 PYTHONOPTIMIZE。")
+504 |     original_temp_directory = os.environ.get("TMPDIR")
+505 |     use_short_temp_directory()
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+506 |     print(
+507 |         f"运行环境：原始 TMPDIR={original_temp_directory!r}，"
+    |
+
+Found 1 error.
+[exit 1]
+Preparing worktree (detached HEAD 923aaaa)
+HEAD is now at 923aaaa 修复详情关键词导航烟测
+
+===== existing-fix 923aaaac63928736e5b32261a8240b028bd73ba2 =====
+$ ruff check .
+All checks passed!
+[exit 0]
+
+===== current-worktree 386cbf6ef45b629cfb312268d2fa176057cfa785 (including pending task changes) =====
+$ ruff check .
+All checks passed!
+[exit 0]

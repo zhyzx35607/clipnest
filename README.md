@@ -738,7 +738,7 @@ python scripts/smoke_clip_ci_recovery.py
 
 ### 收藏详情连续阅读筛选结果烟测
 
-安装应用依赖后，在项目根目录运行浏览器烟测。脚本会启动真实 ClipNest 服务，使用临时 SQLite 数据库和真实浏览器验证筛选结果及顺序、详情连续阅读、首尾提示，以及关闭详情后的焦点与滚动位置恢复；同时确认阅读过程没有改动数据库。它复用 `PLAYWRIGHT_BROWSERS_PATH`（未设置时使用 `~/.cache/ms-playwright`）中的 Chromium，不会重新下载浏览器：
+安装应用依赖后，在项目根目录运行浏览器烟测。脚本会启动真实 ClipNest 服务，使用临时 SQLite 数据库和真实浏览器验证来源筛选、默认新建时间降序、打开详情、首尾提示、连续阅读，以及关闭详情后的焦点与滚动位置恢复；同时确认阅读过程没有改动数据库。它复用 `PLAYWRIGHT_BROWSERS_PATH`（未设置时使用 `~/.cache/ms-playwright`）中的 Chromium，不会重新下载浏览器：
 
 ```sh
 python3 scripts/smoke_clipnest_current_reading_recovery.py

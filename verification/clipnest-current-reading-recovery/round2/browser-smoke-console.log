@@ -1,0 +1,8 @@
+烟测证据目录：/tmp/cnr/clipnest-filtered-reading-evidence-90y92ioq
+来源筛选命中 3 条，按 API/列表顺序为：4:目标剪藏丙、3:目标剪藏乙、1:目标剪藏甲
+排序检查通过：筛选结果沿用默认新建时间降序，列表顺序与 API 顺序一致。
+PASS 筛选结果连续阅读：首条到末条导航、首尾状态、关闭后焦点/滚动恢复及筛选保留均正确。
+收藏详情连续阅读烟测通过：筛选顺序、首尾状态、返回列表、焦点/滚动恢复及数据库只读均已验证。
+烟测证据已保存：/tmp/cnr/clipnest-filtered-reading-evidence-90y92ioq
+
+[exit 0]

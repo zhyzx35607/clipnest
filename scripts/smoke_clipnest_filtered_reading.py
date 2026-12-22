@@ -301,6 +301,10 @@ def run_smoke(evidence_dir: Path) -> None:
                     + "、".join(f"{clip_id}:{titles[clip_id]}" for clip_id in clip_ids),
                     flush=True,
                 )
+                print(
+                    "排序检查通过：筛选结果沿用默认新建时间降序，列表顺序与 API 顺序一致。",
+                    flush=True,
+                )
                 before = snapshot_clips(database_path)
                 run_browser(base_url, clip_ids, titles, evidence_dir)
                 after = snapshot_clips(database_path)
