@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import os
 import json
+import csv
 import uuid
 import zipfile
 from difflib import unified_diff
-from io import BytesIO
+from io import BytesIO, StringIO
 from threading import RLock
 from pathlib import Path
 from typing import Literal
@@ -33,6 +34,7 @@ from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
 from clipnest.epub_export.router import create_router as create_epub_router
 from clipnest.image_text import ImageTextError, recognize_image
+from clipnest.link_health.checker import check_url_accessibility
 from clipnest.offline_snapshots import SnapshotStore
 from clipnest.quick_capture import create_router
 from clipnest.shared_collections.router import (
@@ -100,6 +102,10 @@ class CollectionOrderInput(BaseModel):
 class ArchiveClipsInput(BaseModel):
     clip_ids: list[int]
     archived: bool
+
+
+class LinkHealthInput(BaseModel):
+    clip_ids: list[int]
 
 
 class DuplicateMergeInput(BaseModel):
@@ -1011,6 +1017,65 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         if not payload.clip_ids:
             raise HTTPException(status_code=400, detail="请至少选择一条剪藏")
         return store.archive_clips(payload.clip_ids, payload.archived)
+
+    @app.post("/api/clips/link-health")
+    def check_selected_clip_links(
+        payload: LinkHealthInput,
+        store: CollectionStore = Depends(get_store),
+    ) -> dict:
+        results = []
+        seen_ids: set[int] = set()
+        for clip_id in payload.clip_ids:
+            if clip_id in seen_ids:
+                continue
+            seen_ids.add(clip_id)
+            try:
+                clip = store.get_clip(clip_id)
+            except (LookupError, ValueError):
+                continue
+
+            raw_url = clip.get("url")
+            url = raw_url.strip() if isinstance(raw_url, str) else ""
+            if not url:
+                continue
+
+            check_result = check_url_accessibility(url)
+            raw_status_code = check_result.get("status_code")
+            status_code = (
+                int(raw_status_code) if raw_status_code is not None else None
+            )
+            raw_error = check_result.get("error")
+            results.append(
+                {
+                    "id": int(clip["id"]),
+                    "title": str(clip.get("title") or ""),
+                    "url": url,
+                    "accessible": bool(check_result.get("accessible")),
+                    "status_code": status_code,
+                    "error": raw_error if isinstance(raw_error, str) else None,
+                }
+            )
+
+        failed_results = [result for result in results if not result["accessible"]]
+        failed_csv_buffer = StringIO(newline="")
+        failed_csv_writer = csv.writer(failed_csv_buffer, lineterminator="\r\n")
+        failed_csv_writer.writerow(["标题", "网址", "状态码", "错误原因"])
+        for result in failed_results:
+            failed_csv_writer.writerow(
+                [
+                    result["title"],
+                    result["url"],
+                    result["status_code"] if result["status_code"] is not None else "",
+                    result["error"] or "",
+                ]
+            )
+
+        return {
+            "checked_count": len(results),
+            "failed_count": len(failed_results),
+            "results": results,
+            "failed_csv": "\ufeff" + failed_csv_buffer.getvalue(),
+        }
 
     @app.post("/api/clips/bulk")
     def create_clips_bulk(

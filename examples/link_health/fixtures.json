@@ -1,0 +1,16 @@
+{
+  "clips": [
+    {
+      "key": "accessible",
+      "title": "Accessible link health fixture",
+      "path": "/accessible",
+      "status_code": 200
+    },
+    {
+      "key": "missing",
+      "title": "Missing link health fixture",
+      "path": "/missing",
+      "status_code": 404
+    }
+  ]
+}
