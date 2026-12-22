@@ -275,6 +275,22 @@ curl -sS 'http://127.0.0.1:8000/api/clips?favorited_only=true'
 
 将请求中的 `"favorited":true` 改为 `false` 即可取消收藏。
 
+### 实跑验证收藏浏览与重启持久化
+
+安装应用依赖和 Playwright Chromium 后，可在项目根目录运行收藏浏览恢复烟测：
+
+```sh
+python scripts/smoke_clipnest_current_ci_recovery.py
+```
+
+脚本通过真实 `python -m clipnest` 入口创建两个代码片段，调用收藏 API 和
+`favorited_only=true` 筛选，停止并重启服务后确认收藏状态仍保存在 SQLite 中；随后使用真实
+Chromium 页面验证“只看已收藏代码片段”、取消收藏后列表为空，以及对应 API 请求成功。烟测会
+收集 `console.error`、`pageerror` 和 HTTP 5xx，并在发现任一错误时失败。测试数据库和浏览器临时
+目录均位于 `$TMPDIR`，浏览器优先复用 `PLAYWRIGHT_BROWSERS_PATH`（默认
+`~/.cache/ms-playwright`）；若 Chromium 报 `Socket path too long`，请将 `TMPDIR` 设置为较短的
+目录后重试。脚本只写入临时数据，不会修改默认数据库。
+
 ### 查看和恢复代码片段版本
 
 在首页列表中找到代码片段并点击标题打开详情页。在版本历史区域可按时间查看各版本的保存时间和完整代码内容，选择一个版本即可与当前代码比较。点击“恢复此版本”会将所选内容设为当前代码；历史记录会保留，恢复后的片段仍可复制或编辑。没有历史版本时会显示空历史提示；代码内容为空时，详情和比较区域会显示空内容提示。
