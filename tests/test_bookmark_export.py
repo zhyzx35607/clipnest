@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import unittest
 from html.parser import HTMLParser
+import json
 
-from clipnest.bookmark_export import export_bookmarks_html
+from clipnest.bookmark_export import export_bookmarks_html, export_bookmarks_json
 
 
 class _BookmarkParser(HTMLParser):
@@ -80,6 +81,89 @@ class BookmarkExportTests(unittest.TestCase):
         parser.feed(html)
         self.assertEqual(omitted_count, 5)
         self.assertEqual(parser.bookmarks, [("https://example.com", "Valid")])
+
+    def test_exports_folder_grouped_json_and_omits_invalid_urls(self) -> None:
+        content, omitted_count = export_bookmarks_json(
+            "阅读与参考",
+            [
+                {
+                    "title": "中文 <指南>",
+                    "url": "https://example.com/?a=1&b=2",
+                    "tags": ["阅读", "资料"],
+                    "notes": "保留这段中文备注。",
+                    "content": "private content",
+                    "cookie": "private cookie",
+                    "config": {"private": True},
+                },
+                {"title": "Unsupported", "url": "javascript:alert(1)"},
+            ],
+        )
+
+        self.assertEqual(omitted_count, 1)
+        self.assertEqual(
+            json.loads(content),
+            {
+                "folders": [
+                    {
+                        "name": "阅读与参考",
+                        "bookmarks": [
+                            {
+                                "title": "中文 <指南>",
+                                "url": "https://example.com/?a=1&b=2",
+                                "tags": ["阅读", "资料"],
+                                "notes": "保留这段中文备注。",
+                            }
+                        ],
+                    }
+                ]
+            },
+        )
+        self.assertIn("阅读与参考", content)
+
+    def test_json_normalizes_mismatched_metadata_types(self) -> None:
+        content, omitted_count = export_bookmarks_json(
+            "Links",
+            [
+                {
+                    "title": None,
+                    "url": "https://example.com",
+                    "tags": "not-a-list",
+                    "notes": 42,
+                },
+                {
+                    "title": 12,
+                    "url": "https://example.org",
+                    "tags": ["valid", None, 3],
+                    "notes": None,
+                },
+            ],
+        )
+
+        self.assertEqual(omitted_count, 0)
+        self.assertEqual(
+            json.loads(content),
+            {
+                "folders": [
+                    {
+                        "name": "Links",
+                        "bookmarks": [
+                            {
+                                "title": "",
+                                "url": "https://example.com",
+                                "tags": [],
+                                "notes": "42",
+                            },
+                            {
+                                "title": "12",
+                                "url": "https://example.org",
+                                "tags": ["valid"],
+                                "notes": "",
+                            },
+                        ],
+                    }
+                ]
+            },
+        )
 
 
 if __name__ == "__main__":

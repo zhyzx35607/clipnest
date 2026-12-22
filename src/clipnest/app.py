@@ -19,7 +19,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictStr
 
 from clipnest.browser_capture.routes import router as browser_capture_router
-from clipnest.bookmark_export import export_bookmark_folders, export_bookmarks_html
+from clipnest.bookmark_export import (
+    export_bookmark_folders,
+    export_bookmark_folders_json,
+    export_bookmarks_html,
+    export_bookmarks_json,
+)
 from clipnest.bookmark_import import parse_bookmark_entries
 from clipnest.bundle_export import BundleExportService
 from clipnest.collections import CollectionStore
@@ -886,6 +891,53 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/api/clips/bookmarks.json")
+    def export_filtered_bookmarks_json(
+        store: CollectionStore = Depends(get_store),
+        collection: int | None = None,
+        tag: str | None = None,
+        tags: list[str] | None = Query(default=None),
+        source: str | None = None,
+        q: str | None = None,
+        snippet_q: str | None = None,
+        language: str | None = None,
+        archived: str = "all",
+        favorited_only: bool = False,
+    ) -> Response:
+        clips = list_filtered_clips(
+            store,
+            collection=collection,
+            tag=tag,
+            tags=tags,
+            source=source,
+            q=q,
+            snippet_q=snippet_q,
+            language=language,
+            archived=archived,
+            favorited_only=favorited_only,
+        )
+        folders = group_bookmarks_by_collection(clips, store)
+        content, invalid_count = export_bookmark_folders_json(folders)
+        folder_entry_count = sum(len(folder_clips) for _, folder_clips in folders)
+        if invalid_count >= folder_entry_count:
+            raise HTTPException(
+                status_code=422,
+                detail="当前筛选结果中没有可导出的有效网页链接",
+            )
+
+        filename = "当前筛选结果.json"
+        return Response(
+            content=content,
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    f"{quote(filename, safe='')}"
+                ),
+                "X-ClipNest-Invalid-URL-Count": str(invalid_count),
+            },
+        )
+
     @app.get("/api/clips/duplicates")
     def list_duplicate_clips(
         store: CollectionStore = Depends(get_store),
@@ -1327,6 +1379,42 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/api/collections/{collection_id}/bookmarks.json")
+    def export_collection_bookmarks_json(
+        collection_id: int,
+        store: CollectionStore = Depends(get_store),
+        clip_ids: list[int] | None = Query(default=None),
+    ) -> Response:
+        collection = store.get_collection(collection_id)
+        clips = collection["clips"]
+        if clip_ids is not None:
+            selected_ids = set(clip_ids)
+            collection_clip_ids = {int(clip["id"]) for clip in clips}
+            if not selected_ids.issubset(collection_clip_ids):
+                raise ValueError("所选剪藏不属于该收藏集")
+            clips = [clip for clip in clips if int(clip["id"]) in selected_ids]
+        content, invalid_count = export_bookmarks_json(
+            str(collection["name"]), clips
+        )
+        if invalid_count >= len(clips):
+            raise HTTPException(
+                status_code=422,
+                detail="该收藏集没有可导出的有效网页链接",
+            )
+
+        filename = f"{collection['name']}.json"
+        return Response(
+            content=content,
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    f"{quote(filename, safe='')}"
+                ),
+                "X-ClipNest-Invalid-URL-Count": str(invalid_count),
+            },
+        )
+
     @app.get("/api/collections/{collection_id}/markdown")
     def export_collection_markdown(
         collection_id: int,
@@ -1389,6 +1477,35 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
             media_type="text/html; charset=utf-8",
             headers={
                 "Content-Disposition": "attachment; filename=bookmarks-selected.html",
+                "X-ClipNest-Invalid-URL-Count": str(invalid_count),
+            },
+        )
+
+    @app.get("/api/bookmarks.json")
+    def export_selected_bookmarks_json(
+        clip_ids: list[int] = Query(),
+        store: CollectionStore = Depends(get_store),
+    ) -> Response:
+        selected_ids = list(dict.fromkeys(clip_ids))
+        clips_by_id = {int(clip["id"]): clip for clip in store.list_clips()}
+        if any(clip_id not in clips_by_id for clip_id in selected_ids):
+            raise ValueError("所选剪藏不存在")
+
+        clips = [clips_by_id[clip_id] for clip_id in selected_ids]
+        folders = group_bookmarks_by_collection(clips, store)
+        content, invalid_count = export_bookmark_folders_json(folders)
+        folder_entry_count = sum(len(folder_clips) for _, folder_clips in folders)
+        if invalid_count >= folder_entry_count:
+            raise HTTPException(
+                status_code=422,
+                detail="所选剪藏中没有可导出的有效网页链接",
+            )
+
+        return Response(
+            content=content,
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": "attachment; filename=bookmarks-selected.json",
                 "X-ClipNest-Invalid-URL-Count": str(invalid_count),
             },
         )

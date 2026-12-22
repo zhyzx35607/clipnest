@@ -588,6 +588,7 @@
           <span class="result-count" id="sourceFilterStatus" aria-live="polite" aria-atomic="true"></span>
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
           <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载书签 HTML</button>
+          <button class="quiet-button download-link" id="exportCollectionBookmarksJson" type="button" hidden>下载书签 JSON</button>
           <button class="quiet-button download-link" id="exportCollectionMarkdown" type="button" hidden>下载 Markdown</button>
         </div>
       </div>
@@ -601,8 +602,10 @@
           <button class="quiet-button" id="unarchiveSelected" type="button">取消归档</button>
           <button class="quiet-button" id="clearExportSelection" type="button" disabled>清空已选</button>
           <button class="quiet-button" id="exportSelectedBookmarks" type="button" hidden disabled>下载已选书签 HTML</button>
+          <button class="quiet-button" id="exportSelectedBookmarksJson" type="button" hidden disabled>下载已选书签 JSON</button>
           <button class="quiet-button" id="downloadSelectedMarkdown" type="button" disabled>下载已选 Markdown</button>
           <button class="quiet-button" id="downloadFilteredBookmarks" type="button" disabled>下载筛选结果书签 HTML</button>
+          <button class="quiet-button" id="downloadFilteredBookmarksJson" type="button" disabled>下载筛选结果书签 JSON</button>
           <button class="quiet-button" id="downloadFilteredMarkdown" type="button" disabled>导出筛选结果 Markdown</button>
           <button class="quiet-button" id="downloadSelectedCodeZip" type="button" disabled>下载已选代码 ZIP</button>
           <button class="quiet-button" id="downloadFilteredCodeMarkdown" type="button" disabled>下载当前结果代码 Markdown</button>
@@ -1130,6 +1133,7 @@
     let filteredMarkdownDownloadBusy = false;
     let filteredMarkdownDownloadStatusMessage = "";
     let filteredBookmarksDownloadBusy = false;
+    let filteredBookmarksDownloadFormat = "HTML";
     let selectedCodeZipDownloadBusy = false;
     let filteredCodeMarkdownDownloadBusy = false;
     let filteredCodeHtmlDownloadBusy = false;
@@ -2358,6 +2362,7 @@
       exportLink.hidden = homeView.hidden || !collection;
       if (collection) exportLink.href = `/api/collections/${collection.id}/epub`;
       document.querySelector("#exportCollectionBookmarks").hidden = homeView.hidden || !collection;
+      document.querySelector("#exportCollectionBookmarksJson").hidden = homeView.hidden || !collection;
       document.querySelector("#exportCollectionMarkdown").hidden = homeView.hidden || !collection;
     }
 
@@ -2896,14 +2901,18 @@
       const selectedBookmarkCount = selectedClips().length;
       collectionBookmarkButton.hidden = selectedBookmarkCount === 0;
       collectionBookmarkButton.disabled = selectedBookmarkCount === 0;
+      const selectedBookmarksJsonButton = document.querySelector("#exportSelectedBookmarksJson");
+      selectedBookmarksJsonButton.hidden = selectedBookmarkCount === 0;
+      selectedBookmarksJsonButton.disabled = selectedBookmarkCount === 0;
       document.querySelector("#downloadSelectedMarkdown").disabled = selectedBookmarkCount === 0 || selectedMarkdownDownloadBusy;
       const filteredClipCount = state.clips.length;
       const filteredBookmarksButton = document.querySelector("#downloadFilteredBookmarks");
       filteredBookmarksButton.disabled = !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredBookmarksDownloadBusy;
+      document.querySelector("#downloadFilteredBookmarksJson").disabled = !allClipsLoaded || allClipsLoadFailed || filteredClipCount === 0 || filteredBookmarksDownloadBusy;
       document.querySelector("#filteredBookmarksExportStatus").textContent = filteredBookmarksDownloadBusy
-        ? "正在准备当前完整筛选结果的书签 HTML…"
+        ? `正在准备当前完整筛选结果的书签 ${filteredBookmarksDownloadFormat}…`
         : allClipsLoadFailed
-          ? "筛选结果载入失败，暂时无法导出书签 HTML。"
+          ? "筛选结果载入失败，暂时无法导出书签。"
           : !allClipsLoaded
             ? ""
             : filteredClipCount === 0
@@ -5206,9 +5215,11 @@
       }
     });
 
-    async function downloadBookmarkHtml(path, button, filename) {
+    async function downloadBookmarkFile(path, button, filename, format) {
+      const formatLabel = format.toUpperCase();
+      const originalText = button.textContent;
       button.disabled = true;
-      button.textContent = "正在准备书签 HTML…";
+      button.textContent = `正在准备书签 ${formatLabel}…`;
       clearError();
       try {
         const response = await fetch(path);
@@ -5229,27 +5240,36 @@
         link.click();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         showSuccess(invalidUrlCount > 0
-          ? `已下载书签 HTML；注意：${invalidUrlCount} 个无效链接已在导出中省略。`
-          : "已下载书签 HTML。");
+          ? `已下载书签 ${formatLabel}；注意：${invalidUrlCount} 个无效链接已在导出中省略。`
+          : `已下载书签 ${formatLabel}。`);
       } catch (error) {
         showError(error);
       } finally {
         button.disabled = false;
-        button.textContent = button.id === "exportSelectedBookmarks"
-          ? "下载已选书签 HTML"
-          : button.id === "downloadFilteredBookmarks"
-            ? "下载筛选结果书签 HTML"
-            : "下载书签 HTML";
+        button.textContent = originalText;
       }
     }
 
     document.querySelector("#exportCollectionBookmarks").addEventListener("click", event => {
       const collection = state.collections.find(item => item.id === state.selectedCollection);
       if (collection) {
-        downloadBookmarkHtml(
+        downloadBookmarkFile(
           `/api/collections/${collection.id}/bookmarks.html`,
           event.currentTarget,
-          `bookmarks-${collection.id}.html`
+          `bookmarks-${collection.id}.html`,
+          "html"
+        );
+      }
+    });
+
+    document.querySelector("#exportCollectionBookmarksJson").addEventListener("click", event => {
+      const collection = state.collections.find(item => item.id === state.selectedCollection);
+      if (collection) {
+        downloadBookmarkFile(
+          `/api/collections/${collection.id}/bookmarks.json`,
+          event.currentTarget,
+          `bookmarks-${collection.id}.json`,
+          "json"
         );
       }
     });
@@ -5306,10 +5326,25 @@
       if (clipIds.length) {
         const params = new URLSearchParams();
         for (const clipId of clipIds) params.append("clip_ids", clipId);
-        downloadBookmarkHtml(
+        downloadBookmarkFile(
           `/api/bookmarks.html?${params.toString()}`,
           event.currentTarget,
-          "bookmarks-selected.html"
+          "bookmarks-selected.html",
+          "html"
+        );
+      }
+    });
+
+    document.querySelector("#exportSelectedBookmarksJson").addEventListener("click", event => {
+      const clipIds = selectedClips().map(clip => clip.id);
+      if (clipIds.length) {
+        const params = new URLSearchParams();
+        for (const clipId of clipIds) params.append("clip_ids", clipId);
+        downloadBookmarkFile(
+          `/api/bookmarks.json?${params.toString()}`,
+          event.currentTarget,
+          "bookmarks-selected.json",
+          "json"
         );
       }
     });
@@ -5319,9 +5354,25 @@
       const params = currentClipFilterParams();
       const path = params.size ? `/api/clips/bookmarks.html?${params.toString()}` : "/api/clips/bookmarks.html";
       filteredBookmarksDownloadBusy = true;
+      filteredBookmarksDownloadFormat = "HTML";
       updateBulkExportControls();
       try {
-        await downloadBookmarkHtml(path, event.currentTarget, "bookmarks-filtered.html");
+        await downloadBookmarkFile(path, event.currentTarget, "bookmarks-filtered.html", "html");
+      } finally {
+        filteredBookmarksDownloadBusy = false;
+        updateBulkExportControls();
+      }
+    });
+
+    document.querySelector("#downloadFilteredBookmarksJson").addEventListener("click", async event => {
+      if (!allClipsLoaded || allClipsLoadFailed || !state.clips.length) return;
+      const params = currentClipFilterParams();
+      const path = params.size ? `/api/clips/bookmarks.json?${params.toString()}` : "/api/clips/bookmarks.json";
+      filteredBookmarksDownloadBusy = true;
+      filteredBookmarksDownloadFormat = "JSON";
+      updateBulkExportControls();
+      try {
+        await downloadBookmarkFile(path, event.currentTarget, "bookmarks-filtered.json", "json");
       } finally {
         filteredBookmarksDownloadBusy = false;
         updateBulkExportControls();

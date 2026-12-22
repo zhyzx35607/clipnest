@@ -2,8 +2,57 @@
 
 from __future__ import annotations
 
+import json
 from html import escape
 from urllib.parse import urlsplit
+
+
+def export_bookmarks_json(
+    collection_name: str, clips: list[dict[str, object]]
+) -> tuple[str, int]:
+    """Return a folder-grouped JSON bookmark document and omitted URL count."""
+    return export_bookmark_folders_json([(collection_name, clips)])
+
+
+def export_bookmark_folders_json(
+    folders: list[tuple[str, list[dict[str, object]]]],
+) -> tuple[str, int]:
+    """Return generic JSON bookmarks grouped into named folders."""
+    omitted_count = 0
+    rendered_folders: list[dict[str, object]] = []
+    for folder_name, clips in folders:
+        bookmarks: list[dict[str, object]] = []
+        for clip in clips:
+            url = clip.get("url")
+            if not isinstance(url, str) or not _is_http_url(url):
+                omitted_count += 1
+                continue
+            title = clip.get("title", "")
+            title_text = title if isinstance(title, str) else str(title or "")
+            tags = clip.get("tags", [])
+            tag_values = (
+                [tag for tag in tags if isinstance(tag, str)]
+                if isinstance(tags, (list, tuple))
+                else []
+            )
+            notes = clip.get("notes", "")
+            notes_text = notes if isinstance(notes, str) else str(notes or "")
+            bookmarks.append(
+                {
+                    "title": title_text,
+                    "url": url,
+                    "tags": tag_values,
+                    "notes": notes_text,
+                }
+            )
+
+        if bookmarks:
+            rendered_folders.append(
+                {"name": folder_name, "bookmarks": bookmarks}
+            )
+
+    document = {"folders": rendered_folders}
+    return json.dumps(document, ensure_ascii=False, indent=2) + "\n", omitted_count
 
 
 def export_bookmarks_html(
