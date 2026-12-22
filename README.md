@@ -46,9 +46,9 @@ export TMPDIR="${TMPDIR:-/tmp}"
 PYTHONPATH=src "$TMPDIR/venv/bin/python" -m clipnest --db-path ./clipnest.sqlite3
 ```
 
-然后打开 <http://127.0.0.1:8000> 使用网页界面。开发时如需代码变更后自动重启，可在启动命令末尾添加 `--reload`；查看命令行选项可添加 `--help`。数据库保存在启动目录的 `clipnest.sqlite3` 文件中；也可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
+上面的命令按普通运行模式启动服务，不启用仅供开发时使用的 `--reload`；默认只接受本机访问。保持运行服务的终端打开，然后在本机浏览器访问 <http://127.0.0.1:8000>。查看命令行选项可在启动命令末尾添加 `--help`。默认数据库写入启动目录中的 `clipnest.sqlite3`；也可通过 `--db-path /path/to/clipnest.sqlite3` 或环境变量 `CLIPNEST_DB_PATH` 指定其他路径。剪藏、截图及其识别文字、网页正文快照和填空模板都保存在该数据库中；迁移或备份时请一并保留数据库文件。
 
-停止服务可在终端按 `Ctrl+C`。之后再次启动时，在项目根目录重复运行上面的启动命令即可。
+停止服务时，在运行 ClipNest 的终端按 `Ctrl+C`。之后再次启动时，在项目根目录重复运行上面的启动命令即可。
 
 ## 备份与恢复本机数据
 
