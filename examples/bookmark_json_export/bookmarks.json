@@ -1,0 +1,18 @@
+{
+  "folders": [
+    {
+      "name": "阅读与参考",
+      "bookmarks": [
+        {
+          "title": "示例文档指南",
+          "url": "https://docs.example.test/guide",
+          "tags": [
+            "参考",
+            "示例"
+          ],
+          "notes": "脱敏示例书签，仅用于说明导出格式。"
+        }
+      ]
+    }
+  ]
+}
