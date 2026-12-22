@@ -26,6 +26,12 @@ FIXTURES = (
 SOURCE_FILTER = "docs.example.test"
 
 
+def use_short_temp_directory() -> None:
+    """Keep Chromium's profile/socket paths short in deep CI workspaces."""
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 class TeeStream:
     def __init__(self, *streams: Any) -> None:
         self.streams = streams
@@ -329,6 +335,13 @@ def run_smoke(evidence_dir: Path) -> None:
 def main() -> None:
     if not __debug__:
         raise RuntimeError("烟测必须启用全部 assert，不能使用 python -O 或 PYTHONOPTIMIZE。")
+    original_temp_directory = os.environ.get("TMPDIR")
+    use_short_temp_directory()
+    print(
+        f"运行环境：原始 TMPDIR={original_temp_directory!r}，"
+        f"Chromium TMPDIR={os.environ['TMPDIR']!r}，assertions_enabled={__debug__}。",
+        flush=True,
+    )
     parser = argparse.ArgumentParser(description="验证剪藏详情连续阅读和筛选状态恢复。")
     parser.add_argument(
         "--artifacts-dir",
