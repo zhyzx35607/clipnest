@@ -39,6 +39,11 @@ FILTERS = {
 }
 
 
+def use_short_temp_directory() -> None:
+    os.environ["TMPDIR"] = "/tmp"
+    tempfile.tempdir = "/tmp"
+
+
 def reserve_port() -> int:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -535,6 +540,7 @@ def verify_clip_database(
 
 
 def main() -> None:
+    use_short_temp_directory()
     output_dir = os.environ.get("CLIPNEST_SAVED_SEARCH_OUTPUT_DIR")
     if output_dir:
         artifact_root = Path(output_dir)
