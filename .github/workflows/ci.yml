@@ -32,6 +32,10 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
       - name: 安装 Chromium 浏览器
         run: python -m playwright install --with-deps chromium
+      - name: 安装 OCR 语言包与中文测试字体
+        run: |
+          sudo apt-get install --yes --no-install-recommends \
+            tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng fonts-noto-cjk
       - name: 编译检查
         run: python -m compileall -q src scripts
       - name: 单元与 API 测试
