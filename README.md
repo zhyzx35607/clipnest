@@ -744,6 +744,8 @@ python scripts/smoke_clip_ci_recovery.py
 python3 scripts/smoke_clipnest_current_reading_recovery.py
 ```
 
+脚本的参数说明也使用简体中文，可运行 `python3 scripts/smoke_clipnest_current_reading_recovery.py --help` 查看。默认会把证据目录建在 `$TMPDIR`（未设置时为系统临时目录）下；如需指定父目录，必须将 `--artifacts-dir` 放在同一临时根目录内，例如 `TMPDIR=/tmp python3 scripts/smoke_clipnest_current_reading_recovery.py --artifacts-dir /tmp/clipnest-reading-evidence`。
+
 成功时会在 `$TMPDIR`（未设置时为系统临时目录）下打印本次证据目录，其中 `run.log` 保存完整烟测输出，`server.log` 保存 FastAPI 服务日志，`filtered-reading.png`、`filtered-reading-detail.png` 和 `filtered-reading-after-close.png` 分别记录筛选列表、详情导航及返回列表状态。烟测只创建合成收藏，不会访问外部网站或改动默认数据库。若 Chromium 报告 `Socket path too long`，可将 `TMPDIR` 改为较短路径后重试。
 
 ### CLI、API 与收藏集导出恢复烟测
