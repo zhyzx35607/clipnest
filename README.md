@@ -609,6 +609,20 @@ python scripts/smoke_clipnest_duplicate_bookmarks.py
 
 下载完成后，在目标浏览器的书签管理器中选择“导入书签”或“从 HTML 文件导入”，选中刚下载的 `.html` 文件并确认。Chrome、Edge、Firefox 等浏览器的菜单名称和位置可能不同；导入后，浏览器会将 HTML 中的链接加入书签。
 
+也可以直接调用以下 HTML 导出 API：
+
+- `GET /api/clips/bookmarks.html` 导出当前筛选结果，查询参数与 JSON 筛选导出相同（例如 `collection`、`tag`、`tags`、`source`、`q`、`snippet_q`、`language`、`archived` 和 `favorited_only`）。
+- `GET /api/bookmarks.html?clip_ids=...` 导出手动选择的剪藏；`clip_ids` 可重复传入。
+- `GET /api/collections/{collection_id}/bookmarks.html` 导出单个收藏集；可重复传入 `clip_ids`，且只接受属于该收藏集的剪藏。
+
+响应是 UTF-8 编码的 Netscape 书签 HTML。无效网址会被省略；部分省略时，`X-ClipNest-Invalid-URL-Count` 响应头给出数量，输入全部没有有效网址时返回 HTTP 422。
+
+无需浏览器即可运行以下 HTTP 冒烟检查，验证已选书签 HTML 导出、收藏集和“未分类”文件夹分组，以及导出不会改动 API 状态：
+
+```sh
+python scripts/smoke_clipnest_bookmark_html_export.py
+```
+
 ### 导出机器可读的浏览器书签 JSON
 
 首页提供“下载筛选结果书签 JSON”和“下载已选书签 JSON”按钮；打开收藏集后也可点击“下载书签 JSON”。这些按钮分别调用以下接口，也可直接调用 API：
