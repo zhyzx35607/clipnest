@@ -1,0 +1,33 @@
+{
+  "folders": [
+    {
+      "name": "重复链接核对示例",
+      "bookmarks": [
+        {
+          "title": "示例指南：首次收藏",
+          "url": "https://docs.example.test/guide?lang=zh",
+          "tags": ["阅读", "示例"],
+          "notes": "第一次保存的说明，仅用于脱敏示例。"
+        },
+        {
+          "title": "示例指南：再次收藏",
+          "url": "https://docs.example.test/guide?lang=zh",
+          "tags": ["待核对"],
+          "notes": "第二次保存的说明；标题、标签和备注可以不同。"
+        },
+        {
+          "title": "示例指南：常见问题章节",
+          "url": "https://docs.example.test/guide?lang=zh#faq",
+          "tags": ["示例"],
+          "notes": "URL 多了 fragment，不会与前两条分在同一组。"
+        },
+        {
+          "title": "另一篇示例文章",
+          "url": "https://notes.example.test/checklist",
+          "tags": ["清单"],
+          "notes": "无重复的脱敏示例收藏。"
+        }
+      ]
+    }
+  ]
+}
