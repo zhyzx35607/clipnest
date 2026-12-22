@@ -1,0 +1,221 @@
+{
+  "workflow": ".github/workflows/ci.yml",
+  "head_sha": "1f644bdbd9fdf64655e49e53e1a3bf9fd9919940",
+  "started_at_utc": "2026-12-22T13:53:51.070445+00:00",
+  "python": "3.12.3",
+  "scope": "all workflow run commands; GitHub Actions uses steps are not executed locally",
+  "actions_not_executed_locally": [
+    {
+      "job": "checks",
+      "name": "actions/checkout@v4",
+      "uses": "actions/checkout@v4"
+    },
+    {
+      "job": "checks",
+      "name": "actions/setup-python@v5",
+      "uses": "actions/setup-python@v5"
+    },
+    {
+      "job": "checks",
+      "name": "缓存 Playwright 浏览器",
+      "uses": "actions/cache@v4"
+    },
+    {
+      "job": "checks",
+      "name": "上传书签迁入恢复证据",
+      "uses": "actions/upload-artifact@v4"
+    },
+    {
+      "job": "checks",
+      "name": "上传详情关键词导航烟测证据",
+      "uses": "actions/upload-artifact@v4"
+    },
+    {
+      "job": "checks",
+      "name": "上传引用复制烟测截图",
+      "uses": "actions/upload-artifact@v4"
+    },
+    {
+      "job": "checks",
+      "name": "上传已保存专题烟测证据",
+      "uses": "actions/upload-artifact@v4"
+    },
+    {
+      "job": "checks",
+      "name": "上传代码片段变量烟测截图",
+      "uses": "actions/upload-artifact@v4"
+    }
+  ],
+  "steps": [
+    {
+      "index": 1,
+      "job": "checks",
+      "name": "安装本地 OCR、简体中文测试字体与虚拟显示",
+      "command": "export DEBIAN_FRONTEND=noninteractive\nfor attempt in 1 2 3; do\n  if timeout 45s sudo apt-get update \\\n    -o Acquire::Retries=3 \\\n    -o Acquire::http::Timeout=15 \\\n    -o Acquire::https::Timeout=15; then\n    break\n  fi\n  if [ \"$attempt\" -eq 3 ]; then\n    echo \"apt-get update 在 3 次有界尝试后仍失败\" >&2\n    exit 1\n  fi\n  sleep 5\ndone\nfor attempt in 1 2 3; do\n  if timeout 45s sudo apt-get install --yes --no-install-recommends \\\n    tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng fonts-noto-cjk xvfb; then\n    break\n  fi\n  if [ \"$attempt\" -eq 3 ]; then\n    echo \"apt-get install 在 3 次有界尝试后仍失败\" >&2\n    exit 1\n  fi\n  sleep 5\ndone\n",
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "job": "checks",
+      "name": "python -m pip install -r requirements.txt Pillow httpx pytest ruff",
+      "command": "python -m pip install -r requirements.txt Pillow httpx pytest ruff",
+      "exit_code": 0
+    },
+    {
+      "index": 3,
+      "job": "checks",
+      "name": "python -m playwright install --with-deps chromium",
+      "command": "python -m playwright install --with-deps chromium",
+      "exit_code": 0
+    },
+    {
+      "index": 4,
+      "job": "checks",
+      "name": "python -m compileall -q src scripts",
+      "command": "python -m compileall -q src scripts",
+      "exit_code": 0
+    },
+    {
+      "index": 5,
+      "job": "checks",
+      "name": "python -m pytest -q",
+      "command": "python -m pytest -q",
+      "exit_code": 0
+    },
+    {
+      "index": 6,
+      "job": "checks",
+      "name": "ruff check .",
+      "command": "ruff check .",
+      "exit_code": 0
+    },
+    {
+      "index": 7,
+      "job": "checks",
+      "name": "验证代码片段预览与复制",
+      "command": "python scripts/smoke_code_snippet_preview.py",
+      "exit_code": 0
+    },
+    {
+      "index": 8,
+      "job": "checks",
+      "name": "验证代码片段标签 API、CLI 与界面检索",
+      "command": "python scripts/smoke_snippet_tag_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 9,
+      "job": "checks",
+      "name": "验证代码片段正文 API 与界面检索",
+      "command": "python scripts/smoke_snippet_content_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 10,
+      "job": "checks",
+      "name": "验证代码片段快速检索与单条复制",
+      "command": "python scripts/smoke_snippet_quick_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 11,
+      "job": "checks",
+      "name": "验证多代码片段合并预览与复制",
+      "command": "python scripts/smoke_snippet_batch_copy.py",
+      "exit_code": 0
+    },
+    {
+      "index": 12,
+      "job": "checks",
+      "name": "验证代码片段库 JSON/ZIP 导出与导入迁移",
+      "command": "python scripts/smoke_snippet_library_transfer.py",
+      "exit_code": 0
+    },
+    {
+      "index": 13,
+      "job": "checks",
+      "name": "验证代码片段收藏集管理",
+      "command": "python scripts/smoke_snippet_collections.py",
+      "exit_code": 0
+    },
+    {
+      "index": 14,
+      "job": "checks",
+      "name": "验证收藏集 Markdown 导出",
+      "command": "python scripts/smoke_collection_markdown_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 15,
+      "job": "checks",
+      "name": "验证所选剪藏 Markdown 导出基础烟测",
+      "command": "python scripts/smoke_clip_collection_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 16,
+      "job": "checks",
+      "name": "验证正式入口所选剪藏 Markdown 导出",
+      "command": "python scripts/smoke_clipnest_markdown_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 17,
+      "job": "checks",
+      "name": "验证筛选结果 Markdown 导出",
+      "command": "python scripts/smoke_clip_markdown_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 18,
+      "job": "checks",
+      "name": "验证真实应用中的浏览器书签预览与迁入",
+      "command": "python scripts/smoke_clipnest_bookmark_ci_recovery.py",
+      "exit_code": 0
+    },
+    {
+      "index": 19,
+      "job": "checks",
+      "name": "验证浏览器书签 HTML 预览与迁入",
+      "command": "python scripts/smoke_browser_bookmark_import.py",
+      "exit_code": 0
+    },
+    {
+      "index": 20,
+      "job": "checks",
+      "name": "验证筛选收藏导出与浏览器书签往返",
+      "command": "python scripts/smoke_filtered_bookmark_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 21,
+      "job": "checks",
+      "name": "验证剪藏来源网站筛选与恢复列表",
+      "command": "python scripts/smoke_clip_domain_filter.py",
+      "exit_code": 0
+    },
+    {
+      "index": 22,
+      "job": "checks",
+      "name": "验证剪藏标题与正文搜索、来源组合及命中定位",
+      "command": "python scripts/smoke_clip_content_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 23,
+      "job": "checks",
+      "name": "验证搜索结果中的正文命中定位",
+      "command": "python scripts/smoke_search_hit_navigation.py",
+      "exit_code": 0
+    },
+    {
+      "index": 24,
+      "job": "checks",
+      "name": "验证筛选结果中的剪藏详情连续阅读",
+      "command": "python scripts/smoke_clipnest_filtered_reading.py",
+      "exit_code": 1
+    }
+  ],
+  "finished_at_utc": "2026-12-22T13:58:37.457199+00:00",
+  "exit_code": 1
+}

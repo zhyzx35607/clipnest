@@ -1,0 +1,11 @@
+ClipNest 服务输出：
+INFO:     Started server process [1689466]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:53415 (Press CTRL+C to quit)
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1689466]
+
+收藏浏览恢复烟测通过：真实 python -m clipnest 入口已验证 API 收藏筛选、重启持久化、浏览器只看收藏及取消收藏后的空列表。
