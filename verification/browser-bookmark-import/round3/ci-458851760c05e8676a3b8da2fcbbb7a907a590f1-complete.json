@@ -1,0 +1,275 @@
+{
+  "head_sha": "458851760c05e8676a3b8da2fcbbb7a907a590f1",
+  "started_at_utc": "2026-12-22T11:15:44.263065+00:00",
+  "python": "3.12.3",
+  "TMPDIR": "/tmp",
+  "PIP_CONSTRAINT": null,
+  "runner_matches_workflow_run_steps": true,
+  "evidence_only_tracked_changes": [
+    "verification/browser-bookmark-import/round2/run-ci-exact.sh",
+    "verification/browser-bookmark-import/round3/run-workflow-steps.py"
+  ],
+  "scope": "local run commands only; GitHub actions and checks not verified",
+  "actions_not_executed_locally": [
+    "actions/checkout@v4",
+    "actions/setup-python@v5",
+    "actions/cache@v4",
+    "actions/upload-artifact@v4",
+    "actions/upload-artifact@v4",
+    "actions/upload-artifact@v4",
+    "actions/upload-artifact@v4",
+    "actions/upload-artifact@v4"
+  ],
+  "steps": [
+    {
+      "index": 1,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "安装本地 OCR、简体中文测试字体与虚拟显示",
+      "command": "export DEBIAN_FRONTEND=noninteractive\nfor attempt in 1 2 3; do\n  if timeout 45s sudo apt-get update \\\n    -o Acquire::Retries=3 \\\n    -o Acquire::http::Timeout=15 \\\n    -o Acquire::https::Timeout=15; then\n    break\n  fi\n  if [ \"$attempt\" -eq 3 ]; then\n    echo \"apt-get update 在 3 次有界尝试后仍失败\" >&2\n    exit 1\n  fi\n  sleep 5\ndone\nfor attempt in 1 2 3; do\n  if timeout 45s sudo apt-get install --yes --no-install-recommends \\\n    tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng fonts-noto-cjk xvfb; then\n    break\n  fi\n  if [ \"$attempt\" -eq 3 ]; then\n    echo \"apt-get install 在 3 次有界尝试后仍失败\" >&2\n    exit 1\n  fi\n  sleep 5\ndone\n",
+      "exit_code": 0
+    },
+    {
+      "index": 2,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "python -m pip install -r requirements.txt Pillow httpx pytest ruff",
+      "command": "python -m pip install -r requirements.txt Pillow httpx pytest ruff",
+      "exit_code": 0
+    },
+    {
+      "index": 3,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "python -m playwright install --with-deps chromium",
+      "command": "python -m playwright install --with-deps chromium",
+      "exit_code": 0
+    },
+    {
+      "index": 4,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "python -m compileall -q src scripts",
+      "command": "python -m compileall -q src scripts",
+      "exit_code": 0
+    },
+    {
+      "index": 5,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "python -m pytest -q",
+      "command": "python -m pytest -q",
+      "exit_code": 0
+    },
+    {
+      "index": 6,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "ruff check .",
+      "command": "ruff check .",
+      "exit_code": 0
+    },
+    {
+      "index": 7,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段预览与复制",
+      "command": "python scripts/smoke_code_snippet_preview.py",
+      "exit_code": 0
+    },
+    {
+      "index": 8,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段标签 API、CLI 与界面检索",
+      "command": "python scripts/smoke_snippet_tag_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 9,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段正文 API 与界面检索",
+      "command": "python scripts/smoke_snippet_content_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 10,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段快速检索与单条复制",
+      "command": "python scripts/smoke_snippet_quick_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 11,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证多代码片段合并预览与复制",
+      "command": "python scripts/smoke_snippet_batch_copy.py",
+      "exit_code": 0
+    },
+    {
+      "index": 12,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段库 JSON/ZIP 导出与导入迁移",
+      "command": "python scripts/smoke_snippet_library_transfer.py",
+      "exit_code": 0
+    },
+    {
+      "index": 13,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段收藏集管理",
+      "command": "python scripts/smoke_snippet_collections.py",
+      "exit_code": 0
+    },
+    {
+      "index": 14,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证收藏集 Markdown 导出",
+      "command": "python scripts/smoke_collection_markdown_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 15,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证所选剪藏 Markdown 导出基础烟测",
+      "command": "python scripts/smoke_clip_collection_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 16,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证正式入口所选剪藏 Markdown 导出",
+      "command": "python scripts/smoke_clipnest_markdown_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 17,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证筛选结果 Markdown 导出",
+      "command": "python scripts/smoke_clip_markdown_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 18,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证真实应用中的浏览器书签预览与迁入",
+      "command": "python scripts/smoke_clipnest_bookmark_ci_recovery.py",
+      "exit_code": 0
+    },
+    {
+      "index": 19,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证浏览器书签 HTML 预览与迁入",
+      "command": "python scripts/smoke_browser_bookmark_import.py",
+      "exit_code": 0
+    },
+    {
+      "index": 20,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证筛选收藏导出与浏览器书签往返",
+      "command": "python scripts/smoke_filtered_bookmark_export.py",
+      "exit_code": 0
+    },
+    {
+      "index": 21,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证剪藏来源网站筛选与恢复列表",
+      "command": "python scripts/smoke_clip_domain_filter.py",
+      "exit_code": 0
+    },
+    {
+      "index": 22,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证剪藏标题与正文搜索、来源组合及命中定位",
+      "command": "python scripts/smoke_clip_content_search.py",
+      "exit_code": 0
+    },
+    {
+      "index": 23,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证搜索结果中的正文命中定位",
+      "command": "python scripts/smoke_search_hit_navigation.py",
+      "exit_code": 0
+    },
+    {
+      "index": 24,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证筛选结果中的剪藏详情连续阅读",
+      "command": "python scripts/smoke_clipnest_filtered_reading.py",
+      "exit_code": 0
+    },
+    {
+      "index": 25,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证剪藏详情中的关键词前后导航",
+      "command": "python scripts/smoke_clipnest_detail_keyword_navigation.py --artifacts-dir /tmp/clipnest-detail-keyword-navigation",
+      "exit_code": 0
+    },
+    {
+      "index": 26,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证收藏详情选中文本引用复制",
+      "command": "python scripts/smoke_clipnest_quote_copy.py --launch",
+      "exit_code": 0
+    },
+    {
+      "index": 27,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证已保存专题持久化与实时结果",
+      "command": "python scripts/smoke_saved_search_views.py",
+      "exit_code": 0
+    },
+    {
+      "index": 28,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段版本历史与重启持久化",
+      "command": "python scripts/smoke_snippet_version_history.py",
+      "exit_code": 0
+    },
+    {
+      "index": 29,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证相似与重复片段查找",
+      "command": "python scripts/smoke_similar_snippets.py",
+      "exit_code": 0
+    },
+    {
+      "index": 30,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "验证代码片段变量填写、复制、历史与清理",
+      "command": "python scripts/smoke_snippet_variables.py",
+      "exit_code": 0
+    },
+    {
+      "index": 31,
+      "workflow": ".github/workflows/ci.yml",
+      "job": "checks",
+      "name": "报告通过的提交 SHA",
+      "command": "echo \"CI_GREEN head_sha=$(git rev-parse HEAD)\"",
+      "exit_code": 0
+    }
+  ],
+  "finished_at_utc": "2026-12-22T11:25:38.557813+00:00",
+  "exit_code": 0
+}

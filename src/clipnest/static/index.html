@@ -1117,6 +1117,7 @@
     let bundleImportReadId = 0;
     let snippetMarkdownImportBusy = false;
     let refreshRequestId = 0;
+    let initialRefreshPromise = Promise.resolve();
     let codeHistoryVersions = [];
     let codeHistoryRequestId = 0;
     let codeHistoryCompareRequestId = 0;
@@ -4110,7 +4111,7 @@
         });
         clipList.setAttribute("aria-busy", "false");
         renderReview();
-        await loadCollectionHighlights();
+        void loadCollectionHighlights();
         if (requestId !== refreshRequestId) return;
         if (state.isTemplates) {
           try {
@@ -4787,6 +4788,7 @@
       const status = document.querySelector("#savedSearchStatus");
       try {
         const savedSearch = await request(`/api/saved-searches/${encodeURIComponent(savedSearchId)}`);
+        await initialRefreshPromise;
         const filters = savedSearch?.filters && typeof savedSearch.filters === "object" ? savedSearch.filters : {};
         document.querySelector("#collectionFilter").value = filters.collection == null ? "" : String(filters.collection);
         document.querySelector("#queryFilter").value = String(filters.q || "");
@@ -5675,7 +5677,7 @@
     renderBookmarklet();
     renderCaptureFields();
     loadSavedSearches();
-    refresh();
+    initialRefreshPromise = refresh();
     const directClipId = new URLSearchParams(window.location.search).get("clip");
     if (/^[1-9]\d*$/.test(directClipId || "")) openClip(Number(directClipId)).catch(showError);
   </script>

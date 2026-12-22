@@ -47,8 +47,8 @@ def main() -> int:
         assert remaining.startswith(command), step["name"]
         remaining = remaining[len(command) :].lstrip("\n")
     assert not remaining
-    assert len(run_steps) == 25
-    assert sum("python scripts/smoke_" in step["command"] for step in run_steps) == 18
+    smoke_steps = sum("python scripts/smoke_" in step["command"] for step in run_steps)
+    expected_step_count = len(run_steps)
     report = {
         "head_sha": head_sha,
         "started_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -63,7 +63,10 @@ def main() -> int:
     }
     print(json.dumps(report, ensure_ascii=False), flush=True)
     for index, step in enumerate(run_steps, start=1):
-        print(f"\nCI_STEP_START {index}/25 {step['name']}", flush=True)
+        print(
+            f"\nCI_STEP_START {index}/{expected_step_count} {step['name']}",
+            flush=True,
+        )
         print(step["command"], flush=True)
         result = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", step["command"]],
@@ -85,7 +88,11 @@ def main() -> int:
     assert head_sha == subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True
     ).strip()
-    print(f"CI_ALL_RUN_STEPS_GREEN head_sha={head_sha} steps=25 smoke=18", flush=True)
+    print(
+        f"CI_ALL_RUN_STEPS_GREEN head_sha={head_sha} "
+        f"steps={expected_step_count} smoke={smoke_steps}",
+        flush=True,
+    )
     return 0
 
 
