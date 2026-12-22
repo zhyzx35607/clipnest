@@ -738,13 +738,13 @@ python scripts/smoke_clip_ci_recovery.py
 
 ### 收藏详情连续阅读筛选结果烟测
 
-安装应用依赖后，在项目根目录运行浏览器烟测。脚本复用 `PLAYWRIGHT_BROWSERS_PATH`（未设置时使用 `~/.cache/ms-playwright`）中的 Chromium，不会重新下载浏览器；它使用临时 SQLite 数据库和真实浏览器验证筛选顺序、详情切换、首尾提示及关闭后的列表定位：
+安装应用依赖后，在项目根目录运行浏览器烟测。脚本会启动真实 ClipNest 服务，使用临时 SQLite 数据库和真实浏览器验证来源筛选、默认新建时间降序、打开详情、首尾提示、连续阅读，以及关闭详情后的焦点与滚动位置恢复；同时确认阅读过程没有改动数据库。它复用 `PLAYWRIGHT_BROWSERS_PATH`（未设置时使用 `~/.cache/ms-playwright`）中的 Chromium，不会重新下载浏览器：
 
 ```sh
-python scripts/smoke_clipnest_filtered_reading.py
+python3 scripts/smoke_clipnest_current_reading_recovery.py
 ```
 
-成功时会在 `$TMPDIR`（未设置时为系统临时目录）下打印本次证据目录，其中 `run.log` 保存完整烟测输出，`server.log` 保存 FastAPI 服务日志，`filtered-reading.png`、`filtered-reading-detail.png` 和 `filtered-reading-after-close.png` 分别记录筛选列表、详情导航及返回列表状态。烟测只创建合成收藏，不会访问外部网站或改动默认数据库。
+成功时会在 `$TMPDIR`（未设置时为系统临时目录）下打印本次证据目录，其中 `run.log` 保存完整烟测输出，`server.log` 保存 FastAPI 服务日志，`filtered-reading.png`、`filtered-reading-detail.png` 和 `filtered-reading-after-close.png` 分别记录筛选列表、详情导航及返回列表状态。烟测只创建合成收藏，不会访问外部网站或改动默认数据库。若 Chromium 报告 `Socket path too long`，可将 `TMPDIR` 改为较短路径后重试。
 
 ### CLI、API 与收藏集导出恢复烟测
 
