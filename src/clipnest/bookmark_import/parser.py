@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ class BookmarkRecord:
     folder_path: tuple[str, ...]
     description: str = ""
     valid: bool = True
+    tags: tuple[str, ...] = ()
 
 
 @dataclass
@@ -23,6 +25,27 @@ class _Link:
     description_attribute: str
     folder_path: tuple[str, ...]
     title_parts: list[str] = field(default_factory=list)
+
+
+def _is_safe_url(url: str) -> bool:
+    if not url or any(
+        character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F
+        for character in url
+    ):
+        return False
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme.casefold() in {"http", "https"}
+        and bool(hostname)
+        and (port is None or 0 <= port <= 65535)
+        and parsed.username is None
+        and parsed.password is None
+    )
 
 
 class _NetscapeBookmarkParser(HTMLParser):
@@ -105,7 +128,7 @@ class _NetscapeBookmarkParser(HTMLParser):
             return
 
         url = (link.href or "").strip()
-        valid = self._is_safe_url(url)
+        valid = _is_safe_url(url)
 
         title = self._clean_text(link.title_parts) or self._clean_text(
             [link.title_attribute]
@@ -133,28 +156,6 @@ class _NetscapeBookmarkParser(HTMLParser):
     def _clean_text(parts: list[str]) -> str:
         return " ".join(" ".join(parts).split())
 
-    @staticmethod
-    def _is_safe_url(url: str) -> bool:
-        if not url or any(
-            character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F
-            for character in url
-        ):
-            return False
-        try:
-            parsed = urlsplit(url)
-            hostname = parsed.hostname
-            port = parsed.port
-        except ValueError:
-            return False
-        return (
-            parsed.scheme.casefold() in {"http", "https"}
-            and bool(hostname)
-            and (port is None or 0 <= port <= 65535)
-            and parsed.username is None
-            and parsed.password is None
-        )
-
-
 def parse_bookmark_entries(source: str | bytes) -> list[BookmarkRecord]:
     """Parse all Netscape bookmark anchors, retaining invalid URLs for review."""
     if isinstance(source, bytes):
@@ -174,3 +175,59 @@ def parse_bookmark_entries(source: str | bytes) -> list[BookmarkRecord]:
 def parse_bookmarks(source: str | bytes) -> list[BookmarkRecord]:
     """Parse valid Netscape bookmarks, ignoring invalid links."""
     return [record for record in parse_bookmark_entries(source) if record.valid]
+
+
+def parse_bookmark_json_entries(source: str | bytes) -> list[BookmarkRecord]:
+    """Parse folder-grouped JSON bookmarks, retaining invalid URLs for review."""
+    if not isinstance(source, (str, bytes)):
+        raise TypeError("Bookmark JSON must be text or bytes")
+    try:
+        document = json.loads(source)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ValueError("Bookmark JSON is malformed") from error
+
+    if not isinstance(document, dict) or not isinstance(document.get("folders"), list):
+        raise ValueError("Bookmark JSON must be an object with a 'folders' array")
+
+    records: list[BookmarkRecord] = []
+    for folder in document["folders"]:
+        if (
+            not isinstance(folder, dict)
+            or not isinstance(folder.get("name"), str)
+            or not isinstance(folder.get("bookmarks"), list)
+        ):
+            raise ValueError(
+                "Each bookmark folder must have a string name and a 'bookmarks' array"
+            )
+
+        for bookmark in folder["bookmarks"]:
+            if (
+                not isinstance(bookmark, dict)
+                or not isinstance(bookmark.get("title"), str)
+                or not isinstance(bookmark.get("url"), str)
+            ):
+                raise ValueError(
+                    "Each bookmark must have string 'title' and 'url' fields"
+                )
+
+            tags = bookmark.get("tags", [])
+            if not isinstance(tags, list) or any(
+                not isinstance(tag, str) for tag in tags
+            ):
+                raise ValueError("Bookmark 'tags' must be an array of strings")
+            description = bookmark.get("notes", "")
+            if not isinstance(description, str):
+                raise ValueError("Bookmark 'notes' must be a string")
+
+            url = bookmark["url"]
+            records.append(
+                BookmarkRecord(
+                    title=bookmark["title"],
+                    url=url,
+                    folder_path=(folder["name"],),
+                    description=description,
+                    valid=_is_safe_url(url),
+                    tags=tuple(tags),
+                )
+            )
+    return records
