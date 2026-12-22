@@ -101,7 +101,14 @@ jobs:
       - name: 验证搜索结果中的正文命中定位
         run: python scripts/smoke_search_hit_navigation.py
       - name: 验证筛选结果中的剪藏详情连续阅读
-        run: python scripts/smoke_clipnest_filtered_reading.py
+        run: python scripts/smoke_clipnest_current_reading_recovery.py --artifacts-dir /tmp/clipnest-current-reading-recovery
+      - name: 上传当前阅读位置恢复烟测证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipnest-current-reading-recovery-evidence
+          path: /tmp/clipnest-current-reading-recovery
+          if-no-files-found: warn
       - name: 验证剪藏详情中的关键词前后导航
         run: python scripts/smoke_clipnest_detail_keyword_navigation.py --artifacts-dir /tmp/clipnest-detail-keyword-navigation
       - name: 上传详情关键词导航烟测证据
