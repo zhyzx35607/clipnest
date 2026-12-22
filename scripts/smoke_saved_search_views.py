@@ -315,6 +315,45 @@ def set_filters(page: Any, filters: dict[str, Any]) -> None:
     )
 
 
+def delay_saved_search_startup_requests(page: Any) -> None:
+    page.add_init_script(
+        r"""
+        (() => {
+          const originalFetch = window.fetch.bind(window);
+          const createGate = () => {
+            let release;
+            const promise = new Promise(resolve => { release = resolve; });
+            return { promise, release };
+          };
+          const initialCollections = createGate();
+          const collectionHighlights = createGate();
+          window.__initialCollectionsPending = false;
+          window.__collectionHighlightsPending = false;
+          window.__releaseInitialCollections = initialCollections.release;
+          window.__releaseCollectionHighlights = collectionHighlights.release;
+
+          window.fetch = async (resource, options) => {
+            const input = typeof resource === "string" ? resource : resource.url;
+            const path = new URL(input, window.location.href).pathname;
+            if (path === "/api/collections" && !sessionStorage.getItem("saved-search-initial-collections-held")) {
+              sessionStorage.setItem("saved-search-initial-collections-held", "1");
+              window.__initialCollectionsPending = true;
+              await initialCollections.promise;
+              window.__initialCollectionsPending = false;
+            }
+            if (/^\/api\/collections\/\d+\/highlights$/.test(path) && !sessionStorage.getItem("saved-search-highlights-held")) {
+              sessionStorage.setItem("saved-search-highlights-held", "1");
+              window.__collectionHighlightsPending = true;
+              await collectionHighlights.promise;
+              window.__collectionHighlightsPending = false;
+            }
+            return originalFetch(resource, options);
+          };
+        })();
+        """
+    )
+
+
 def run_save_browser_flow(
     base_url: str,
     collection_id: int,
@@ -384,15 +423,27 @@ def run_open_browser_flow(
             page.on("console", lambda message: browser_errors.append(message.text) if message.type == "error" else None)
             page.on("pageerror", lambda error: browser_errors.append(str(error)))
             page.on("response", lambda response: browser_errors.append(f"HTTP {response.status}: {response.url}") if response.status >= 500 else None)
+            delay_saved_search_startup_requests(page)
             page.goto(base_url, wait_until="domcontentloaded")
             page.locator("#clipForm").wait_for(state="visible")
+            page.wait_for_function("window.__initialCollectionsPending === true")
             page.locator(f'#savedSearchSelect option[value="{saved_search_id}"]').wait_for(state="attached")
             page.locator("#savedSearchSelect").select_option(str(saved_search_id))
-            page.locator("#openSavedSearch").click()
+            with page.expect_response(
+                lambda response: response.url.endswith(f"/api/saved-searches/{saved_search_id}")
+            ):
+                page.locator("#openSavedSearch").click()
+            page.evaluate("window.__releaseInitialCollections()")
             page.wait_for_function(
                 "expected => { const ids = [...document.querySelectorAll('#clipList .clip-title')].map(item => Number(item.dataset.id)); return ids.length === expected.length && expected.every(id => ids.includes(id)); }",
                 arg=sorted(expected_ids),
             )
+            page.wait_for_function("window.__collectionHighlightsPending === true")
+            page.wait_for_function(
+                "expected => document.querySelector('#savedSearchStatus').textContent.includes(expected)",
+                arg=f"已打开专题「{SEARCH_NAME}」",
+            )
+            page.evaluate("window.__releaseCollectionHighlights()")
             status = page.locator("#savedSearchStatus").inner_text()
             assert f"已打开专题「{SEARCH_NAME}」" in status, status
             actual_filters = {
@@ -422,6 +473,10 @@ def run_open_browser_flow(
             page.wait_for_function(
                 "expected => { const ids = [...document.querySelectorAll('#clipList .clip-title')].map(item => Number(item.dataset.id)); return ids.length === expected.length && expected.every(id => ids.includes(id)); }",
                 arg=sorted(expected_ids),
+            )
+            page.wait_for_function(
+                "expected => document.querySelector('#savedSearchStatus').textContent.includes(expected)",
+                arg=f"已打开专题「{SEARCH_NAME}」",
             )
             status = page.locator("#savedSearchStatus").inner_text()
             assert f"已打开专题「{SEARCH_NAME}」" in status, status
