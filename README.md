@@ -545,6 +545,8 @@ ClipNest 支持按正文查找相似片段，也会按 URL 显示重复链接候
 
 “重复链接”是另一项按 URL 分组的整理提示：只有数据库中已保存的 URL 字符串逐字相同才会进入同一组；分组时不做 URL 归一化、去除空白或大小写折叠，也不改写 fragment 或 query string。任何字符差异（包括参数顺序、fragment 或大小写）都会让网址留在不同组。组内收藏的标题、标签、备注或收藏集可以不同。
 
+脱敏数据示例见 [`examples/duplicate_bookmarks/bookmarks.json`](examples/duplicate_bookmarks/bookmarks.json)：其中两条 URL 完全相同，另有带不同 fragment 和不同路径的非重复收藏。保存时会先去掉 URL 输入两端空白；重复分组本身则仅比较保存后的字符串，不排序查询参数、不删除 fragment，也不折叠大小写。
+
 ### 网页入口
 
 1. 启动服务后打开 `http://127.0.0.1:8000/`，在首页剪藏列表中查看“重复链接”区域。每组显示 URL、收藏数量和条目摘要；可打开详情逐条核对标题、正文或备注、标签、收藏集和保存时间。
@@ -591,6 +593,12 @@ curl -sS -X POST http://127.0.0.1:8000/api/clips/duplicates/merge \
 
 ```sh
 python scripts/smoke_duplicate_bookmark_merge.py
+```
+
+若只需验证只读分组入口，可运行以下精简 HTTP 冒烟检查。它从上述示例创建收藏，检查重复组及完整条目详情，并比较 API 读取前后的 SQLite 数据库转储，确认读取不会改写收藏：
+
+```sh
+python scripts/smoke_clipnest_duplicate_bookmarks.py
 ```
 
 ## 批量导出书签 HTML 并导入浏览器
