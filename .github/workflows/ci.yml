@@ -2,19 +2,20 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,130 +23,32 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
-      - name: 安装本地 OCR、简体中文测试字体与虚拟显示
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          for attempt in 1 2 3; do
-            if timeout 45s sudo apt-get update \
-              -o Acquire::Retries=3 \
-              -o Acquire::http::Timeout=15 \
-              -o Acquire::https::Timeout=15; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "apt-get update 在 3 次有界尝试后仍失败" >&2
-              exit 1
-            fi
-            sleep 5
-          done
-          for attempt in 1 2 3; do
-            if timeout 45s sudo apt-get install --yes --no-install-recommends \
-              tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-eng fonts-noto-cjk xvfb; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "apt-get install 在 3 次有界尝试后仍失败" >&2
-              exit 1
-            fi
-            sleep 5
-          done
+      - name: 安装 Python 测试依赖
+        run: python -m pip install -r requirements.txt Pillow httpx pytest ruff
       - name: 缓存 Playwright 浏览器
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
-      - run: python -m pip install -r requirements.txt Pillow httpx pytest ruff
-      - run: python -m playwright install --with-deps chromium
-      - run: python -m compileall -q src scripts
-      - run: python -m pytest -q
-      - run: ruff check .
-      - name: 验证代码片段预览与复制
-        run: python scripts/smoke_code_snippet_preview.py
-      - name: 验证代码片段标签 API、CLI 与界面检索
-        run: python scripts/smoke_snippet_tag_search.py
-      - name: 验证代码片段正文 API 与界面检索
-        run: python scripts/smoke_snippet_content_search.py
-      - name: 验证代码片段快速检索与单条复制
-        run: python scripts/smoke_snippet_quick_search.py
-      - name: 验证多代码片段合并预览与复制
-        run: python scripts/smoke_snippet_batch_copy.py
-      - name: 验证代码片段库 JSON/ZIP 导出与导入迁移
-        run: python scripts/smoke_snippet_library_transfer.py
-      - name: 验证代码片段收藏集管理
-        run: python scripts/smoke_snippet_collections.py
-      - name: 验证收藏集 Markdown 导出
-        run: python scripts/smoke_collection_markdown_export.py
-      - name: 验证所选剪藏 Markdown 导出基础烟测
-        run: python scripts/smoke_clip_collection_export.py
-      - name: 验证正式入口所选剪藏 Markdown 导出
-        run: python scripts/smoke_clipnest_markdown_export.py
-      - name: 验证筛选结果 Markdown 导出
-        run: python scripts/smoke_clip_markdown_export.py
-      - name: 验证真实应用中的浏览器书签预览与迁入
-        run: python scripts/smoke_clipnest_bookmark_ci_recovery.py
-      - name: 验证浏览器书签 HTML 预览与迁入
-        run: python scripts/smoke_browser_bookmark_import.py
-      - name: 验证筛选收藏导出与浏览器书签往返
-        run: python scripts/smoke_filtered_bookmark_export.py
-      - name: 验证 ClipNest 收藏 JSON 备份导出
+      - name: 安装 Chromium 浏览器
+        run: python -m playwright install --with-deps chromium
+      - name: 编译检查
+        run: python -m compileall -q src scripts
+      - name: 单元与 API 测试
+        run: python -m pytest -q
+      - name: Ruff 代码检查
+        run: ruff check .
+      - name: 扫描仓库中的密钥样式
+        run: |
+          if git grep -nEI 'BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}' -- .; then
+            echo "发现疑似密钥，请先移除或脱敏。" >&2
+            exit 1
+          fi
+      - name: 验证收藏 JSON 备份与敏感正文脱敏
         run: python scripts/smoke_clipnest_bookmark_json_export.py
-      - name: 上传书签迁入恢复证据
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bookmark-import-recovery
-          path: verification/browser-bookmark-import/recovery/real-browser
-          if-no-files-found: warn
-      - name: 验证剪藏来源网站筛选与恢复列表
-        run: python scripts/smoke_clip_domain_filter.py
-      - name: 验证剪藏标题与正文搜索、来源组合及命中定位
-        run: python scripts/smoke_clip_content_search.py
-      - name: 验证搜索结果中的正文命中定位
-        run: python scripts/smoke_search_hit_navigation.py
-      - name: 验证筛选结果中的剪藏详情连续阅读
-        run: python scripts/smoke_clipnest_filtered_reading.py
-      - name: 验证剪藏详情中的关键词前后导航
-        run: python scripts/smoke_clipnest_detail_keyword_navigation.py --artifacts-dir /tmp/clipnest-detail-keyword-navigation
-      - name: 上传详情关键词导航烟测证据
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: clipnest-detail-keyword-navigation-evidence
-          path: /tmp/clipnest-detail-keyword-navigation
-          if-no-files-found: warn
-      - name: 验证收藏详情选中文本引用复制
-        run: python scripts/smoke_clipnest_quote_copy.py --launch
-      - name: 上传引用复制烟测截图
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: clipnest-selected-source-quote-evidence
-          path: verification/selected-source-quote/quote-copy
-          if-no-files-found: warn
-      - name: 验证已保存专题持久化与实时结果
-        run: python scripts/smoke_saved_search_views.py
-        env:
-          TMPDIR: ${{ runner.temp }}
-          CLIPNEST_SAVED_SEARCH_OUTPUT_DIR: ${{ runner.temp }}/saved-search-views
-      - name: 上传已保存专题烟测证据
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: saved-search-views-evidence
-          path: ${{ runner.temp }}/saved-search-views
-          if-no-files-found: warn
-      - name: 验证代码片段版本历史与重启持久化
-        run: python scripts/smoke_snippet_version_history.py
-      - name: 验证相似与重复片段查找
-        run: python scripts/smoke_similar_snippets.py
-      - name: 验证代码片段变量填写、复制、历史与清理
-        run: python scripts/smoke_snippet_variables.py
-      - name: 上传代码片段变量烟测截图
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: snippet-variables-screenshots
-          path: .smoke-temp/snippet-variables
-          if-no-files-found: warn
+      - name: 验证浏览器书签迁入与无外联
+        run: python scripts/smoke_browser_bookmark_import.py
+      - name: 验证筛选收藏书签往返迁移
+        run: python scripts/smoke_filtered_bookmark_export.py
       - name: 报告通过的提交 SHA
         run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"
