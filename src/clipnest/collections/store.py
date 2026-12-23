@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import re
 import secrets
 import sqlite3
 import threading
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -25,6 +27,7 @@ class CollectionStore:
             Path(self.database_path).parent.mkdir(parents=True, exist_ok=True)
 
         self._lock = threading.RLock()
+        self._transaction_depth = 0
         self._connection = sqlite3.connect(
             self.database_path,
             check_same_thread=False,
@@ -36,6 +39,34 @@ class CollectionStore:
             "unicode_casefold", 1, self._unicode_casefold, deterministic=True
         )
         self._create_schema()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run related store writes atomically, supporting nested store methods."""
+        with self._lock:
+            is_nested = self._transaction_depth > 0
+            savepoint = f"clipnest_{self._transaction_depth}"
+            if is_nested:
+                self._connection.execute(f"SAVEPOINT {savepoint}")
+            else:
+                self._connection.execute("BEGIN IMMEDIATE")
+            self._transaction_depth += 1
+            try:
+                yield
+            except BaseException:
+                if is_nested:
+                    self._connection.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                    self._connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+                else:
+                    self._connection.rollback()
+                raise
+            else:
+                if is_nested:
+                    self._connection.execute(f"RELEASE SAVEPOINT {savepoint}")
+                else:
+                    self._connection.commit()
+            finally:
+                self._transaction_depth -= 1
 
     def close(self) -> None:
         with self._lock:
@@ -86,7 +117,7 @@ class CollectionStore:
         display_title = (title or "").strip() or normalized_url
         created_at = self._now()
 
-        with self._lock, self._connection:
+        with self.transaction():
             if normalized_collection_id is not None:
                 self._require_collection(normalized_collection_id)
             cursor = self._connection.execute(
@@ -377,7 +408,7 @@ class CollectionStore:
         normalized_collection_id = (
             self._normalize_id(collection_id) if collection_id is not None else None
         )
-        with self._lock, self._connection:
+        with self.transaction():
             self._require_clip(normalized_id)
             current = self._connection.execute(
                 "SELECT * FROM clips WHERE id = ?", (normalized_id,)
@@ -1201,7 +1232,7 @@ class CollectionStore:
     def create_collection(self, name: str) -> dict[str, object]:
         normalized_name = self._normalize_name(name)
         now = self._now()
-        with self._lock, self._connection:
+        with self.transaction():
             try:
                 cursor = self._connection.execute(
                     "INSERT INTO collections (name, created_at, updated_at) VALUES (?, ?, ?)",

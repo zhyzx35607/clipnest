@@ -197,11 +197,26 @@ ClipNest 提供适用于 Chrome 和 Chromium 系浏览器的本地扩展。先�
 
 ## 导入浏览器书签与恢复书签 JSON
 
-1. 在浏览器书签管理器中使用“导出书签”功能，将书签保存为本机 `.html` 或 `.htm` 文件。Chrome、Edge、Firefox 等浏览器的菜单位置可能不同，请使用浏览器原生导出的 HTML 文件。若要恢复 ClipNest 书签 JSON 备份，可使用前文的 JSON 下载按钮或导出 API 生成的 `.json` 文件。
-2. 启动 ClipNest，打开“设置”页的“导入浏览器书签”区域，选择 HTML、HTM 或 JSON 文件。文件只会在当前页面暂存；不需要连接原浏览器账号，预览前也不会写入收藏库。
-3. 选择文件夹和重复项处理方式。重复项按完全相同的网址识别，包括导入文件内和收藏库中已有的网址。默认跳过重复项；选择更新时，会保留已有剪藏的 ID 和正文，用导入的标题、备注及标签替换对应字段。HTML 会把完整文件夹路径（如“父文件夹 / 子文件夹”）作为标签；选择“收藏集”时还会按完整路径创建或复用收藏集（不会逐层创建嵌套收藏集），且不会移除已有剪藏原先所属的其他收藏集。JSON 会保留备份中的标签和备注；选择“标签”时还会把文件夹名作为一个标签，选择“收藏集”时则将文件夹名作为收藏集并保留备份中的标签。
-4. 点击“预览书签”检查标题、网址、文件夹、标签、重复或无效项目。预览不会写入数据；此时可以取消、不点击“确认导入”，收藏库不会改变。超过 100 条时列表仅显示前 100 条，统计仍包含全部书签。
-5. 确认后点击“确认导入”。ClipNest 会再次检查并按所选规则导入，随后显示新增、更新和跳过数量。无效项目会跳过并同时计入无效数量；确认响应中的 `skipped_count` 包含无效项目。
+ClipNest 接收 Netscape Bookmark HTML 格式的浏览器书签文件。Chrome 和 Firefox 的“导出书签”功能都会生成这种 HTML 文件，扩展名通常是 `.html` 或 `.htm`。也可以导入其他工具生成的 Netscape 书签 HTML，只要文件包含标准的 `<A HREF="...">` 书签链接和可选的 `<H3>` 文件夹。ClipNest 不要求连接浏览器账号，也不会打开书签网址或抓取网页正文。
+
+仓库中的脱敏文件 [`examples/bookmark_import/bookmarks.html`](examples/bookmark_import/bookmarks.html) 展示了嵌套文件夹、中文标题和重复网址。导入 ClipNest 书签 JSON 时，使用前文的 JSON 下载按钮或导出 API 生成的 `.json` 文件。HTML 和 JSON 都可以从网页界面或 API 导入。
+
+### 从网页界面导入
+
+1. 在 Chrome、Firefox 或其他浏览器的书签管理器中选择“导出书签”，保存 `.html` 或 `.htm` 文件。要恢复 JSON 备份，请准备 ClipNest 书签导出的 `.json` 文件。
+2. 启动 ClipNest，打开“设置”页的“导入浏览器书签”区域，选择 HTML、HTM 或 JSON 文件。文件只会暂存在当前页面，预览前不会写入收藏库。
+3. 选择文件夹处理方式。“标签”会把 HTML 的完整文件夹路径（例如“父文件夹 / 子文件夹”）写成一个标签。“收藏集”会按完整路径创建或复用同名收藏集。JSON 会保留备份中的标签和备注，选择“标签”时会再添加文件夹名标签，选择“收藏集”时会把文件夹名用于收藏集并保留备份标签。
+4. 选择重复项处理方式。“跳过”是默认值，重复网址不会写入。“更新”会保留已有剪藏的 ID 和正文，并用导入条目的标题、备注、标签及收藏集归属更新它。
+5. 点击“预览书签”检查标题、网址、文件夹、标签、重复和无效项目。预览不会改变数据库。列表最多显示 100 条，统计会覆盖全部条目。
+6. 确认内容后点击“确认导入”。页面会显示新增、更新、跳过和无效数量，完成后可点击返回收藏列表。
+
+重复按网址字符串完全相同判断。判断范围包括当前收藏库已有网址和本次文件中已经出现的网址，查询参数、路径或大小写有任何差异都会被视为不同网址。使用“跳过”时，同一个文件中的第一条有效记录可以导入，后续相同网址会跳过。使用“更新”时，重复记录都会更新同一个剪藏，最后处理的记录会留下其标题、备注和标签。无效网址包括非 `http`、非 `https`、缺少主机名、含账号密码或格式错误的地址。
+
+### 结果统计
+
+预览响应和网页预览会给出以下统计。`total_count` 是有效与无效条目的总数，`valid_count` 是可解析且网址有效的条目数，`invalid_count` 是无效条目数，`duplicate_count` 是与收藏库或本次导入中前面条目重复的网址数。`importable_count` 在 `skip` 模式下扣除重复条目，在 `update` 模式下等于有效条目数。
+
+确认响应会给出 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。`imported_count` 是新建剪藏数，`updated_count` 是更新已有剪藏数，`invalid_count` 是无效网址数，`skipped_count` 包含按重复规则跳过的条目和无效条目。
 
 书签 JSON 的顶层是 `folders` 数组；每个文件夹包含字符串 `name` 和 `bookmarks` 数组，每条书签包含字符串 `title`、`url`，以及可选的字符串数组 `tags` 和字符串 `notes`。例如，API 请求中的 JSON 备份部分可采用以下形式：
 
@@ -248,7 +263,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/bookmark-import/confirm \
 确认响应包含 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。HTML API 请求可用 `html` 字段替代 `json_backup`，两者不能同时提供。导入仅接受格式有效且不含账号密码的 `http` 和 `https` 地址，不会访问书签指向的网页或抓取正文；书签 JSON 只恢复标题、网址、标签、备注和文件夹归属，不包含剪藏正文、快照或其他未写入 JSON 的数据。导入后可按标题、网址或文件夹路径标签搜索剪藏。要运行浏览器 HTML 导入烟测或 JSON API 导入烟测，可分别执行：
 
 ```sh
-python scripts/smoke_browser_bookmark_import.py
+python scripts/smoke_clipnest_bookmark_import.py
 python scripts/smoke_clipnest_bookmark_json_restore.py
 ```
 
