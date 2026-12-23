@@ -19,11 +19,21 @@ def main() -> int:
     changed_paths = subprocess.check_output(
         ["git", "diff", "--name-only", "HEAD"], text=True
     ).splitlines()
-    assert all(path.startswith("verification/") for path in changed_paths)
+    assert all(
+        path.startswith(".github/workflows/")
+        or path.startswith("verification/browser-bookmark-import/")
+        for path in changed_paths
+    ), changed_paths
     run_steps = []
     actions = []
     for workflow in sorted(Path(".github/workflows").glob("*.yml")):
-        for job_name, job in yaml.safe_load(workflow.read_text())["jobs"].items():
+        config = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)
+        triggers = config.get("on", {})
+        assert triggers.get("pull_request", {}).get("branches") == ["main"], workflow
+        assert "ai/**" in triggers.get("push", {}).get("branches", []), workflow
+        assert "workflow_dispatch" in triggers, workflow
+        for job_name, job in config["jobs"].items():
+            assert int(job.get("timeout-minutes", 0)) == 6, (workflow, job_name)
             for step in job["steps"]:
                 if "uses" in step:
                     actions.append(step["uses"])
