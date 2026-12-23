@@ -596,7 +596,8 @@
           <span class="result-count" id="archiveFilterStatus" aria-live="polite" aria-atomic="true"></span>
           <span class="result-count" id="sourceFilterStatus" aria-live="polite" aria-atomic="true"></span>
           <a class="quiet-button download-link" id="exportCollectionEpub" download hidden>下载 EPUB</a>
-          <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载书签 HTML</button>
+          <button class="quiet-button download-link" id="exportAllBookmarks" type="button">下载全部书签 HTML</button>
+          <button class="quiet-button download-link" id="exportCollectionBookmarks" type="button" hidden>下载收藏集及子收藏集书签 HTML</button>
           <button class="quiet-button download-link" id="exportCollectionBookmarksJson" type="button" hidden>下载书签 JSON</button>
           <button class="quiet-button download-link" id="exportCollectionMarkdown" type="button" hidden>下载 Markdown</button>
         </div>
@@ -5376,12 +5377,21 @@
       const collection = state.collections.find(item => item.id === state.selectedCollection);
       if (collection) {
         downloadBookmarkFile(
-          `/api/collections/${collection.id}/bookmarks.html`,
+          `/api/collections/${collection.id}/bookmarks.html?include_descendants=true`,
           event.currentTarget,
           `bookmarks-${collection.id}.html`,
           "html"
         );
       }
+    });
+
+    document.querySelector("#exportAllBookmarks").addEventListener("click", event => {
+      downloadBookmarkFile(
+        "/api/bookmarks.html",
+        event.currentTarget,
+        "bookmarks-all.html",
+        "html"
+      );
     });
 
     document.querySelector("#exportCollectionBookmarksJson").addEventListener("click", event => {

@@ -54,6 +54,8 @@ jobs:
         run: python scripts/smoke_clipnest_bookmark_json_export.py
       - name: 验证收藏 HTML 书签导出
         run: python scripts/smoke_clipnest_bookmark_html_export.py
+      - name: 验证收藏书签导出
+        run: python scripts/smoke_clipnest_bookmark_export.py
       - name: 验证收藏 JSON 备份恢复
         run: python scripts/smoke_clipnest_bookmark_json_restore.py
       - name: 验证浏览器书签迁入与无外联
