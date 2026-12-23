@@ -23,7 +23,6 @@ from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.bookmark_export import (
     export_bookmark_folders,
     export_bookmark_folders_json,
-    export_bookmarks_html,
     export_bookmarks_json,
 )
 from clipnest.bookmark_import import (
@@ -1451,25 +1450,58 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         collection_id: int,
         store: CollectionStore = Depends(get_store),
         clip_ids: list[int] | None = Query(default=None),
+        include_descendants: bool = False,
     ) -> Response:
         collection = store.get_collection(collection_id)
-        clips = collection["clips"]
+        collection_name = str(collection["name"])
+        collections = store.list_collections()
+        scoped_collections = [
+            item
+            for item in collections
+            if int(item["id"]) == collection_id
+            or (
+                include_descendants
+                and str(item["name"]).startswith(f"{collection_name} / ")
+            )
+        ]
+        scoped_names = {
+            int(item["id"]): str(item["name"]) for item in scoped_collections
+        }
+        folders: dict[str, list[dict]] = {}
+        for scoped_collection in scoped_collections:
+            membership_id = int(scoped_collection["id"])
+            collection_clips = store.get_collection(membership_id)["clips"]
+            folders[scoped_names[membership_id]] = collection_clips
+
+        clips = [clip for folder_clips in folders.values() for clip in folder_clips]
         if clip_ids is not None:
             selected_ids = set(clip_ids)
-            collection_clip_ids = {int(clip["id"]) for clip in clips}
-            if not selected_ids.issubset(collection_clip_ids):
+            scoped_clip_ids = {int(clip["id"]) for clip in clips}
+            if not selected_ids.issubset(scoped_clip_ids):
                 raise ValueError("所选剪藏不属于该收藏集")
-            clips = [clip for clip in clips if int(clip["id"]) in selected_ids]
-        html, invalid_count = export_bookmarks_html(
-            str(collection["name"]), clips
-        )
-        if invalid_count >= len(clips):
+            folders = {
+                folder_name: [
+                    clip for clip in folder_clips
+                    if int(clip["id"]) in selected_ids
+                ]
+                for folder_name, folder_clips in folders.items()
+            }
+            clips = [
+                clip for folder_clips in folders.values() for clip in folder_clips
+            ]
+        html, invalid_count = export_bookmark_folders(list(folders.items()))
+        folder_entry_count = sum(len(folder_clips) for folder_clips in folders.values())
+        if invalid_count >= folder_entry_count:
             raise HTTPException(
                 status_code=422,
-                detail="该收藏集没有可导出的有效网页链接",
+                detail=(
+                    "该收藏集及其子收藏集没有可导出的有效网页链接"
+                    if include_descendants
+                    else "该收藏集没有可导出的有效网页链接"
+                ),
             )
 
-        filename = f"{collection['name']}.html"
+        filename = f"{collection_name}.html"
         return Response(
             content=html,
             media_type="text/html; charset=utf-8",
@@ -1555,31 +1587,40 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
 
     @app.get("/api/bookmarks.html")
     def export_selected_bookmarks(
-        clip_ids: list[int] = Query(),
+        clip_ids: list[int] | None = Query(default=None),
         store: CollectionStore = Depends(get_store),
     ) -> Response:
-        selected_ids = list(dict.fromkeys(clip_ids))
-        clips_by_id = {
-            int(clip["id"]): clip for clip in store.list_clips()
-        }
-        if any(clip_id not in clips_by_id for clip_id in selected_ids):
-            raise ValueError("所选剪藏不存在")
+        clips_by_id = {int(clip["id"]): clip for clip in store.list_clips()}
+        if clip_ids is not None:
+            selected_ids = list(dict.fromkeys(clip_ids))
+            if any(clip_id not in clips_by_id for clip_id in selected_ids):
+                raise ValueError("所选剪藏不存在")
+            clips = [clips_by_id[clip_id] for clip_id in selected_ids]
+        else:
+            clips = list(clips_by_id.values())
 
-        clips = [clips_by_id[clip_id] for clip_id in selected_ids]
         folders = group_bookmarks_by_collection(clips, store)
         html, invalid_count = export_bookmark_folders(folders)
         folder_entry_count = sum(len(folder_clips) for _, folder_clips in folders)
         if invalid_count >= folder_entry_count:
             raise HTTPException(
                 status_code=422,
-                detail="所选剪藏中没有可导出的有效网页链接",
+                detail=(
+                    "所选剪藏中没有可导出的有效网页链接"
+                    if clip_ids is not None
+                    else "收藏库中没有可导出的有效网页链接"
+                ),
             )
 
         return Response(
             content=html,
             media_type="text/html; charset=utf-8",
             headers={
-                "Content-Disposition": "attachment; filename=bookmarks-selected.html",
+                "Content-Disposition": (
+                    "attachment; filename=bookmarks-all.html"
+                    if clip_ids is None
+                    else "attachment; filename=bookmarks-selected.html"
+                ),
                 "X-ClipNest-Invalid-URL-Count": str(invalid_count),
             },
         )

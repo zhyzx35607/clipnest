@@ -6,7 +6,11 @@ import unittest
 from html.parser import HTMLParser
 import json
 
-from clipnest.bookmark_export import export_bookmarks_html, export_bookmarks_json
+from clipnest.bookmark_export import (
+    export_bookmark_folders,
+    export_bookmarks_html,
+    export_bookmarks_json,
+)
 
 
 class _BookmarkParser(HTMLParser):
@@ -81,6 +85,41 @@ class BookmarkExportTests(unittest.TestCase):
         parser.feed(html)
         self.assertEqual(omitted_count, 5)
         self.assertEqual(parser.bookmarks, [("https://example.com", "Valid")])
+
+    def test_exports_nested_collection_paths_and_parseable_add_date(self) -> None:
+        html, omitted_count = export_bookmark_folders(
+            [
+                (
+                    "Parent",
+                    [
+                        {
+                            "title": "Parent item",
+                            "url": "https://example.com/parent",
+                            "created_at": "not-a-date",
+                        }
+                    ],
+                ),
+                (
+                    "Parent / Child",
+                    [
+                        {
+                            "title": "Child item",
+                            "url": "https://example.com/child",
+                            "created_at": "2024-01-02T03:04:05Z",
+                        }
+                    ],
+                ),
+            ]
+        )
+
+        self.assertEqual(omitted_count, 0)
+        self.assertIn("<DT><H3>Parent</H3>\n  <DL><p>", html)
+        self.assertIn("    <DT><H3>Child</H3>\n    <DL><p>", html)
+        self.assertIn('HREF="https://example.com/parent">Parent item</A>', html)
+        self.assertIn(
+            'HREF="https://example.com/child" ADD_DATE="1704164645">Child item</A>',
+            html,
+        )
 
     def test_exports_folder_grouped_json_and_omits_invalid_urls(self) -> None:
         content, omitted_count = export_bookmarks_json(
