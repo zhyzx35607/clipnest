@@ -726,7 +726,7 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         payload: BookmarkImportInput,
         store: CollectionStore = Depends(get_store),
     ) -> dict:
-        with bookmark_import_lock:
+        with bookmark_import_lock, store.transaction():
             bookmarks = parse_bookmark_import_source(payload)
             existing_by_url: dict[str, dict[str, object]] = {}
             for clip in store.list_clips():

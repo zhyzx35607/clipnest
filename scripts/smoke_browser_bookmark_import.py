@@ -77,6 +77,79 @@ def request(base_url: str, path: str, body: dict[str, Any] | None = None) -> Any
         ) from error
 
 
+def request_expect_http_error(
+    base_url: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    raw_body: bytes | None = None,
+    expected_status: int = 422,
+) -> Any:
+    if body is not None and raw_body is not None:
+        raise ValueError("body and raw_body are mutually exclusive")
+    data = (
+        json.dumps(body, ensure_ascii=False).encode("utf-8")
+        if body is not None
+        else raw_body
+    )
+    request_object = Request(
+        f"{base_url}{path}",
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urlopen(request_object, timeout=15) as response:
+            response.read()
+    except HTTPError as error:
+        details = error.read().decode("utf-8", errors="replace")
+        assert error.code == expected_status, (
+            f"POST {path} returned {error.code}, expected {expected_status}: {details}"
+        )
+        try:
+            return json.loads(details)
+        except json.JSONDecodeError as decode_error:
+            raise AssertionError(
+                f"POST {path} returned non-JSON error details: {details}"
+            ) from decode_error
+    raise AssertionError(f"POST {path} unexpectedly succeeded")
+
+
+def assert_failed_http_requests_are_read_only(
+    base_url: str, database_path: Path
+) -> None:
+    valid_html = '<A HREF="https://valid.example.test/item">有效示例</A>'
+    requests = (
+        ("缺少来源", {}, None),
+        (
+            "同时提供 HTML 和 JSON",
+            {"html": valid_html, "json_backup": {"folders": []}},
+            None,
+        ),
+        (
+            "JSON 书签结构无效",
+            {"json_backup": {"folders": "invalid"}},
+            None,
+        ),
+        (
+            "文件夹模式无效",
+            {"html": valid_html, "folder_mode": "invalid"},
+            None,
+        ),
+        ("请求 JSON 格式损坏", None, b'{"html":'),
+    )
+    before = database_snapshot(database_path)
+    for endpoint in ("/api/bookmark-import/preview", "/api/bookmark-import/confirm"):
+        for label, body, raw_body in requests:
+            details = request_expect_http_error(
+                base_url, endpoint, body=body, raw_body=raw_body
+            )
+            assert details, f"{endpoint} {label} returned an empty error response"
+            after = database_snapshot(database_path)
+            assert after == before, (
+                f"{endpoint} {label} changed SQLite data after a rejected request"
+            )
+
+
 def start_server(database_path: Path) -> tuple[subprocess.Popen[str], str]:
     port = free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -189,6 +262,33 @@ def database_snapshot(database_path: Path) -> dict[str, tuple[tuple[Any, ...], .
             rows = connection.execute(f'SELECT * FROM "{quoted_name}"').fetchall()
             snapshot[table_name] = tuple(sorted(rows, key=repr))
         return snapshot
+
+
+def clip_storage_state(
+    database_path: Path, clip_url: str
+) -> tuple[
+    tuple[Any, ...] | None,
+    tuple[tuple[Any, ...], ...],
+    tuple[tuple[Any, ...], ...],
+]:
+    with sqlite3.connect(database_path) as connection:
+        clip = connection.execute(
+            "SELECT * FROM clips WHERE url = ?", (clip_url,)
+        ).fetchone()
+        if clip is None:
+            return None, (), ()
+        clip_tags = tuple(
+            connection.execute(
+                "SELECT * FROM clip_tags WHERE clip_id = ? ORDER BY tag", (clip[0],)
+            ).fetchall()
+        )
+        clip_collections = tuple(
+            connection.execute(
+                "SELECT * FROM clip_collections WHERE clip_id = ? ORDER BY collection_id",
+                (clip[0],),
+            ).fetchall()
+        )
+        return tuple(clip), clip_tags, clip_collections
 
 
 def assert_imported_list(
@@ -604,6 +704,10 @@ def main() -> None:
                 "source_type": "link",
             },
         )
+        snapshots["before_rejected_http_requests"] = database_snapshot(database_path)
+        assert_failed_http_requests_are_read_only(base_url, database_path)
+        snapshots["after_rejected_http_requests"] = database_snapshot(database_path)
+        record_check("预览和确认的无效 HTTP 请求均返回 422，且 SQLite 全表快照不变")
         before_cancel = database_snapshot(database_path)
         snapshots["before_cancel"] = before_cancel
         cancel_requests, browser_version = run_browser_check(
@@ -616,15 +720,23 @@ def main() -> None:
         assert_imported_list(base_url, bookmark_target_url, include_imported=False)
         record_check("预览及取消均未改变 SQLite 全表快照，且仅保留预置收藏")
 
+        original_clip_state = clip_storage_state(database_path, SEED_URL)
+        assert original_clip_state[0] is not None, "seed clip was not stored"
         import_requests, browser_version = run_browser_check(
             base_url, html_path, database_path, bookmark_target_url, "confirm"
         )
         observed_requests.extend(import_requests)
         assert_imported_list(base_url, bookmark_target_url)
+        assert clip_storage_state(database_path, SEED_URL) == original_clip_state, (
+            "successful import changed the pre-existing clip or its associations"
+        )
         after_import = database_snapshot(database_path)
         snapshots["after_import"] = after_import
         assert_sqlite_persistence(database_path, bookmark_target_url)
-        record_check("确认新增 2 条并跳过 3 条，文件夹标签正确，返回结果可搜索并直达详情")
+        record_check(
+            "确认新增 2 条并跳过 3 条，嵌套文件夹标签正确，原有收藏行及关联未变，"
+            "新收藏可搜索并直达详情"
+        )
 
         repeat_requests, browser_version = run_browser_check(
             base_url, html_path, database_path, bookmark_target_url, "repeat"
@@ -647,6 +759,9 @@ def main() -> None:
             )
             observed_requests.extend(restart_requests)
             assert_imported_list(restarted_url, bookmark_target_url)
+            assert clip_storage_state(database_path, SEED_URL) == original_clip_state, (
+                "server restart changed the pre-existing clip or its associations"
+            )
             snapshots["after_restart"] = database_snapshot(database_path)
             assert snapshots["after_restart"] == after_import, (
                 "server restart changed SQLite rows"

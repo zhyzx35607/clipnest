@@ -154,6 +154,106 @@ class BookmarkImportParserTests(unittest.TestCase):
 
 
 class BookmarkImportTests(unittest.TestCase):
+    def test_collection_import_with_blank_later_folder_is_atomic(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "clipnest.sqlite3")
+            try:
+                with TestClient(app) as client:
+                    first_collection_response = client.post(
+                        "/api/collections", json={"name": "Existing Collection"}
+                    )
+                    self.assertEqual(
+                        first_collection_response.status_code,
+                        201,
+                        first_collection_response.text,
+                    )
+                    first_collection_id = first_collection_response.json()["id"]
+                    second_collection_response = client.post(
+                        "/api/collections", json={"name": "Another Collection"}
+                    )
+                    self.assertEqual(
+                        second_collection_response.status_code,
+                        201,
+                        second_collection_response.text,
+                    )
+                    second_collection_id = second_collection_response.json()["id"]
+
+                    existing_clip_response = client.post(
+                        "/api/clips",
+                        json={
+                            "url": "https://existing.example.test/saved",
+                            "title": "Existing saved clip",
+                            "tags": ["preserve-me"],
+                            "collection_id": first_collection_id,
+                        },
+                    )
+                    self.assertEqual(
+                        existing_clip_response.status_code,
+                        201,
+                        existing_clip_response.text,
+                    )
+                    existing_clip_id = existing_clip_response.json()["id"]
+                    add_second_association = client.put(
+                        f"/api/collections/{second_collection_id}/clips/{existing_clip_id}"
+                    )
+                    self.assertEqual(
+                        add_second_association.status_code,
+                        200,
+                        add_second_association.text,
+                    )
+
+                    clips_before = client.get("/api/clips").json()
+                    collections_before = client.get("/api/collections").json()
+                    payload = {
+                        "folder_mode": "collections",
+                        "json_backup": {
+                            "folders": [
+                                {
+                                    "name": "New Import Folder",
+                                    "bookmarks": [
+                                        {
+                                            "title": "First imported clip",
+                                            "url": "https://import.example.test/first",
+                                        }
+                                    ],
+                                },
+                                {
+                                    "name": "   ",
+                                    "bookmarks": [
+                                        {
+                                            "title": "Invalid-folder clip",
+                                            "url": "https://import.example.test/invalid-folder",
+                                        }
+                                    ],
+                                },
+                            ]
+                        },
+                    }
+
+                    response = client.post(
+                        "/api/bookmark-import/confirm", json=payload
+                    )
+
+                    self.assertEqual(response.status_code, 422, response.text)
+                    self.assertIn("收藏集名称不能为空", response.json()["detail"])
+                    clips_after = client.get("/api/clips").json()
+                    collections_after = client.get("/api/collections").json()
+                    self.assertFalse(
+                        any(
+                            clip["url"] == "https://import.example.test/first"
+                            for clip in clips_after
+                        ),
+                        "the first bookmark must be rolled back when a later folder is invalid",
+                    )
+                    self.assertEqual(clips_after, clips_before)
+                    self.assertEqual(
+                        collections_after, collections_before
+                    )
+            finally:
+                store = getattr(app.state, "collection_store", None)
+                if store is not None:
+                    store.close()
+
     def test_preview_classifies_invalid_bookmarks_without_making_them_importable(
         self,
     ) -> None:

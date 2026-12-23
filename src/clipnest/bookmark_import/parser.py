@@ -58,6 +58,7 @@ class _NetscapeBookmarkParser(HTMLParser):
         self._inside_heading = False
         self._heading_parts: list[str] = []
         self._link: _Link | None = None
+        self._last_link_index: int | None = None
         self._inside_description = False
         self._description_index: int | None = None
         self._description_parts: list[str] = []
@@ -68,17 +69,26 @@ class _NetscapeBookmarkParser(HTMLParser):
         if tag in {"dt", "dl", "a", "h3"}:
             self._finish_description()
         if tag == "h3":
+            self._finish_link()
+            self._finish_heading()
+            self._last_link_index = None
             self._inside_heading = True
             self._heading_parts = []
             self._pending_folder = None
         elif tag == "dl":
+            self._finish_link()
+            self._finish_heading()
+            self._last_link_index = None
             has_folder = self._pending_folder is not None
             self._folder_lists.append(has_folder)
             if has_folder:
                 self._folders.append(self._pending_folder or "")
             self._pending_folder = None
         elif tag == "a":
+            self._finish_heading()
             self._finish_link()
+            self._last_link_index = None
+            self._pending_folder = None
             self._link = _Link(
                 href=values.get("href"),
                 title_attribute=values.get("title") or "",
@@ -88,25 +98,32 @@ class _NetscapeBookmarkParser(HTMLParser):
                 folder_path=tuple(self._folders),
             )
         elif tag == "dd":
-            if self._link is not None:
-                self._finish_link()
+            self._finish_heading()
+            self._finish_link()
             self._inside_description = True
-            self._description_index = len(self.records) - 1 if self.records else None
+            self._description_index = self._last_link_index
             self._description_parts = []
+        elif tag == "dt":
+            self._finish_heading()
+            self._finish_link()
+            self._last_link_index = None
+            self._pending_folder = None
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.casefold()
         if tag == "h3" and self._inside_heading:
-            self._inside_heading = False
-            folder_name = self._clean_text(self._heading_parts)
-            self._pending_folder = folder_name or None
+            self._finish_heading()
         elif tag == "dd":
             self._finish_description()
         elif tag == "dl" and self._folder_lists:
             self._finish_description()
+            self._finish_link()
+            self._last_link_index = None
             if self._folder_lists.pop() and self._folders:
                 self._folders.pop()
         elif tag == "a":
+            self._finish_link()
+        elif tag == "dt":
             self._finish_link()
 
     def handle_data(self, data: str) -> None:
@@ -118,8 +135,17 @@ class _NetscapeBookmarkParser(HTMLParser):
             self._link.title_parts.append(data)
 
     def finish(self) -> None:
+        self._finish_heading()
         self._finish_link()
         self._finish_description()
+
+    def _finish_heading(self) -> None:
+        if not self._inside_heading:
+            return
+        self._inside_heading = False
+        folder_name = self._clean_text(self._heading_parts)
+        self._pending_folder = folder_name or None
+        self._heading_parts = []
 
     def _finish_link(self) -> None:
         link = self._link
@@ -137,6 +163,7 @@ class _NetscapeBookmarkParser(HTMLParser):
         self.records.append(
             BookmarkRecord(title, url, link.folder_path, description, valid)
         )
+        self._last_link_index = len(self.records) - 1
 
     def _finish_description(self) -> None:
         if not self._inside_description:
@@ -156,10 +183,11 @@ class _NetscapeBookmarkParser(HTMLParser):
     def _clean_text(parts: list[str]) -> str:
         return " ".join(" ".join(parts).split())
 
+
 def parse_bookmark_entries(source: str | bytes) -> list[BookmarkRecord]:
     """Parse all Netscape bookmark anchors, retaining invalid URLs for review."""
     if isinstance(source, bytes):
-        html = source.decode("utf-8-sig", errors="replace")
+        html = _decode_bookmark_html(source)
     elif isinstance(source, str):
         html = source
     else:
@@ -170,6 +198,20 @@ def parse_bookmark_entries(source: str | bytes) -> list[BookmarkRecord]:
     parser.close()
     parser.finish()
     return parser.records
+
+
+def _decode_bookmark_html(source: bytes) -> str:
+    """Decode browser-exported HTML, including UTF-16 files with a BOM.
+
+    Chrome and Firefox currently emit UTF-8, but accepting the Unicode BOMs
+    costs little and avoids turning every character into replacement glyphs
+    when a bookmark file was saved by an editor in UTF-16.
+    """
+    if source.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return source.decode("utf-32", errors="replace")
+    if source.startswith(b"\xff\xfe") or source.startswith(b"\xfe\xff"):
+        return source.decode("utf-16", errors="replace")
+    return source.decode("utf-8-sig", errors="replace")
 
 
 def parse_bookmarks(source: str | bytes) -> list[BookmarkRecord]:
