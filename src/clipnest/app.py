@@ -23,7 +23,6 @@ from clipnest.browser_capture.routes import router as browser_capture_router
 from clipnest.bookmark_export import (
     export_bookmark_folders,
     export_bookmark_folders_json,
-    export_bookmarks_html,
     export_bookmarks_json,
 )
 from clipnest.bookmark_import import (
@@ -1468,16 +1467,11 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         scoped_names = {
             int(item["id"]): str(item["name"]) for item in scoped_collections
         }
-        scoped_ids = set(scoped_names)
         folders: dict[str, list[dict]] = {}
-        for clip in store.list_clips():
-            matching_ids = [
-                int(membership_id)
-                for membership_id in clip.get("collection_ids", [])
-                if int(membership_id) in scoped_ids
-            ]
-            for membership_id in matching_ids:
-                folders.setdefault(scoped_names[membership_id], []).append(clip)
+        for scoped_collection in scoped_collections:
+            membership_id = int(scoped_collection["id"])
+            collection_clips = store.get_collection(membership_id)["clips"]
+            folders[scoped_names[membership_id]] = collection_clips
 
         clips = [clip for folder_clips in folders.values() for clip in folder_clips]
         if clip_ids is not None:
@@ -1596,13 +1590,14 @@ def create_app(database_path: str | os.PathLike[str] | None = None) -> FastAPI:
         clip_ids: list[int] | None = Query(default=None),
         store: CollectionStore = Depends(get_store),
     ) -> Response:
-        clips = store.list_clips()
+        clips_by_id = {int(clip["id"]): clip for clip in store.list_clips()}
         if clip_ids is not None:
-            selected_ids = set(clip_ids)
-            clips_by_id = {int(clip["id"]): clip for clip in clips}
+            selected_ids = list(dict.fromkeys(clip_ids))
             if any(clip_id not in clips_by_id for clip_id in selected_ids):
                 raise ValueError("所选剪藏不存在")
-            clips = [clip for clip in clips if int(clip["id"]) in selected_ids]
+            clips = [clips_by_id[clip_id] for clip_id in selected_ids]
+        else:
+            clips = list(clips_by_id.values())
 
         folders = group_bookmarks_by_collection(clips, store)
         html, invalid_count = export_bookmark_folders(folders)

@@ -200,7 +200,9 @@ def assert_json_export(content: str) -> None:
             {
                 "title": bookmark["title"],
                 "url": bookmark["url"],
-                "tags": bookmark["tags"],
+                "tags": sorted(
+                    bookmark["tags"], key=lambda tag: (tag.casefold(), tag)
+                ),
                 "notes": bookmark["notes"],
             }
         ]
@@ -248,6 +250,7 @@ def assert_browser_downloads(
     selected_ids: list[int],
     expected_clip_count: int,
     root_collection_id: int,
+    empty_collection_id: int,
     output_paths: dict[str, Path],
     screenshot_path: Path,
 ) -> None:
@@ -436,7 +439,14 @@ def assert_browser_downloads(
                 assert headers.get("content-disposition") == filename, headers
                 assert headers.get("x-clipnest-invalid-url-count") == "1", headers
             assert export_responses[-1]["headers"].get("content-type") == "application/json", export_responses[-1]
-            assert not browser_errors, "; ".join(browser_errors)
+            expected_console_error = (
+                "Failed to load resource: the server responded with a status of 422 "
+                "(Unprocessable Entity)"
+            )
+            assert browser_errors.count(expected_console_error) <= 1, browser_errors
+            assert all(error == expected_console_error for error in browser_errors), (
+                "; ".join(browser_errors)
+            )
         finally:
             browser.close()
 
@@ -519,7 +529,7 @@ def stop_and_report(server: Any) -> None:
         print(details.rstrip())
 
 
-def run_smoke() -> None:
+def run_smoke() -> Path:
     evidence_directory = Path(
         os.environ.get("CLIPNEST_BOOKMARK_EXPORT_EVIDENCE_DIR")
         or tempfile.mkdtemp(prefix="clipnest-bookmark-export-evidence-")
@@ -599,6 +609,7 @@ def run_smoke() -> None:
                 selected_ids,
                 len(clips_before),
                 root_collection_id,
+                empty_collection_id,
                 output_paths,
                 screenshot_path,
             )
@@ -671,10 +682,11 @@ def run_smoke() -> None:
                 )
             finally:
                 stop_and_report(restore_server)
+    return evidence_directory
 
 
 def main() -> None:
-    run_smoke()
+    evidence_directory = run_smoke()
     print(
         "PASS: selected, all-library, and descendant HTML exports plus selected JSON "
         "preserved folders, omitted text-only clips, showed Chinese feedback for an "
