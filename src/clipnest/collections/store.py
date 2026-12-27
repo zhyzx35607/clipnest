@@ -746,6 +746,30 @@ class CollectionStore:
                     self._add_match_details(clip, row, match_term)
             return clips
 
+    def list_clips_by_exact_urls(self, urls: list[str]) -> list[dict[str, object]]:
+        """Return matching clips in ID order without normalizing their URLs."""
+        unique_urls = list(dict.fromkeys(urls))
+        if not unique_urls:
+            return []
+
+        with self._lock:
+            batch_size = min(
+                900, self._connection.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER)
+            )
+            rows: list[sqlite3.Row] = []
+            for offset in range(0, len(unique_urls), batch_size):
+                batch = unique_urls[offset : offset + batch_size]
+                placeholders = ", ".join(["?"] * len(batch))
+                rows.extend(
+                    self._connection.execute(
+                        "SELECT * FROM clips WHERE url COLLATE BINARY "
+                        f"IN ({placeholders})",
+                        batch,
+                    ).fetchall()
+                )
+            rows.sort(key=lambda row: row["id"])
+            return [self._clip_dict(row) for row in rows]
+
     def list_duplicate_groups(self) -> list[dict[str, object]]:
         with self._lock:
             rows = self._connection.execute(

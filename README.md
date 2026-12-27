@@ -5,7 +5,7 @@ ClipNest 是一款在本机运行的网页剪藏与整理工具。你可以保�
 ## 功能
 
 - 保存网页链接、选中的文字、普通文本或代码片段，并送入收件箱。代码片段可填写可选语言标记；详情页保留缩进与空白，并可一键复制。
-- 将浏览器导出的 HTML 书签导入收藏库；导入前可预览，并自动跳过重复链接。
+- 在“设置”页预览浏览器 HTML 书签的新增、库内已有、文件内重复和目标文件夹；可展开明细或取消，确认后仅导入新网址。
 - 将收藏集或批量选择的网页链接导出为 HTML 书签文件，再导入其他浏览器。
 - 使用本地浏览器扩展一键保存当前网页标题、网址和可读正文，可编辑正文、选择收藏集，并从成功提示直接打开剪藏。
 - 从浏览器书签栏一键剪藏当前网页的标题、网址和可读正文，可在保存前编辑。
@@ -38,9 +38,10 @@ export TMPDIR="${TMPDIR:-/tmp}"
 export PIP_CACHE_DIR="$TMPDIR/pip-cache"
 python3 -m venv "$TMPDIR/venv"
 "$TMPDIR/venv/bin/python" -m pip install -r requirements.txt
+. "$TMPDIR/venv/bin/activate"
 ```
 
-安装后，在项目根目录启动应用：
+后续裸 `python` 命令使用已激活的虚拟环境。新开终端时，先设置与创建虚拟环境时相同的 `TMPDIR`，再运行 `. "$TMPDIR/venv/bin/activate"`。安装后，在项目根目录启动应用：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -199,24 +200,31 @@ ClipNest 提供适用于 Chrome 和 Chromium 系浏览器的本地扩展。先�
 
 ClipNest 接收 Netscape Bookmark HTML 格式的浏览器书签文件。Chrome 和 Firefox 的“导出书签”功能都会生成这种 HTML 文件，扩展名通常是 `.html` 或 `.htm`。也可以导入其他工具生成的 Netscape 书签 HTML，只要文件包含标准的 `<A HREF="...">` 书签链接和可选的 `<H3>` 文件夹。ClipNest 不要求连接浏览器账号，也不会打开书签网址或抓取网页正文。
 
-仓库中的脱敏文件 [`examples/bookmark_import/bookmarks.html`](examples/bookmark_import/bookmarks.html) 展示了嵌套文件夹、中文标题和重复网址。导入 ClipNest 书签 JSON 时，使用前文的 JSON 下载按钮或导出 API 生成的 `.json` 文件。HTML 和 JSON 都可以从网页界面或 API 导入。
+仓库中的脱敏文件 [`examples/bookmark_import_preview/bookmarks.html`](examples/bookmark_import_preview/bookmarks.html) 包含 6 条有效书签，可验证库内已有网址、文件内重复网址，以及查询参数、协议和片段不同的网址。按[样例说明](examples/bookmark_import_preview/README.md)预先保存其中的指南后，预览应显示 **4 条新增、1 条库内已有、1 条文件内重复**。HTML 和 ClipNest 导出的书签 JSON 都可以从网页界面或 API 导入，但只有 JSON 恢复支持更新已有收藏。
 
-### 从网页界面导入
+### 从设置页预览并导入 HTML
 
-1. 在 Chrome、Firefox 或其他浏览器的书签管理器中选择“导出书签”，保存 `.html` 或 `.htm` 文件。要恢复 JSON 备份，请准备 ClipNest 书签导出的 `.json` 文件。
-2. 启动 ClipNest，打开“设置”页的“导入浏览器书签”区域，选择 HTML、HTM 或 JSON 文件。文件只会暂存在当前页面，预览前不会写入收藏库。
-3. 选择文件夹处理方式。“标签”会把 HTML 的完整文件夹路径（例如“父文件夹 / 子文件夹”）写成一个标签。“收藏集”会按完整路径创建或复用同名收藏集。JSON 会保留备份中的标签和备注，选择“标签”时会再添加文件夹名标签，选择“收藏集”时会把文件夹名用于收藏集并保留备份标签。
-4. 选择重复项处理方式。“跳过”是默认值，重复网址不会写入。“更新”会保留已有剪藏的 ID 和正文，并用导入条目的标题、备注、标签及收藏集归属更新它。
-5. 点击“预览书签”检查标题、网址、文件夹、标签、重复和无效项目。预览不会改变数据库。列表最多显示 100 条，统计会覆盖全部条目。
-6. 确认内容后点击“确认导入”。页面会显示新增、更新、跳过和无效数量，完成后可点击返回收藏列表。
+1. 在浏览器的书签管理器中选择“导出书签”，保存 `.html` 或 `.htm` 文件；也可直接使用仓库中的脱敏样例。
+2. 启动 ClipNest，打开“设置”页的“导入浏览器书签”区域，选择 HTML 文件。选择文件和预览都不会写入数据库。
+3. 选择文件夹处理方式。“标签”会把完整文件夹路径（例如“父文件夹 / 子文件夹”）写成一个标签；“收藏集”会在确认导入时按完整路径创建或复用同名收藏集。预览中可核对每条新书签的目标文件夹。
+4. 点击“预览书签”，先核对新增、库内已有、文件内重复及无效项目数量，再展开明细查看标题、完整网址和文件夹路径。库内已有项与文件内重复项分别标注，不会混成可导入的新书签。
+5. 对库内已有项，可点击“打开已有收藏”查看本机原收藏，核对原有标题、备注和收藏集归属；这不是访问书签的来源网页，也不会用导入文件覆盖原收藏。
+6. 不打算导入时点击“取消预览”。选择文件、预览、展开明细、打开已有收藏和取消预览均不会新增收藏、修改原收藏或创建收藏集。
+7. 确认内容无误后点击“确认导入”。**HTML 导入只写入此前不存在的新网址**，同一文件中后续的相同网址会跳过；库内已有收藏的标题、备注、正文、标签和收藏集归属均保持不变。完成后可返回收藏列表检查新收藏。
 
-重复按网址字符串完全相同判断。判断范围包括当前收藏库已有网址和本次文件中已经出现的网址，查询参数、路径或大小写有任何差异都会被视为不同网址。使用“跳过”时，同一个文件中的第一条有效记录可以导入，后续相同网址会跳过。使用“更新”时，重复记录都会更新同一个剪藏，最后处理的记录会留下其标题、备注和标签。无效网址包括非 `http`、非 `https`、缺少主机名、含账号密码或格式错误的地址。
+重复按完整网址字符串精确比较，不移除查询参数或 `#片段`，也不合并 `http` 与 `https`。例如，`https://example.com/reading?topic=python`、`https://example.com/reading?topic=sqlite`、`http://example.com/reading?topic=python` 和 `https://example.com/reading?topic=python#notes` 是 4 个不同网址；只有完全相同的网址才会去重。无效网址包括非 `http`、非 `https`、缺少主机名、含账号密码或格式错误的地址。
 
 ### 结果统计
 
-预览响应和网页预览会给出以下统计。`total_count` 是有效与无效条目的总数，`valid_count` 是可解析且网址有效的条目数，`invalid_count` 是无效条目数，`duplicate_count` 是与收藏库或本次导入中前面条目重复的网址数。`importable_count` 在 `skip` 模式下扣除重复条目，在 `update` 模式下等于有效条目数。
+HTML 预览把有效书签分为新增、库内已有和文件内重复三类；无效项目另行统计。`total_count` 是有效与无效条目的总数，`valid_count` 是可解析且网址有效的条目数，`invalid_count` 是无效条目数，`duplicate_count` 是库内已有与文件内重复的合计。HTML 的 `importable_count` 只包含新网址，不包含重复项；大文件的统计覆盖全部条目。
 
-确认响应会给出 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。`imported_count` 是新建剪藏数，`updated_count` 是更新已有剪藏数，`invalid_count` 是无效网址数，`skipped_count` 包含按重复规则跳过的条目和无效条目。
+确认响应会给出 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。`imported_count` 是新建剪藏数，`updated_count` 是更新已有剪藏数，HTML 导入时始终为 0；`invalid_count` 是无效网址数，`skipped_count` 包含重复项和无效条目。上述样例在预置指南后确认导入，应新增 4 条、跳过 2 条、更新 0 条；再次导入同一文件不会新增或改写收藏。
+
+### 恢复书签 JSON
+
+在“设置”页的同一区域选择 ClipNest 导出的书签 `.json` 文件，选择文件夹和重复项处理方式后，先预览再确认。JSON 会保留备份中的标题、网址、标签和备注；“标签”模式会再添加文件夹名标签，“收藏集”模式会把文件夹名用于收藏集并保留备份标签。
+
+JSON 恢复继续支持两种重复模式：“跳过”（`skip`）不改写已有网址；“更新”（`update`）保留已有剪藏的 ID 和正文，使用备份条目的标题、备注和标签更新它，并按所选文件夹模式补充归属，原有收藏集归属会保留。同一文件中重复网址使用更新模式时，最后处理的条目决定标题、备注和标签。JSON 的 `importable_count` 在跳过模式下扣除重复项，在更新模式下等于有效条目数。**这些更新规则只适用于 JSON 恢复，不适用于 HTML 书签导入。**
 
 书签 JSON 的顶层是 `folders` 数组；每个文件夹包含字符串 `name` 和 `bookmarks` 数组，每条书签包含字符串 `title`、`url`，以及可选的字符串数组 `tags` 和字符串 `notes`。例如，API 请求中的 JSON 备份部分可采用以下形式：
 
@@ -260,7 +268,19 @@ curl -sS -X POST http://127.0.0.1:8000/api/bookmark-import/confirm \
   --data-binary @bookmark-import-request.json
 ```
 
-确认响应包含 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。HTML API 请求可用 `html` 字段替代 `json_backup`，两者不能同时提供。导入仅接受格式有效且不含账号密码的 `http` 和 `https` 地址，不会访问书签指向的网页或抓取正文；书签 JSON 只恢复标题、网址、标签、备注和文件夹归属，不包含剪藏正文、快照或其他未写入 JSON 的数据。导入后可按标题、网址或文件夹路径标签搜索剪藏。要运行浏览器 HTML 导入烟测或 JSON API 导入烟测，可分别执行：
+确认响应包含 `imported_count`、`updated_count`、`skipped_count` 和 `invalid_count`。HTML API 请求可用 `html` 字段替代 `json_backup`，两者不能同时提供；HTML 固定跳过重复项，`duplicate_mode=update` 仅用于 JSON 恢复。导入仅接受格式有效且不含账号密码的 `http` 和 `https` 地址，不会访问书签指向的网页或抓取正文；书签 JSON 只恢复标题、网址、标签、备注和文件夹归属，不包含剪藏正文、快照或其他未写入 JSON 的数据。导入后可按标题、网址或文件夹路径标签搜索剪藏。
+
+### 运行导入预览烟测并查看截图
+
+安装应用依赖并准备好 Playwright Chromium 后，在项目根目录运行：
+
+```sh
+"$TMPDIR/venv/bin/python" scripts/smoke_clipnest_import_preview.py
+```
+
+脚本使用临时数据库启动真实 ClipNest 服务，在 Chromium 中操作“设置”页，检查三类计数、可展开明细、打开已有收藏、取消零写入、确认只新增 4 个不同网址，以及原有标题、备注和归属不变。按脚本输出的位置查看截图，可核对导入预览与导入后的页面；截图和临时验证数据不属于用户的正式收藏库。
+
+已有的浏览器 HTML 导入和 JSON 恢复烟测也可分别运行：
 
 ```sh
 python scripts/smoke_clipnest_bookmark_import.py
@@ -833,7 +853,7 @@ python -m ruff check .
 
 ### 冷启动并复跑 CI
 
-以下命令对应 `.github/workflows/ci.yml`，适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录；Playwright 使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的浏览器缓存。工作流在 GitHub Actions 中执行浏览器安装步骤；本机已有 Playwright Chromium 缓存时可直接复用，不必重复下载。烟测脚本也支持通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。
+以下命令按 `.github/workflows/ci.yml` 的检查顺序复跑 CI，适用于 Ubuntu，请在仓库根目录执行。Python 虚拟环境与依赖缓存位于临时目录；Playwright 使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的浏览器缓存。只有没有可用浏览器缓存或可执行文件时才安装 Chromium。烟测脚本也支持通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。
 
 ```sh
 sudo apt-get update
@@ -844,10 +864,40 @@ export PIP_CACHE_DIR="$CLIPNEST_CI_DIR/pip-cache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pip install -r requirements.txt Pillow httpx pytest ruff
+```
+
+仅在没有可用 Chromium 缓存或指定的可执行文件时运行：
+
+```sh
 "$CLIPNEST_CI_DIR/venv/bin/python" -m playwright install --with-deps chromium
+```
+
+准备好浏览器后，继续运行静态检查、密钥样式检查和全部 9 项 CI 烟测：
+
+```sh
 "$CLIPNEST_CI_DIR/venv/bin/python" -m compileall -q src scripts
 "$CLIPNEST_CI_DIR/venv/bin/python" -m pytest -q
 "$CLIPNEST_CI_DIR/venv/bin/python" -m ruff check .
+if git grep -nEI 'BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}' -- .; then
+  echo "发现疑似密钥，请先移除或脱敏。" >&2
+  exit 1
+fi
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_json_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_html_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_json_restore.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_import.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_filtered_bookmark_export.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_bookmark_collections.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_link_health.py
+"$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_clipnest_import_preview.py --output-dir "$CLIPNEST_CI_DIR/bookmark-import-preview"
+```
+
+CI 使用的系统依赖为 `tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-eng`、`fonts-noto-cjk` 和 `xvfb`。本机已有 Chromium 时，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向 Playwright 浏览器缓存目录；也可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。
+
+以下片段相关烟测是工作流之外的可选扩展检查，可按需运行：
+
+```sh
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_code_snippet_preview.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_tag_search.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_content_search.py
@@ -860,8 +910,6 @@ python3.12 -m venv "$CLIPNEST_CI_DIR/venv"
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_similar_snippets.py
 "$CLIPNEST_CI_DIR/venv/bin/python" scripts/smoke_snippet_variables.py
 ```
-
-CI 使用的系统依赖为 `tesseract-ocr`、`tesseract-ocr-chi-sim`、`tesseract-ocr-eng`、`fonts-noto-cjk` 和 `xvfb`。本机已有 Chromium 时，可将 `PLAYWRIGHT_BROWSERS_PATH` 指向 Playwright 浏览器缓存目录；也可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器可执行文件。只有没有可用浏览器时，才执行工作流中的浏览器安装命令。
 
 ### 相似片段查找烟测
 
@@ -929,7 +977,7 @@ PASS: temporary SQLite created and loaded 3 clips after restart; tag=recovery pl
 此烟测需要本机安装 Tesseract、`chi_sim` 和 `eng` 语言数据，以及上文所列的 Pillow、Node.js、Playwright 和 Chromium。Debian 或 Ubuntu 可按前文安装 Tesseract 与语言包。烟测会从网络下载真实图片（默认来自 Wikimedia Commons），并使用本机 Tesseract 识别；它不生成合成图片，也不模拟 OCR。网络受限或需更换样本时，可设置 `CLIPNEST_IMAGE_TEXT_SAMPLE_URL` 为另一张真实图片的网址。
 
 ```sh
-"$TMPDIR/venv/bin/python" scripts/smoke_image_text_recovery.sh
+"$TMPDIR/venv/bin/python" scripts/image_text_recovery_e2e.py
 ```
 
 脚本通过浏览器上传真实图片，验证原图保存、本机 OCR、保存修订文字后搜索与高亮，以及应用重启后数据库、原图和搜索结果仍可用。它不验证缺少 Tesseract/语言数据时的安装提示。运行记录、临时数据库、下载图片、日志和截图默认保存在 `$TMPDIR/clipnest-image-text-recovery/` 下的新建运行目录；可用 `CLIPNEST_IMAGE_TEXT_OUTPUT_DIR` 或 `--output-dir` 指定父目录，验证摘要为 `validation.json`。图片文字 smoke 需要网络和 OCR/browser 依赖，不能代替无网络的单元测试。

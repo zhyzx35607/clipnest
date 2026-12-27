@@ -299,7 +299,7 @@ class BookmarkImportTests(unittest.TestCase):
                 if store is not None:
                     store.close()
 
-    def test_update_mode_updates_existing_clip_and_folder_on_repeated_confirm(
+    def test_html_update_mode_is_rejected_without_writes_on_repeated_requests(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -316,56 +316,47 @@ class BookmarkImportTests(unittest.TestCase):
                         },
                     )
                     self.assertEqual(existing_response.status_code, 201)
-                    existing_id = existing_response.json()["id"]
+                    clips_before = client.get("/api/clips").json()
+                    collections_before = client.get("/api/collections").json()
+                    store = app.state.collection_store
+                    changes_before = store._connection.total_changes
+                    snapshot_before = tuple(store._connection.iterdump())
                     payload = {
                         "html": """<DL><p>
                           <DT><H3>Imported Folder</H3><DL><p>
                             <DT><A HREF="https://existing.example.test/guide">New title</A>
+                            <DT><A HREF="https://new.example.test/guide">New bookmark</A>
                           </DL><p>
                         </DL><p>""",
                         "folder_mode": "collections",
                         "duplicate_mode": "update",
                     }
 
-                    preview_response = client.post(
-                        "/api/bookmark-import/preview", json=payload
-                    )
-                    self.assertEqual(
-                        preview_response.status_code, 200, preview_response.text
-                    )
-                    preview = preview_response.json()
-                    self.assertEqual(preview["duplicate_mode"], "update")
-                    self.assertEqual(preview["duplicate_count"], 1)
-                    self.assertEqual(preview["importable_count"], 1)
-                    self.assertTrue(preview["bookmarks"][0]["duplicate"])
-
-                    for _ in range(2):
-                        confirm_response = client.post(
-                            "/api/bookmark-import/confirm", json=payload
-                        )
-                        self.assertEqual(
-                            confirm_response.status_code,
-                            200,
-                            confirm_response.text,
-                        )
-                        confirmation = confirm_response.json()
-                        self.assertEqual(confirmation["imported_count"], 0)
-                        self.assertEqual(confirmation["updated_count"], 1)
-                        self.assertEqual(confirmation["skipped_count"], 0)
-
-                    clips = client.get("/api/clips").json()
-                    self.assertEqual(len(clips), 1)
-                    self.assertEqual(clips[0]["id"], existing_id)
-                    self.assertEqual(clips[0]["title"], "New title")
-                    collections = client.get("/api/collections").json()
-                    imported_collection = next(
-                        collection
-                        for collection in collections
-                        if collection["name"] == "Imported Folder"
-                    )
-                    self.assertIn(
-                        imported_collection["id"], clips[0]["collection_ids"]
-                    )
+                    for attempt in range(2):
+                        for endpoint in ("preview", "confirm"):
+                            with self.subTest(attempt=attempt, endpoint=endpoint):
+                                response = client.post(
+                                    f"/api/bookmark-import/{endpoint}", json=payload
+                                )
+                                self.assertEqual(
+                                    response.status_code, 422, response.text
+                                )
+                                self.assertIn(
+                                    "duplicate_mode=skip", response.json()["detail"]
+                                )
+                                self.assertEqual(
+                                    client.get("/api/clips").json(), clips_before
+                                )
+                                self.assertEqual(
+                                    client.get("/api/collections").json(),
+                                    collections_before,
+                                )
+                                self.assertEqual(
+                                    store._connection.total_changes, changes_before
+                                )
+                                self.assertEqual(
+                                    tuple(store._connection.iterdump()), snapshot_before
+                                )
             finally:
                 store = getattr(app.state, "collection_store", None)
                 if store is not None:

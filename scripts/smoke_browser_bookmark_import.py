@@ -135,6 +135,18 @@ def assert_failed_http_requests_are_read_only(
             {"html": valid_html, "folder_mode": "invalid"},
             None,
         ),
+        *(
+            (
+                f"HTML 禁止更新已有收藏（{folder_mode}）",
+                {
+                    "html": valid_html,
+                    "folder_mode": folder_mode,
+                    "duplicate_mode": "update",
+                },
+                None,
+            )
+            for folder_mode in ("tags", "collections")
+        ),
         ("请求 JSON 格式损坏", None, b'{"html":'),
     )
     before = database_snapshot(database_path)
@@ -144,6 +156,8 @@ def assert_failed_http_requests_are_read_only(
                 base_url, endpoint, body=body, raw_body=raw_body
             )
             assert details, f"{endpoint} {label} returned an empty error response"
+            if body is not None and body.get("duplicate_mode") == "update":
+                assert "duplicate_mode=skip" in json.dumps(details), details
             after = database_snapshot(database_path)
             assert after == before, (
                 f"{endpoint} {label} changed SQLite data after a rejected request"
@@ -431,7 +445,7 @@ def run_browser_check(
                 if response.status >= 500
                 else None,
             )
-            page.on(
+            page.context.on(
                 "request",
                 lambda browser_request: observed_external_requests.append(
                     browser_request.url
@@ -461,35 +475,118 @@ def run_browser_check(
                 )
 
             def assert_preview_summary(
-                importable_count: int, duplicate_count: int
+                new_count: int, existing_count: int
             ) -> None:
+                file_duplicate_count = 1
+                duplicate_count = existing_count + file_duplicate_count
                 summary = (
                     "5 个书签 · "
-                    f"{importable_count} 个可导入 · "
+                    f"{new_count} 个可导入 · "
                     f"{duplicate_count} 个重复项（重复项将跳过） · "
                     "1 个无效或不支持项"
                 )
                 assert page.locator("#bookmarkImportSummary").text_content() == summary
+                assert page.locator("#bookmarkImportNewCount").text_content() == (
+                    f"新增 {new_count} 项"
+                )
+                assert page.locator("#bookmarkImportExistingCount").text_content() == (
+                    f"库内已存在 {existing_count} 项"
+                )
+                assert page.locator("#bookmarkImportFileDuplicateCount").text_content() == (
+                    "文件内重复 1 项"
+                )
                 assert page.locator(".bookmark-import-item").count() == 5
+                for status, category, count in (
+                    ("new", "新增书签", new_count),
+                    ("existing", "库内已存在", existing_count),
+                    ("file_duplicate", "文件内重复", file_duplicate_count),
+                    ("invalid", "无效或不支持", 1),
+                ):
+                    rows = page.locator(f'.bookmark-import-item[data-status="{status}"]')
+                    assert rows.count() == count
+                    assert rows.locator(".bookmark-import-item-category").all_text_contents() == (
+                        [category] * count
+                    )
                 assert page.locator(
                     ".bookmark-import-item-status.is-duplicate"
                 ).count() == duplicate_count + 1
                 assert page.locator(
                     ".bookmark-import-item-status"
-                ).filter(has_text="可导入").count() == importable_count
+                ).filter(has_text="可导入").count() == new_count
                 assert page.locator(
                     ".bookmark-import-item-status"
                 ).filter(has_text="重复，将跳过").count() == duplicate_count
+                assert page.locator(
+                    ".bookmark-import-item-status"
+                ).filter(has_text="无效或不支持，无法导入").count() == 1
+                assert page.locator(".bookmark-import-file-duplicate").text_content() == (
+                    "与源文件第 1 项网址相同；此项将跳过，不会创建第二条收藏。"
+                )
+                details = page.locator("#bookmarkImportDetails")
+                details_summary = page.locator("#bookmarkImportDetailsSummary")
+                assert details_summary.text_content() == "链接明细（5 项，可展开或收起）"
+                assert details.get_attribute("open") is not None
+                details_summary.click()
+                assert not page.locator("#bookmarkImportList").is_visible()
+                details_summary.click()
+                assert page.locator("#bookmarkImportList").is_visible()
 
             def preview() -> None:
                 before_preview = database_snapshot(database_path)
+                saved_clips = request(base_url, "/api/clips")
                 page.locator("#bookmarkImportFile").set_input_files(
                     str(html_path.resolve())
                 )
                 page.wait_for_function(
                     "() => !document.querySelector('#previewBookmarkImport').disabled"
                 )
-                page.locator("#previewBookmarkImport").click()
+                with page.expect_response(
+                    lambda response: response.url == f"{base_url}/api/bookmark-import/preview"
+                    and response.request.method == "POST"
+                ) as preview_response_info:
+                    page.locator("#previewBookmarkImport").click()
+                preview_response = preview_response_info.value
+                assert preview_response.status == 200, preview_response.text()
+                result = preview_response.json()
+                expected_new_count = 0 if mode == "repeat" else 2
+                expected_existing_count = 3 if mode == "repeat" else 1
+                for key, value in {
+                    "count": 4,
+                    "valid_count": 4,
+                    "total_count": 5,
+                    "invalid_count": 1,
+                    "new_count": expected_new_count,
+                    "existing_count": expected_existing_count,
+                    "file_duplicate_count": 1,
+                    "duplicate_count": expected_existing_count + 1,
+                    "importable_count": expected_new_count,
+                    "folder_mode": "tags",
+                    "duplicate_mode": "skip",
+                }.items():
+                    assert result[key] == value, result
+                bookmarks = result["bookmarks"]
+                expected_statuses = (
+                    ["existing", "existing", "file_duplicate", "existing"]
+                    if mode == "repeat"
+                    else ["new", "new", "file_duplicate", "existing"]
+                )
+                assert [bookmark["status"] for bookmark in bookmarks] == expected_statuses
+                assert [bookmark["index"] for bookmark in bookmarks] == [0, 1, 2, 3]
+                assert [bookmark["duplicate_of_index"] for bookmark in bookmarks] == (
+                    [None, None, 0, None]
+                )
+                assert len(result["invalid_bookmarks"]) == 1, result
+                assert result["invalid_bookmarks"][0]["index"] == 4, result
+                assert result["invalid_bookmarks"][0]["valid"] is False, result
+                for bookmark in bookmarks:
+                    assert bookmark["valid"] is True, bookmark
+                    assert bookmark["duplicate"] is (bookmark["status"] != "new"), bookmark
+                    expected_matches = [
+                        {"id": clip["id"], "title": clip["title"], "url": clip["url"]}
+                        for clip in saved_clips
+                        if clip["url"] == bookmark["url"]
+                    ]
+                    assert bookmark["existing_clips"] == expected_matches, bookmark
                 page.wait_for_function(
                     "() => document.querySelector('#bookmarkImportStatus').textContent"
                     ".startsWith('预览已完成；')"
@@ -500,13 +597,52 @@ def run_browser_check(
                 assert_imported_list(
                     base_url, bookmark_target_url, include_imported=mode == "repeat"
                 )
+                assert page.locator(".bookmark-import-item").evaluate_all(
+                    "rows => rows.map(row => row.dataset.status)"
+                ) == [*expected_statuses, "invalid"]
+                for index, bookmark in enumerate(bookmarks):
+                    row = page.locator(".bookmark-import-item").nth(index)
+                    links = row.locator(".bookmark-import-existing-link")
+                    assert links.count() == len(bookmark["existing_clips"]), bookmark
+                    for match_index, existing_clip in enumerate(bookmark["existing_clips"]):
+                        link = links.nth(match_index)
+                        assert link.get_attribute("href") == f"/?clip={existing_clip['id']}"
+                        assert link.text_content() == f"打开已有收藏：{existing_clip['title']}"
+                        assert link.get_attribute("target") == "_blank"
+                        assert link.get_attribute("rel") == "noopener noreferrer"
+                    if bookmark["duplicate"]:
+                        assert row.locator(".bookmark-import-item-target").text_content().endswith(
+                            "（此项将跳过，不更改标签）"
+                        )
+
+            def confirm(expected_imported_count: int, expected_skipped_count: int) -> None:
+                with page.expect_response(
+                    lambda response: response.url == f"{base_url}/api/bookmark-import/confirm"
+                    and response.request.method == "POST"
+                ) as confirmation_info:
+                    page.locator("#confirmBookmarkImport").click()
+                confirmation_response = confirmation_info.value
+                assert confirmation_response.status == 200, confirmation_response.text()
+                result = confirmation_response.json()
+                assert result["imported_count"] == expected_imported_count, result
+                assert result["updated_count"] == 0, result
+                assert result["skipped_count"] == expected_skipped_count, result
+                assert result["invalid_count"] == 1, result
+                assert len(result["clip_ids"]) == expected_imported_count, result
+                assert result["updated_clip_ids"] == [], result
+                assert result["collections"] == [], result
+                page.wait_for_function(
+                    "() => document.querySelector('#bookmarkImportStatus').textContent"
+                    ".startsWith('导入完成：')"
+                )
 
             if mode == "cancel":
                 page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
                 assert page.locator("#bookmarkImportFolderMode").input_value() == "tags"
                 assert page.locator("#bookmarkImportDuplicateMode").input_value() == "skip"
                 preview()
-                assert_preview_summary(importable_count=2, duplicate_count=2)
+                assert page.locator("#bookmarkImportDuplicateMode").is_disabled()
+                assert_preview_summary(new_count=2, existing_count=1)
                 duplicate = page.locator(".bookmark-import-item").filter(
                     has_text="重复书签：中文收藏"
                 )
@@ -536,6 +672,23 @@ def run_browser_check(
                 ).text_content() == "无效或不支持，无法导入"
                 page.screenshot(path=str(screenshots_path / "preview.png"), full_page=True)
 
+                existing_link = page.locator(
+                    '.bookmark-import-item[data-status="existing"] .bookmark-import-existing-link'
+                )
+                with page.expect_popup() as existing_page_info:
+                    existing_link.click()
+                existing_page = existing_page_info.value
+                try:
+                    existing_page.locator("#detailDialog[open]").wait_for(state="visible")
+                    assert existing_page.locator("#detailTitle").text_content().strip() == (
+                        SEED_CLIP["title"]
+                    )
+                    assert existing_page.locator("#detailBody a.detail-url").get_attribute("href") == (
+                        SEED_URL
+                    )
+                finally:
+                    existing_page.close()
+
                 page.locator("#cancelBookmarkImport").click()
                 assert page.locator("#bookmarkImportStatus").text_content() == (
                     "已取消预览；收藏库未发生更改。"
@@ -550,12 +703,8 @@ def run_browser_check(
             elif mode == "confirm":
                 page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
                 preview()
-                assert_preview_summary(importable_count=2, duplicate_count=2)
-                page.locator("#confirmBookmarkImport").click()
-                page.wait_for_function(
-                    "() => document.querySelector('#bookmarkImportStatus').textContent"
-                    ".startsWith('导入完成：')"
-                )
+                assert_preview_summary(new_count=2, existing_count=1)
+                confirm(expected_imported_count=2, expected_skipped_count=3)
                 assert page.locator("#bookmarkImportStatus").text_content().strip() == (
                     "导入完成：新增 2 条，更新 0 条，跳过 3 条，其中无效或不支持 1 条。"
                 )
@@ -593,12 +742,8 @@ def run_browser_check(
             elif mode == "repeat":
                 page.goto(f"{base_url}/?settings=1", wait_until="domcontentloaded")
                 preview()
-                assert_preview_summary(importable_count=0, duplicate_count=4)
-                page.locator("#confirmBookmarkImport").click()
-                page.wait_for_function(
-                    "() => document.querySelector('#bookmarkImportStatus').textContent"
-                    ".startsWith('导入完成：')"
-                )
+                assert_preview_summary(new_count=0, existing_count=3)
+                confirm(expected_imported_count=0, expected_skipped_count=5)
                 assert page.locator("#bookmarkImportStatus").text_content().strip() == (
                     "导入完成：新增 0 条，更新 0 条，跳过 5 条，其中无效或不支持 1 条。"
                 )
@@ -694,7 +839,7 @@ def main() -> None:
 
     try:
         server, base_url = start_server(database_path)
-        request(
+        seed_clip = request(
             base_url,
             "/api/clips",
             {
@@ -704,6 +849,7 @@ def main() -> None:
                 "source_type": "link",
             },
         )
+        assert request(base_url, f"/api/clips/{seed_clip['id']}/snapshot") is None
         snapshots["before_rejected_http_requests"] = database_snapshot(database_path)
         assert_failed_http_requests_are_read_only(base_url, database_path)
         snapshots["after_rejected_http_requests"] = database_snapshot(database_path)

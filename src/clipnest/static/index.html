@@ -372,10 +372,17 @@
     .snippet-markdown-import-status { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
     .bookmark-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .bookmark-import-summary { margin: 0 0 10px; font-weight: 650; }
+    .bookmark-import-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+    .bookmark-import-counts span { padding: 5px 9px; border-radius: 7px; background: var(--soft-green); }
+    .bookmark-import-details > summary { width: fit-content; margin-bottom: 10px; color: var(--green-dark); font-size: 13px; font-weight: 650; cursor: pointer; }
     .bookmark-import-list { display: grid; gap: 8px; max-height: 430px; overflow: auto; margin: 0; padding: 0; list-style: none; }
     .bookmark-import-item { display: grid; gap: 4px; min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 11px 12px; }
     .bookmark-import-item-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 650; overflow-wrap: anywhere; }
     .bookmark-import-item-url, .bookmark-import-item-folders { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .bookmark-import-item-category { color: var(--muted); font-size: 12px; font-weight: 400; }
+    .bookmark-import-item-target, .bookmark-import-item-existing, .bookmark-import-file-duplicate { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+    .bookmark-import-item-existing { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+    .bookmark-import-existing-link { color: var(--green-dark); }
     .bookmark-import-item-status { border-radius: 999px; padding: 2px 7px; background: var(--soft-green); color: var(--green-dark); font-size: 11px; font-weight: 650; }
     .bookmark-import-item-status.is-duplicate { background: #fff0d6; color: #80521a; }
     .bookmark-import-return { display: inline-flex; width: fit-content; text-decoration: none; }
@@ -805,12 +812,12 @@
             </label>
             <p class="bookmark-import-help">选择“收藏集”会按书签文件夹归类；选择“标签”会把文件夹路径用作标签。</p>
             <label for="bookmarkImportDuplicateMode">重复书签处理方式
-              <select id="bookmarkImportDuplicateMode" name="duplicate_mode">
+              <select id="bookmarkImportDuplicateMode" name="duplicate_mode" disabled>
                 <option value="skip">跳过已存在的书签</option>
-                <option value="update">更新已存在书签</option>
+                <option value="update" hidden disabled>更新已存在书签（仅 JSON 恢复）</option>
               </select>
             </label>
-            <p class="bookmark-import-help">导入不会删除已有剪藏。重复项按网址识别，默认跳过并保留已有信息；选择更新会用导入内容替换已有剪藏的标题、备注和标签，并在按文件夹归类时加入对应收藏集。</p>
+            <p class="bookmark-import-help" id="bookmarkImportDuplicateHelp">HTML 书签只会跳过重复网址，保留已有收藏的内容；只有选择 JSON 备份后，才可明确选择更新已有收藏。</p>
             <div class="bookmark-import-actions">
               <button class="quiet-button" id="previewBookmarkImport" type="submit" disabled>预览书签</button>
               <button class="primary-button" id="confirmBookmarkImport" type="button" disabled>确认导入</button>
@@ -819,7 +826,15 @@
             <p class="bookmark-import-status" id="bookmarkImportStatus" role="status" aria-live="polite"></p>
             <div id="bookmarkImportPreview" hidden>
               <p class="bookmark-import-summary" id="bookmarkImportSummary"></p>
-              <ul class="bookmark-import-list" id="bookmarkImportList" aria-label="书签预览"></ul>
+              <div class="bookmark-import-counts" id="bookmarkImportCounts" aria-label="书签分类统计">
+                <span id="bookmarkImportNewCount"></span>
+                <span id="bookmarkImportExistingCount"></span>
+                <span id="bookmarkImportFileDuplicateCount"></span>
+              </div>
+              <details class="bookmark-import-details" id="bookmarkImportDetails" open>
+                <summary id="bookmarkImportDetailsSummary">展开或收起链接明细</summary>
+                <ul class="bookmark-import-list" id="bookmarkImportList" aria-label="书签预览"></ul>
+              </details>
               <p class="bookmark-import-limit" id="bookmarkImportLimit" hidden></p>
             </div>
             <a class="primary-button bookmark-import-return" id="bookmarkImportReturn" href="/" hidden>查看剪藏列表</a>
@@ -1129,8 +1144,10 @@
     let bookmarkImportData = null;
     let bookmarkImportFormat = "";
     let bookmarkImportPreview = null;
+    let bookmarkImportPreviewRequest = null;
+    let bookmarkImportRevision = 0;
     let bookmarkImportReadId = 0;
-    let bookmarkImportBusy = false;
+    let bookmarkImportBusy = "";
     let bookmarkImportReading = false;
     let bundleImportFile = null;
     let bundleImportPayload = null;
@@ -2410,12 +2427,22 @@
     }
 
     function updateBookmarkImportControls() {
-      document.querySelector("#bookmarkImportFile").disabled = bookmarkImportBusy;
-      document.querySelector("#bookmarkImportFolderMode").disabled = bookmarkImportBusy;
-      document.querySelector("#bookmarkImportDuplicateMode").disabled = bookmarkImportBusy;
-      document.querySelector("#previewBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportData;
-      document.querySelector("#confirmBookmarkImport").disabled = bookmarkImportBusy || !bookmarkImportData || !bookmarkImportPreview;
-      document.querySelector("#cancelBookmarkImport").disabled = bookmarkImportBusy || bookmarkImportReading || !bookmarkImportData;
+      const confirming = bookmarkImportBusy === "confirm";
+      const isJsonBackup = bookmarkImportFormat === "json_backup";
+      const duplicateMode = document.querySelector("#bookmarkImportDuplicateMode");
+      const updateOption = duplicateMode.querySelector('option[value="update"]');
+      if (!isJsonBackup) duplicateMode.value = "skip";
+      updateOption.hidden = !isJsonBackup;
+      updateOption.disabled = !isJsonBackup;
+      duplicateMode.disabled = confirming || bookmarkImportReading || !isJsonBackup;
+      document.querySelector("#bookmarkImportDuplicateHelp").textContent = isJsonBackup
+        ? "默认跳过重复网址并保留已有内容。仅在明确选择更新时，才会用 JSON 备份中的标题、备注和标签恢复已有收藏；文件内重复网址会按出现顺序处理。"
+        : "HTML 书签只会跳过重复网址，保留已有收藏的内容；只有选择 JSON 备份后，才可明确选择更新已有收藏。";
+      document.querySelector("#bookmarkImportFile").disabled = confirming;
+      document.querySelector("#bookmarkImportFolderMode").disabled = confirming;
+      document.querySelector("#previewBookmarkImport").disabled = Boolean(bookmarkImportBusy) || bookmarkImportReading || !bookmarkImportData;
+      document.querySelector("#confirmBookmarkImport").disabled = Boolean(bookmarkImportBusy) || bookmarkImportReading || !bookmarkImportData || !bookmarkImportPreview || !bookmarkImportPreviewRequest;
+      document.querySelector("#cancelBookmarkImport").disabled = confirming || (!bookmarkImportReading && !bookmarkImportData);
     }
 
     function bookmarkImportRequestBody() {
@@ -2424,25 +2451,39 @@
           ? { json_backup: bookmarkImportData }
           : { html: bookmarkImportData }),
         folder_mode: document.querySelector("#bookmarkImportFolderMode").value,
-        duplicate_mode: document.querySelector("#bookmarkImportDuplicateMode").value
+        duplicate_mode: bookmarkImportFormat === "json_backup"
+          ? document.querySelector("#bookmarkImportDuplicateMode").value
+          : "skip"
       };
     }
 
     function clearBookmarkImportPreview() {
+      bookmarkImportRevision += 1;
       bookmarkImportPreview = null;
+      bookmarkImportPreviewRequest = null;
+      if (bookmarkImportBusy === "preview") bookmarkImportBusy = "";
       document.querySelector("#bookmarkImportPreview").hidden = true;
       document.querySelector("#bookmarkImportSummary").textContent = "";
+      document.querySelector("#bookmarkImportNewCount").textContent = "";
+      document.querySelector("#bookmarkImportExistingCount").textContent = "";
+      document.querySelector("#bookmarkImportFileDuplicateCount").textContent = "";
+      document.querySelector("#bookmarkImportDetailsSummary").textContent = "展开或收起链接明细";
       document.querySelector("#bookmarkImportList").replaceChildren();
       document.querySelector("#bookmarkImportLimit").hidden = true;
       document.querySelector("#bookmarkImportLimit").textContent = "";
     }
 
-    function renderBookmarkImportPreview(preview) {
+    function renderBookmarkImportPreview(preview, requestBody) {
       const bookmarks = Array.isArray(preview.bookmarks) ? preview.bookmarks : [];
       const invalidBookmarks = Array.isArray(preview.invalid_bookmarks)
         ? preview.invalid_bookmarks
         : bookmarks.filter(bookmark => bookmark.valid === false);
       const validBookmarks = bookmarks.filter(bookmark => bookmark.valid !== false);
+      const statusForBookmark = bookmark => {
+        if (bookmark.valid === false) return "invalid";
+        if (["new", "existing", "file_duplicate"].includes(bookmark.status)) return bookmark.status;
+        return bookmark.duplicate ? "existing" : "new";
+      };
       const reportedValidCount = Number.isFinite(Number(preview.valid_count))
         ? Number(preview.valid_count)
         : (Number.isFinite(Number(preview.count)) ? Number(preview.count) : validBookmarks.length);
@@ -2450,23 +2491,38 @@
         invalidBookmarks.length,
         Number.isFinite(Number(preview.invalid_count))
           ? Number(preview.invalid_count)
-          : (bookmarkImportFormat === "html" ? countBookmarkHtmlAnchors(bookmarkImportData) - reportedValidCount : 0),
+          : (typeof requestBody.html === "string" ? countBookmarkHtmlAnchors(requestBody.html) - reportedValidCount : 0),
         0
       );
       const count = Number.isFinite(Number(preview.total_count))
         ? Number(preview.total_count)
         : reportedValidCount + invalidCount;
-      const duplicateCount = Number(preview.duplicate_count) || bookmarks.filter(bookmark => bookmark.duplicate).length;
+      const newCount = Number.isFinite(Number(preview.new_count))
+        ? Number(preview.new_count)
+        : validBookmarks.filter(bookmark => statusForBookmark(bookmark) === "new").length;
+      const existingCount = Number.isFinite(Number(preview.existing_count))
+        ? Number(preview.existing_count)
+        : validBookmarks.filter(bookmark => statusForBookmark(bookmark) === "existing").length;
+      const fileDuplicateCount = Number.isFinite(Number(preview.file_duplicate_count))
+        ? Number(preview.file_duplicate_count)
+        : validBookmarks.filter(bookmark => statusForBookmark(bookmark) === "file_duplicate").length;
+      const duplicateCount = existingCount + fileDuplicateCount;
       const importableCount = Number.isFinite(Number(preview.importable_count))
         ? Number(preview.importable_count)
         : Math.max(0, reportedValidCount - duplicateCount);
-      const duplicateMode = document.querySelector("#bookmarkImportDuplicateMode").value;
+      const duplicateMode = requestBody.json_backup && requestBody.duplicate_mode === "update" ? "update" : "skip";
       const duplicateSummary = duplicateMode === "update" ? "重复项将更新" : "重复项将跳过";
       document.querySelector("#bookmarkImportSummary").textContent = `${count} 个书签 · ${importableCount} 个可导入 · ${duplicateCount} 个重复项（${duplicateSummary}） · ${invalidCount} 个无效或不支持项`;
+      document.querySelector("#bookmarkImportNewCount").textContent = `新增 ${newCount} 项`;
+      document.querySelector("#bookmarkImportExistingCount").textContent = `库内已存在 ${existingCount} 项`;
+      document.querySelector("#bookmarkImportFileDuplicateCount").textContent = `文件内重复 ${fileDuplicateCount} 项`;
 
       const list = document.querySelector("#bookmarkImportList");
       list.replaceChildren();
-      const previewBookmarks = [...validBookmarks, ...invalidBookmarks];
+      const previewBookmarks = [...validBookmarks, ...invalidBookmarks].sort((left, right) => {
+        if (!Number.isInteger(left.index) || !Number.isInteger(right.index)) return 0;
+        return left.index - right.index;
+      });
       const visibleBookmarks = previewBookmarks.slice(0, 100);
       if (!visibleBookmarks.length) {
         const emptyItem = document.createElement("li");
@@ -2477,29 +2533,101 @@
       for (const bookmark of visibleBookmarks) {
         const item = document.createElement("li");
         item.className = "bookmark-import-item";
+        const itemStatus = statusForBookmark(bookmark);
+        const isInvalid = itemStatus === "invalid";
+        const isDuplicate = itemStatus === "existing" || itemStatus === "file_duplicate";
+        const willSkip = isDuplicate && duplicateMode === "skip";
+        item.dataset.status = itemStatus;
         const heading = document.createElement("div");
         heading.className = "bookmark-import-item-title";
         const title = document.createElement("span");
         title.textContent = bookmark.title || bookmark.url || "（无标题）";
+        const category = document.createElement("span");
+        category.className = "bookmark-import-item-category";
+        category.textContent = {
+          new: "新增书签",
+          existing: "库内已存在",
+          file_duplicate: "文件内重复",
+          invalid: "无效或不支持"
+        }[itemStatus];
         const status = document.createElement("span");
-        const isInvalid = bookmark.valid === false;
-        status.className = `bookmark-import-item-status${bookmark.duplicate || isInvalid ? " is-duplicate" : ""}`;
+        status.className = `bookmark-import-item-status${isDuplicate || isInvalid ? " is-duplicate" : ""}`;
         status.textContent = isInvalid
           ? "无效或不支持，无法导入"
-          : (bookmark.duplicate ? (duplicateMode === "update" ? "重复，将更新" : "重复，将跳过") : "可导入");
-        heading.append(title, status);
+          : (isDuplicate ? (duplicateMode === "update" ? "重复，将更新" : "重复，将跳过") : "可导入");
+        heading.append(title, category, status);
         const url = document.createElement("div");
         url.className = "bookmark-import-item-url";
         url.textContent = bookmark.url || "（无网址）";
+        if (!isInvalid && /^https?:\/\//i.test(bookmark.url || "")) {
+          const link = document.createElement("a");
+          link.href = bookmark.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = bookmark.url;
+          url.replaceChildren(link);
+        }
         const folders = document.createElement("div");
         folders.className = "bookmark-import-item-folders";
-        folders.textContent = `文件夹：${Array.isArray(bookmark.folders) && bookmark.folders.length ? bookmark.folders.join(" / ") : "未分类"}`;
-        item.append(heading, url, folders);
+        const folderName = Array.isArray(bookmark.folders) ? bookmark.folders.join(" / ") : "";
+        folders.textContent = `文件夹：${folderName || "未分类"}`;
+        const target = document.createElement("div");
+        target.className = "bookmark-import-item-target";
+        if (isInvalid) {
+          target.textContent = "目标位置：不会导入";
+        } else if (requestBody.folder_mode === "collections") {
+          const collectionName = bookmark.target_collection?.name || folderName;
+          const collectionStatus = willSkip
+            ? "（此项将跳过，不创建或归类）"
+            : (bookmark.target_collection?.id ? "（已存在）" : "（确认时创建）");
+          target.textContent = collectionName
+            ? `目标收藏集：${collectionName}${collectionStatus}`
+            : (willSkip
+              ? "目标收藏集：不更改现有归属（此项将跳过）"
+              : (isDuplicate ? "目标收藏集：不新增归属（保留已有收藏集）" : "目标收藏集：不指定（新书签进入待整理）"));
+        } else {
+          const tags = Array.isArray(bookmark.tags) ? bookmark.tags : (folderName ? [folderName] : []);
+          target.textContent = `目标标签：${tags.length ? tags.join("、") : "无"}${willSkip ? "（此项将跳过，不更改标签）" : "；不指定收藏集"}`;
+        }
+        item.append(heading, url, folders, target);
+        if (itemStatus === "file_duplicate") {
+          const duplicate = document.createElement("div");
+          duplicate.className = "bookmark-import-file-duplicate";
+          const duplicateSource = Number.isInteger(bookmark.duplicate_of_index) && bookmark.duplicate_of_index >= 0
+            ? `与源文件第 ${bookmark.duplicate_of_index + 1} 项网址相同`
+            : "与源文件中的另一项网址相同";
+          duplicate.textContent = `${duplicateSource}；${duplicateMode === "update" ? "将按文件顺序更新同一条收藏。" : "此项将跳过，不会创建第二条收藏。"}`;
+          item.append(duplicate);
+        }
+        const existingClips = Array.isArray(bookmark.existing_clips)
+          ? bookmark.existing_clips.filter(clip => Number.isSafeInteger(Number(clip.id)) && Number(clip.id) > 0)
+          : [];
+        if (isDuplicate && existingClips.length) {
+          const existing = document.createElement("div");
+          existing.className = "bookmark-import-item-existing";
+          const label = document.createElement("span");
+          label.textContent = "库内同网址收藏：";
+          existing.append(label);
+          for (const clip of existingClips) {
+            const link = document.createElement("a");
+            link.className = "bookmark-import-existing-link";
+            link.href = `/?clip=${Number(clip.id)}`;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            const existingTitle = clip.title || clip.url || "（无标题）";
+            link.textContent = `打开已有收藏：${existingTitle}`;
+            link.setAttribute("aria-label", `打开已有收藏：${existingTitle}`);
+            existing.append(link);
+          }
+          item.append(existing);
+        }
         list.append(item);
       }
       const limit = document.querySelector("#bookmarkImportLimit");
       limit.hidden = previewBookmarks.length <= visibleBookmarks.length;
       limit.textContent = `书签较多，仅显示前 ${visibleBookmarks.length} 项；上方统计包含全部书签。`;
+      document.querySelector("#bookmarkImportDetails").open = true;
+      document.querySelector("#bookmarkImportDetailsSummary").textContent = `链接明细（${previewBookmarks.length} 项，可展开或收起）`;
       document.querySelector("#bookmarkImportPreview").hidden = false;
       bookmarkImportPreview = preview;
       updateBookmarkImportControls();
@@ -5680,6 +5808,7 @@
       if (readId === bundleImportReadId && bundleImportCompleted) await refresh();
     });
     document.querySelector("#bookmarkImportFile").addEventListener("change", async event => {
+      if (bookmarkImportBusy === "confirm") return;
       const file = event.currentTarget.files[0];
       const readId = ++bookmarkImportReadId;
       bookmarkImportReading = false;
@@ -5689,6 +5818,7 @@
       status.textContent = "";
       bookmarkImportData = null;
       bookmarkImportFormat = "";
+      document.querySelector("#bookmarkImportDuplicateMode").value = "skip";
       if (!file) {
         updateBookmarkImportControls();
         return;
@@ -5791,6 +5921,7 @@
     });
 
     document.querySelector("#bookmarkImportFolderMode").addEventListener("change", () => {
+      if (bookmarkImportBusy === "confirm") return;
       clearBookmarkImportPreview();
       if (bookmarkImportData) {
         document.querySelector("#bookmarkImportStatus").textContent = "文件夹处理方式已更改，请重新预览。";
@@ -5799,6 +5930,7 @@
     });
 
     document.querySelector("#bookmarkImportDuplicateMode").addEventListener("change", () => {
+      if (bookmarkImportBusy === "confirm") return;
       clearBookmarkImportPreview();
       if (bookmarkImportData) {
         document.querySelector("#bookmarkImportStatus").textContent = "重复项处理方式已更改，请重新预览。";
@@ -5807,6 +5939,7 @@
     });
 
     document.querySelector("#cancelBookmarkImport").addEventListener("click", () => {
+      if (bookmarkImportBusy === "confirm") return;
       bookmarkImportReadId += 1;
       bookmarkImportData = null;
       bookmarkImportFormat = "";
@@ -5821,39 +5954,50 @@
     document.querySelector("#bookmarkImportForm").addEventListener("submit", async event => {
       event.preventDefault();
       if (!bookmarkImportData || bookmarkImportBusy || bookmarkImportReading) return;
-      bookmarkImportBusy = true;
       clearBookmarkImportPreview();
+      const revision = bookmarkImportRevision;
+      const requestBody = bookmarkImportRequestBody();
+      const serializedBody = JSON.stringify(requestBody);
+      bookmarkImportBusy = "preview";
       document.querySelector("#bookmarkImportReturn").hidden = true;
       document.querySelector("#bookmarkImportStatus").textContent = "正在生成预览…";
       updateBookmarkImportControls();
       try {
         const preview = await request("/api/bookmark-import/preview", {
           method: "POST",
-          body: JSON.stringify(bookmarkImportRequestBody())
+          body: serializedBody
         });
-        renderBookmarkImportPreview(preview);
+        if (revision !== bookmarkImportRevision) return;
+        renderBookmarkImportPreview(preview, requestBody);
+        bookmarkImportPreviewRequest = serializedBody;
         document.querySelector("#bookmarkImportStatus").textContent = "预览已完成；确认前不会写入剪藏。";
       } catch (error) {
-        document.querySelector("#bookmarkImportStatus").textContent = `预览失败：${error.message}`;
+        if (revision === bookmarkImportRevision) {
+          document.querySelector("#bookmarkImportStatus").textContent = `预览失败：${error.message}`;
+        }
       } finally {
-        bookmarkImportBusy = false;
-        updateBookmarkImportControls();
+        if (revision === bookmarkImportRevision) {
+          bookmarkImportBusy = "";
+          updateBookmarkImportControls();
+        }
       }
     });
 
     document.querySelector("#confirmBookmarkImport").addEventListener("click", async () => {
-      if (!bookmarkImportData || !bookmarkImportPreview || bookmarkImportBusy) return;
-      bookmarkImportBusy = true;
+      if (!bookmarkImportData || !bookmarkImportPreview || !bookmarkImportPreviewRequest || bookmarkImportBusy || bookmarkImportReading) return;
+      const serializedBody = bookmarkImportPreviewRequest;
+      bookmarkImportBusy = "confirm";
       document.querySelector("#bookmarkImportStatus").textContent = "正在导入书签…";
       document.querySelector("#bookmarkImportReturn").hidden = true;
       updateBookmarkImportControls();
       try {
         const result = await request("/api/bookmark-import/confirm", {
           method: "POST",
-          body: JSON.stringify(bookmarkImportRequestBody())
+          body: serializedBody
         });
         bookmarkImportData = null;
         bookmarkImportFormat = "";
+        bookmarkImportPreviewRequest = null;
         document.querySelector("#bookmarkImportFile").value = "";
         const updatedCount = Number(result.updated_count) || 0;
         const skippedCount = Number(result.skipped_count) || 0;
@@ -5864,7 +6008,7 @@
       } catch (error) {
         document.querySelector("#bookmarkImportStatus").textContent = `导入失败：${error.message}`;
       } finally {
-        bookmarkImportBusy = false;
+        bookmarkImportBusy = "";
         updateBookmarkImportControls();
       }
     });
@@ -5875,7 +6019,7 @@
     loadSavedSearches();
     initialRefreshPromise = refresh();
     const directClipId = new URLSearchParams(window.location.search).get("clip");
-    if (/^[1-9]\d*$/.test(directClipId || "")) openClip(Number(directClipId)).catch(showError);
+    if (/^[1-9]\d*$/.test(directClipId || "")) initialRefreshPromise.then(() => openClip(Number(directClipId))).catch(showError);
   </script>
 </body>
 </html>

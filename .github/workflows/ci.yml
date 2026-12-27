@@ -17,7 +17,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -66,5 +66,18 @@ jobs:
         run: python scripts/smoke_clipnest_bookmark_collections.py
       - name: 验证所选链接可访问性与失败 CSV
         run: python scripts/smoke_clipnest_link_health.py
+      - name: 验证书签导入预览、取消与重复确认
+        env:
+          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/smoke_clipnest_import_preview.py --output-dir "$RUNNER_TEMP/clipnest-import-preview"
+      - name: 保存书签导入浏览器验证记录
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookmark-import-preview-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/clipnest-import-preview
+          if-no-files-found: error
       - name: 报告通过的提交 SHA
-        run: echo "CI_GREEN head_sha=$(git rev-parse HEAD)"
+        env:
+          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "CI_GREEN head_sha=$SOURCE_HEAD_SHA checked_out_sha=$(git rev-parse HEAD)"
